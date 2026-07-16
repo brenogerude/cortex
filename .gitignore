@@ -1,0 +1,26 @@
+# Secrets / local env. Ignore every .env variant; keep only the checked-in
+# placeholder example. This is the hard guard against committing credentials.
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build artifacts (generated; never committed). The embed dir is produced by
+# `make build` and the SPA bundle by vite.
+api/bin/
+api/tmp/
+ui/dist/
+api/internal/assets/dist/
+
+# Local tooling and docs (.claude is a symlink to shared monorepo config)
+.claude
+docs/
+
+# OS cruft
+.DS_Store
+
+# macOS resource forks and per-run state
+._*
+api/run/

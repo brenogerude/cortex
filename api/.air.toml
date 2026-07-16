@@ -1,0 +1,20 @@
+# air live-reload config for the Go API. Run via `make dev`. Rebuilds and
+# restarts the binary on any .go change; pre_cmd regenerates the TS contract so
+# a struct change flows through to the UI via vite HMR.
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  pre_cmd = ["make types"]
+  cmd = "go build -o ./tmp/cortex-core ./cmd/cortex-core"
+  bin = "./tmp/cortex-core"
+  # -setup points at the dev-only config: the built-in default is
+  # /srv/cortex/setup.toml, which a dev Mac cannot create (read-only /srv).
+  args_bin = ["--env", "../.env", "--setup", "setup.dev.toml"]
+  include_ext = ["go"]
+  exclude_dir = ["tmp", "bin", "internal/assets/dist"]
+  stop_on_error = true
+  delay = 200
+
+[misc]
+  clean_on_exit = true

@@ -1,0 +1,9 @@
+# tygo.yaml - Go structs are the source of truth for the TS contract.
+# Run from api/ (`make types`). Output lands in the sibling ui/ package.
+packages:
+  - path: "cortex/api/internal/types"
+    output_path: "../ui/src/lib/types.ts"
+    type_mappings:
+      any: "unknown"
+    frontmatter: |
+      // Regenerate with `make types` (from api/). Source: cortex/api/internal/types.

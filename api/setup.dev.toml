@@ -1,0 +1,25 @@
+# api/setup.dev.toml - DEV ONLY, loaded by .air.toml via `-setup`.
+#
+# The shipped default is /srv/cortex/setup.toml with storage under
+# /srv/cortex/data. That is correct for the server and stays that way: a box that
+# cannot persist should refuse to start. But /srv does not exist on a dev Mac and
+# the root volume is read-only, so `make dev` died at startup with
+# "persist: mkdir /srv: read-only file system". This file gives the dev loop a
+# writable, repo-local storage dir instead of weakening the production default.
+#
+# Intervals mirror infra/setup.toml, which remains the source of truth for the
+# server. Keep them in step when that file changes.
+[intervals]
+default     = "15s"
+telemetry   = "5s"
+# Storage cards (drives, filesystems, disks, scrub, snapshots, mounts) poll
+# every 60 s unless named here: they shell out to smartctl, hdparm and btrfs.
+# The UI loads the persisted copy instantly and Refresh re-reads them at once.
+drives      = "60s"
+filesystems = "60s"
+
+[storage]
+# Relative to api/, which is air's working dir. api/tmp/ is already gitignored,
+# so dev telemetry never shows up as untracked files.
+dir       = "./tmp/data"
+retention = "24h"

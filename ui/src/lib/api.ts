@@ -1,0 +1,887 @@
+import type {
+  JoinRequest,
+  JoinTicket,
+  NodeUpdate,
+  DhcpReservation,
+  AgentLinkRequest, AgentsData, ModulesData, NodeSync, SyncStatus, NodeInfo, Membership, NodesData, ResourceSnapshot, State, Share, SharesData,
+  SmbGlobal, SmbStatus,
+  DisksData,
+  PoolCandidates, PoolResult, CreatePoolRequest, AddPoolDeviceRequest, DeletePoolRequest,
+  DiskPowerRequest, DiskPowerResult, PowerRequest,
+  StorageResult, ScrubSchedule, ScrubSchedules, MountCandidates, MountRequest,
+  HealthFrame, HealthThresholds, KillResult,
+  ServicesData, ServiceDetail, ServiceSpec, ServiceAction,
+  SchedulerData, CronJobRequest,
+  BackupData, BackupJobRequest, BackupLogLine, BackupRun, BrowseData, RestoreRequest,
+  DepsData, DepsDismissRequest, DepsInstallRequest, DepsUninstallRequest,
+  FirewallConfig, FirewallData, GatewayData, IfaceConfig, LanConfig, MdnsRequest, VpnRequest, VpnPolicy,
+} from "./types"
+
+// Transport: fetch for actions, EventSource for live card + telemetry push. The
+// API owns all data (mock or real); the client never fabricates state.
+
+// The node the control panel's content is about (its node selector). Every
+// request names it in X-Cortex-Node; the master forwards node-scoped paths
+// to that agent and answers its own paths (agents, modules) itself. null is
+// the master's own node.
+let targetNode: string | null = null
+export function setTargetNode(name: string | null) {
+  targetNode = name === "local" ? null : name
+}
+
+// One app-wide listener for "the session is gone". A 401 from any call but
+// the login itself means the cookie expired or was revoked (sign out
+// everywhere), so the UI drops to the login screen instead of failing per card.
+let unauthorized: (() => void) | null = null
+export function onUnauthorized(cb: () => void): () => void {
+  unauthorized = cb
+  return () => {
+    if (unauthorized === cb) unauthorized = null
+  }
+}
+
+// fetch, shadowed: the same call with the node header added, and a 401 reported
+// to the onUnauthorized listener.
+async function fetch(input: string, init?: RequestInit): Promise<Response> {
+  let res: Response
+  if (!targetNode) {
+    res = await globalThis.fetch(input, init)
+  } else {
+    const headers = new Headers(init?.headers)
+    headers.set("X-Cortex-Node", targetNode)
+    res = await globalThis.fetch(input, { ...init, headers })
+  }
+  if (res.status === 401 && input !== "/api/login") unauthorized?.()
+  return res
+}
+
+// streamUrl names the node in the query (an EventSource cannot set headers).
+function streamUrl(path: string): string {
+  return targetNode ? `${path}?node=${encodeURIComponent(targetNode)}` : path
+}
+async function json<T>(res: Response, label: string): Promise<T> {
+  if (!res.ok) throw new Error(`${label}: ${res.status}`)
+  return (await res.json()) as T
+}
+
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
+  return fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+}
+
+export async function getState(): Promise<State | null> {
+  const res = await fetch("/api/state")
+  if (res.status === 401) return null
+  return json<State>(res, "state")
+}
+
+// AuthError: the server refused the credentials. It does not say why.
+export class AuthError extends Error {
+  constructor() {
+    super("invalid username or password")
+    this.name = "AuthError"
+  }
+}
+
+// RateLimitError: too many failed attempts; retryAfter is in seconds.
+export class RateLimitError extends Error {
+  readonly retryAfter: number
+  constructor(retryAfter: number) {
+    super("too many attempts")
+    this.name = "RateLimitError"
+    this.retryAfter = retryAfter
+  }
+}
+
+// retryAfterOf reads the wait from the body, falling back to the Retry-After
+// header, and never returns less than one second.
+async function retryAfterOf(res: Response): Promise<number> {
+  let secs = Number.NaN
+  try {
+    const body = (await res.json()) as { retryAfter?: unknown }
+    secs = Number(body.retryAfter)
+  } catch {
+    // no JSON body; use the header
+  }
+  if (!Number.isFinite(secs)) secs = Number(res.headers.get("Retry-After"))
+  return Number.isFinite(secs) && secs > 0 ? Math.ceil(secs) : 1
+}
+
+// remember asks the server for a 30-day persistent cookie; otherwise the
+// cookie ends with the browser session. The session itself is an HttpOnly
+// cookie: the UI only ever learns the user name.
+export async function login(user: string, pass: string, remember: boolean): Promise<{ user: string }> {
+  const res = await send("POST", "/api/login", { user, pass, remember })
+  if (res.status === 429) throw new RateLimitError(await retryAfterOf(res))
+  if (res.status === 401) throw new AuthError()
+  return json<{ user: string }>(res, "login")
+}
+
+// me names the signed-in user; null when there is no session.
+export async function me(): Promise<{ user: string } | null> {
+  const res = await fetch("/api/me")
+  if (res.status === 401) return null
+  return json<{ user: string }>(res, "me")
+}
+
+// logout revokes the session server-side (that response also expires the
+// HttpOnly cookie, which script cannot touch), then clears everything this
+// origin keeps client-side. Storage is cleared even when the request fails, so
+// signing out on a dead network still leaves nothing behind in the browser.
+// all signs out every session of every user (needs a live session).
+export async function logout(all = false): Promise<void> {
+  try {
+    await send("POST", all ? "/api/logout?all=1" : "/api/logout")
+  } finally {
+    try {
+      localStorage.clear()
+      sessionStorage.clear()
+    } catch {
+      // storage can be blocked (private mode); nothing to clear then
+    }
+  }
+}
+
+export async function refresh(): Promise<void> {
+  await send("POST", "/api/refresh")
+}
+
+// One multiplexed EventSource. The server emits a named event per dataset; card
+// events carry a CardSlot and are merged into a client-side State so existing
+// State consumers keep working. This is the only EventSource in the app.
+export type EventHandlers = {
+  onState?: (s: State) => void
+  onTelemetry?: (s: ResourceSnapshot) => void
+  onModules?: (m: ModulesData) => void
+}
+
+const CARD_IDS = ["drives", "filesystems", "scrub", "snapshots", "mounts", "disks"] as const
+
+export function subscribeEvents(
+  h: EventHandlers,
+  onUnauthorized: () => void,
+): () => void {
+  const es = new EventSource("/api/events")
+  const state: State = { cards: {} }
+
+  const parse = <T>(e: Event): T | undefined => {
+    try { return JSON.parse((e as MessageEvent).data) as T } catch { return undefined }
+  }
+
+  if (h.onTelemetry) {
+    es.addEventListener("telemetry", (e) => {
+      const s = parse<ResourceSnapshot>(e)
+      if (s) h.onTelemetry!(s)
+    })
+  }
+  if (h.onModules) {
+    es.addEventListener("modules", (e) => {
+      const m = parse<ModulesData>(e)
+      if (m) h.onModules!(m)
+    })
+  }
+  if (h.onState) {
+    for (const id of CARD_IDS) {
+      es.addEventListener(id, (e) => {
+        const slot = parse<State["cards"][string]>(e)
+        if (!slot) return
+        state.cards = { ...state.cards, [id]: slot }
+        h.onState!({ cards: { ...state.cards } })
+      })
+    }
+  }
+  es.onerror = () => {
+    if (es.readyState === EventSource.CLOSED) onUnauthorized()
+  }
+  return () => es.close()
+}
+
+// --- Node (role and capability bindings) ---
+export async function getNode(): Promise<NodeInfo> {
+  return json<NodeInfo>(await fetch("/api/node"), "node")
+}
+
+// --- Nodes (the master's own and every agent) ---
+export async function getNodes(): Promise<NodesData> {
+  return json<NodesData>(await fetch("/api/nodes"), "nodes")
+}
+
+// getMembership reads, on a node's own web UI, this instance and the master
+// it belongs to (GET /api/membership; a master does not serve it).
+export async function getMembership(): Promise<Membership> {
+  return json<Membership>(await fetch("/api/membership"), "membership")
+}
+
+// getNodeState reads a node's cards (GET /api/state forwarded to it): the
+// live SSE stream carries only the master's own.
+export async function getNodeState(name: string): Promise<State> {
+  const res = await globalThis.fetch("/api/state", { headers: { "X-Cortex-Node": name } })
+  return json<State>(res, `state of ${name}`)
+}
+
+// getGatewayOf and getFirewallOf read one node's router (the topology reads
+// every router at once, whatever the selector shows).
+export async function getGatewayOf(name: string): Promise<GatewayData> {
+  const res = await globalThis.fetch("/api/gateway", { headers: { "X-Cortex-Node": name } })
+  const b = (await res.json().catch(() => ({}))) as { gateway?: GatewayData; error?: string }
+  if (!res.ok || !b.gateway) throw new Error(b.error ?? `gateway of ${name}: ${res.status}`)
+  return b.gateway
+}
+export async function getFirewallOf(name: string): Promise<FirewallData> {
+  const res = await globalThis.fetch("/api/gateway/firewall", { headers: { "X-Cortex-Node": name } })
+  const b = (await res.json().catch(() => ({}))) as { firewall?: FirewallData; error?: string }
+  if (!res.ok || !b.firewall) throw new Error(b.error ?? `firewall of ${name}: ${res.status}`)
+  return withLists(b.firewall)
+}
+
+// --- Agents (master only) ---
+async function agentsCall(method: string, path: string, body?: unknown): Promise<AgentsData> {
+  const res = await send(method, path, body)
+  if (!res.ok) {
+    const msg = await res.json().then((b: { error?: string }) => b.error).catch(() => undefined)
+    throw new Error(msg ?? `${method} ${path}: ${res.status}`)
+  }
+  return (await res.json()) as AgentsData
+}
+export const getAgents = () => agentsCall("GET", "/api/agents")
+export const linkAgent = (r: AgentLinkRequest) => agentsCall("POST", "/api/agents", r)
+// unlinkNode unlinks a whole instance: its core and every module daemon of it.
+export const unlinkNode = (node: string) => agentsCall("DELETE", `/api/nodes/${encodeURIComponent(node)}`)
+
+// removeService takes one module daemon out of an instance (node "local":
+// the master's own host); addService adds a module to it.
+export const removeService = (node: string, name: string) =>
+  agentsCall("DELETE", `/api/nodes/${encodeURIComponent(node)}/services/${encodeURIComponent(name)}`)
+export const addService = (node: string, module: string) =>
+  agentsCall("POST", `/api/nodes/${encodeURIComponent(node)}/services`, { module })
+// renameNode renames the machine of an instance ("local": the master's own):
+// hostnamectl, the hosts file and avahi's <host>.local, done by its core.
+export const renameNode = (node: string, hostname: string) =>
+  agentsCall("PUT", `/api/nodes/${encodeURIComponent(node)}/hostname`, { hostname })
+// refreshSpecs reads an instance's specs again (they are read once and kept,
+// on the machine and on this master).
+export const refreshSpecs = (node: string) => agentsCall("POST", `/api/nodes/${encodeURIComponent(node)}/specs`)
+
+export type PowerAction = "reboot" | "poweroff"
+// powerInstance restarts or shuts down the machine of an instance: node null
+// is the one serving this page (POST /api/power, a master or a node alike),
+// a name asks the master to have that node do it. Resolves once accepted;
+// the machine goes down a moment later.
+export async function powerInstance(node: string | null, action: PowerAction): Promise<void> {
+  const path = node === null ? "/api/power" : `/api/nodes/${encodeURIComponent(node)}/power`
+  const res = await send("POST", path, { action } satisfies PowerRequest)
+  if (!res.ok) {
+    const msg = await res.json().then((b: { error?: string }) => b.error).catch(() => undefined)
+    throw new Error(msg ?? `POST ${path}: ${res.status}`)
+  }
+}
+
+// updateNode reinstalls a joined instance's programs from this master over the
+// channel it already has, then restarts its units (core and modules).
+export async function updateNode(node: string): Promise<NodeUpdate> {
+  const res = await send("POST", `/api/nodes/${encodeURIComponent(node)}/update`)
+  if (!res.ok) {
+    const msg = await res.json().then((b: { error?: string }) => b.error).catch(() => undefined)
+    throw new Error(msg ?? `update ${node}: ${res.status}`)
+  }
+  return (await res.json()) as NodeUpdate
+}
+
+// A machine joins by itself: the master hands out a one-time command.
+export async function createJoin(r: JoinRequest): Promise<JoinTicket> {
+  const res = await send("POST", "/api/agents/join", r)
+  if (!res.ok) {
+    const msg = await res.json().then((b: { error?: string }) => b.error).catch(() => undefined)
+    throw new Error(msg ?? `join command: ${res.status}`)
+  }
+  return (await res.json()) as JoinTicket
+}
+
+// --- Reconciliation (master only): each daemon's state against the
+// master's copy, and restoring that copy ---
+export async function getSyncStatus(): Promise<SyncStatus> {
+  return json<SyncStatus>(await fetch("/api/sync-status"), "sync status")
+}
+
+export async function restoreDataset(node: string, dataset: string): Promise<NodeSync> {
+  const res = await send("POST", `/api/nodes/${encodeURIComponent(node)}/restore/${encodeURIComponent(dataset)}`)
+  const b = (await res.json().catch(() => ({}))) as NodeSync & { error?: string }
+  if (!res.ok) throw new Error(b.error ?? `restore ${dataset}: ${res.status}`)
+  return b
+}
+
+// --- Disk registry ---
+// Errors carry the server's validation message when it sent one, so a dialog
+// can show "alias is already used" instead of a bare status code.
+async function disksCall(method: string, path: string, body?: unknown): Promise<DisksData> {
+  const res = await send(method, path, body)
+  if (!res.ok) {
+    const msg = await res.json().then((b: { error?: string }) => b.error).catch(() => undefined)
+    throw new Error(msg ?? `${method} ${path}: ${res.status}`)
+  }
+  return (await res.json()) as DisksData
+}
+export async function updateDisk(id: string, patch: {
+  alias?: string; notes?: string; tags?: string[]; bayNo?: number; power?: "always-on" | "spindown" | "manual"; idleMin?: number
+  resetLinkErrors?: boolean; cmdTimeout?: number
+}): Promise<DisksData> {
+  return disksCall("PATCH", `/api/disks/${encodeURIComponent(id)}`, patch)
+}
+// forgetDisk drops a detached disk from the registry. The server refuses an
+// attached one, so a disk plugged back in mid-click is never lost.
+export async function forgetDisk(id: string): Promise<DisksData> {
+  return disksCall("DELETE", `/api/disks/${encodeURIComponent(id)}`)
+}
+// setSataCap caps a Seagate drive's SATA link speed (confirm = disk alias).
+// markKernelSeen marks every kernel event so far as seen: they stay listed
+// but no longer flag a disk.
+export async function markKernelSeen(): Promise<DisksData> {
+  return disksCall("POST", "/api/kernel-events/seen")
+}
+export async function setSataCap(id: string, req: { limit: string; confirm: string }): Promise<DisksData> {
+  return disksCall("POST", `/api/disks/${encodeURIComponent(id)}/sata-speed`, req)
+}
+// setBridgeMode keeps a USB bridge model in the kernel's default mode or
+// forces usb-storage (no UAS); Cortex stores it and re-applies it.
+export async function setBridgeMode(id: string, mode: "auto" | "usb-storage"): Promise<DisksData> {
+  return disksCall("PUT", `/api/usb-bridges/${encodeURIComponent(id)}`, { mode })
+}
+export async function renameBay(no: number, label: string): Promise<DisksData> {
+  return disksCall("PATCH", `/api/bays/${no}`, { label })
+}
+export async function locateDisk(id: string): Promise<number> {
+  const res = await send("POST", `/api/disks/${encodeURIComponent(id)}/locate`)
+  if (res.status === 409) throw new Error("Locate is already running for this disk")
+  if (!res.ok) throw new Error(`locate: ${res.status}`)
+  return ((await res.json()) as { seconds: number }).seconds
+}
+
+// --- Disk power ---
+
+// DiskPowerError carries the result of a refused or failed power action: a
+// pool-guard refusal (409) lists the pools and the name to type.
+export class DiskPowerError extends Error {
+  result: DiskPowerResult
+  status: number
+  constructor(message: string, result: DiskPowerResult, status: number) {
+    super(message)
+    this.result = result
+    this.status = status
+  }
+}
+
+async function powerCall(path: string, req: DiskPowerRequest): Promise<DiskPowerResult> {
+  const res = await send("POST", path, req)
+  const data = (await res.json().catch(() => ({}))) as { result?: DiskPowerResult; error?: string }
+  if (res.ok && data.result) return data.result
+  if (data.result) throw new DiskPowerError(data.error || `power: ${res.status}`, data.result, res.status)
+  throw new Error(data.error || `power: ${res.status}`)
+}
+export async function powerDisk(id: string, req: DiskPowerRequest): Promise<DiskPowerResult> {
+  return powerCall(`/api/disks/${encodeURIComponent(id)}/power`, req)
+}
+export async function powerBays(req: DiskPowerRequest): Promise<DiskPowerResult> {
+  return powerCall("/api/bays/power", req)
+}
+
+// --- Pools ---
+
+// PoolRunError is a real run that stopped at a failed step; it carries the
+// steps so the dialog can show which command failed and what it printed.
+export class PoolRunError extends Error {
+  result: PoolResult
+  constructor(result: PoolResult) {
+    super(result.error)
+    this.result = result
+  }
+}
+
+async function poolCall(method: string, path: string, body?: unknown): Promise<PoolResult> {
+  const res = await send(method, path, body)
+  const data = (await res.json().catch(() => ({}))) as Partial<PoolResult> & { error?: string }
+  if (res.ok) return data as PoolResult
+  if (Array.isArray(data.steps)) throw new PoolRunError(data as PoolResult)
+  throw new Error(data.error || `${method} ${path}: ${res.status}`)
+}
+export async function poolCandidates(): Promise<PoolCandidates> {
+  const res = await send("GET", "/api/pools/candidates")
+  if (!res.ok) {
+    const msg = await res.json().then((b: { error?: string }) => b.error).catch(() => undefined)
+    throw new Error(msg ?? `pool candidates: ${res.status}`)
+  }
+  return (await res.json()) as PoolCandidates
+}
+export async function createPool(req: CreatePoolRequest): Promise<PoolResult> {
+  return poolCall("POST", "/api/pools", req)
+}
+export async function addPoolDevice(uuid: string, req: AddPoolDeviceRequest): Promise<PoolResult> {
+  return poolCall("POST", `/api/pools/${encodeURIComponent(uuid)}/devices`, req)
+}
+export async function deletePool(uuid: string, req: DeletePoolRequest): Promise<PoolResult> {
+  return poolCall("DELETE", `/api/pools/${encodeURIComponent(uuid)}`, req)
+}
+// mountPool mounts an unmounted pool. recover moves files written into the
+// empty mount point while the pool was missing into the pool; without it the
+// server refuses (409) when such files exist.
+export async function mountPool(uuid: string, recover = false): Promise<PoolResult> {
+  return poolCall("POST", `/api/pools/${encodeURIComponent(uuid)}/mount`, recover ? { recover: true } : undefined)
+}
+// getPoolLocks lists the pools whose mount point lock is on, by UUID.
+export async function getPoolLocks(): Promise<Record<string, boolean>> {
+  const res = await send("GET", "/api/pools/locks")
+  if (!res.ok) throw new Error(`pool locks: ${res.status}`)
+  const b = (await res.json()) as { locked?: Record<string, boolean> | null }
+  return b.locked ?? {}
+}
+// setPoolLock turns a pool's mount point lock on or off; it applies at once.
+export async function setPoolLock(uuid: string, enabled: boolean): Promise<PoolResult> {
+  return poolCall("PUT", `/api/pools/${encodeURIComponent(uuid)}/lock`, { enabled })
+}
+// fixBootMount sets the pool's /etc/fstab options to Cortex's standard.
+export async function fixBootMount(uuid: string): Promise<PoolResult> {
+  return poolCall("POST", `/api/pools/${encodeURIComponent(uuid)}/fix-boot-mount`)
+}
+
+// --- Storage: scrub and mounts ---
+
+// StorageRunError is an action that ran and stopped at a failed step.
+export class StorageRunError extends Error {
+  result: StorageResult
+  constructor(result: StorageResult) {
+    super(result.error)
+    this.result = result
+  }
+}
+
+async function storageCall(method: string, path: string, body?: unknown): Promise<StorageResult> {
+  const res = await send(method, path, body)
+  const data = (await res.json().catch(() => ({}))) as Partial<StorageResult>
+  if (res.ok) return data as StorageResult
+  if (res.status === 500 && Array.isArray(data.steps) && data.steps.length) throw new StorageRunError(data as StorageResult)
+  throw new Error(data.error || `${method} ${path}: ${res.status}`)
+}
+async function readJSON<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await send(method, path, body)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error((data as { error?: string }).error || `${method} ${path}: ${res.status}`)
+  return data as T
+}
+export const scrubSchedules = () => readJSON<ScrubSchedules>("GET", "/api/scrub/schedules")
+export const setScrubSchedule = (sc: ScrubSchedule) => readJSON<ScrubSchedules>("PUT", "/api/scrub/schedules", sc)
+export const scrubAction = (mount: string, action: "start" | "cancel" | "resume") =>
+  storageCall("POST", "/api/scrub", { mount, action })
+export const mountCandidates = () => readJSON<MountCandidates>("GET", "/api/mounts/candidates")
+export const mountDevice = (req: MountRequest) => storageCall("POST", "/api/mounts/mount", req)
+export const unmountPath = (path: string, confirm = "") => storageCall("POST", "/api/mounts/unmount", { path, confirm })
+export const remountPath = (path: string) => storageCall("POST", "/api/mounts/remount", { path })
+export const removeMount = (path: string) => storageCall("POST", "/api/mounts/remove", { path })
+
+// --- Shared folders (smb.conf share sections) ---
+// Like SMB, every answer carries the current list so a failed save still
+// shows what the server holds. SharesError keeps it for the caller.
+export class SharesError extends Error {
+  readonly data?: SharesData
+  constructor(message: string, data?: SharesData) {
+    super(message)
+    this.data = data
+  }
+}
+async function sharesCall(method: string, path: string, body?: unknown): Promise<SharesData> {
+  const res = await send(method, path, body)
+  const b = (await res.json().catch(() => ({}))) as { shares?: SharesData; error?: string }
+  if (!res.ok || !b.shares) throw new SharesError(b.error ?? `${method} ${path}: ${res.status}`, b.shares)
+  return b.shares
+}
+export async function getShares(): Promise<SharesData> {
+  return sharesCall("GET", "/api/shares")
+}
+// saveShare creates a share (old omitted) or replaces share old, renaming it
+// when share.name differs.
+export async function saveShare(share: Share, old?: string): Promise<SharesData> {
+  return old ? sharesCall("PUT", `/api/shares/${encodeURIComponent(old)}`, share) : sharesCall("POST", "/api/shares", share)
+}
+export async function deleteShare(name: string): Promise<SharesData> {
+  return sharesCall("DELETE", `/api/shares/${encodeURIComponent(name)}`)
+}
+
+// --- SMB (live Samba) ---
+// Every SMB answer carries the current status, failed or not, so the page
+// always shows what the host really runs. SmbError keeps it for the caller.
+export class SmbError extends Error {
+  readonly status?: SmbStatus
+  constructor(message: string, status?: SmbStatus) {
+    super(message)
+    this.status = status
+  }
+}
+async function smbCall(method: string, path: string, body?: unknown): Promise<SmbStatus> {
+  const res = await send(method, path, body)
+  const b = (await res.json().catch(() => ({}))) as { status?: SmbStatus; error?: string }
+  if (!res.ok || !b.status) throw new SmbError(b.error ?? `${method} ${path}: ${res.status}`, b.status)
+  return b.status
+}
+export async function getSmb(): Promise<SmbStatus> {
+  return smbCall("GET", "/api/smb")
+}
+export async function setSmbGlobal(g: SmbGlobal): Promise<SmbStatus> {
+  return smbCall("PUT", "/api/smb/global", g)
+}
+export type SmbAction = "start" | "stop" | "restart" | "enable" | "disable"
+export type SmbDaemon = "smbd" | "nmbd"
+export async function smbService(unit: SmbDaemon, action: SmbAction): Promise<SmbStatus> {
+  return smbCall("POST", "/api/smb/service", { unit, action })
+}
+
+// --- System Health ---
+// The System Health page has its own stream, separate from /api/events: it is
+// opened when the page mounts and closed when it unmounts, so the full process
+// table only flows while someone is looking at it.
+export interface HealthStreamHandlers {
+  onFrame: (f: HealthFrame) => void
+  onOpen?: () => void
+  onError?: () => void
+}
+// node names the instance to stream from: undefined follows the picked
+// target (System Health), null is this instance, a name is that node.
+export function openHealthStream(h: HealthStreamHandlers, node?: string | null): () => void {
+  const path = "/api/health/stream"
+  const url = node === undefined ? streamUrl(path) : node ? `${path}?node=${encodeURIComponent(node)}` : path
+  const es = new EventSource(url)
+  es.addEventListener("health", (e) => {
+    try {
+      h.onFrame(JSON.parse((e as MessageEvent).data) as HealthFrame)
+    } catch {
+      // a malformed frame is skipped; the next one replaces it
+    }
+  })
+  es.onopen = () => h.onOpen?.()
+  es.onerror = () => h.onError?.()
+  return () => es.close()
+}
+
+// errorOf reads the API's {error} body, falling back to the status line.
+async function errorOf(res: Response, label: string): Promise<Error> {
+  const b = (await res.json().catch(() => ({}))) as { error?: string }
+  return new Error(b.error ?? `${label}: ${res.status}`)
+}
+
+export async function saveThresholds(th: HealthThresholds): Promise<HealthThresholds> {
+  const res = await send("PUT", "/api/health/thresholds", th)
+  if (!res.ok) throw await errorOf(res, "save thresholds")
+  return (await res.json()) as HealthThresholds
+}
+export async function killProcess(pid: number, signal: "TERM" | "KILL"): Promise<KillResult> {
+  const res = await send("POST", `/api/processes/${pid}/kill`, { signal })
+  if (!res.ok) throw await errorOf(res, `kill ${pid}`)
+  return (await res.json()) as KillResult
+}
+
+// --- Services (systemd) ---
+// Every answer carries the fresh unit list, failures included, so the page
+// always shows the real state. ServicesError keeps that list for the caller.
+export class ServicesError extends Error {
+  readonly data?: ServicesData
+  constructor(message: string, data?: ServicesData) {
+    super(message)
+    this.data = data
+  }
+}
+async function servicesCall(method: string, path: string, body?: unknown): Promise<ServicesData> {
+  const res = await send(method, path, body)
+  const b = (await res.json().catch(() => ({}))) as { services?: ServicesData; error?: string }
+  if (!res.ok || !b.services) throw new ServicesError(b.error ?? `${method} ${path}: ${res.status}`, b.services)
+  return b.services
+}
+export async function getServices(): Promise<ServicesData> {
+  return servicesCall("GET", "/api/services")
+}
+export async function serviceAction(name: string, action: ServiceAction): Promise<ServicesData> {
+  return servicesCall("POST", `/api/services/${encodeURIComponent(name)}/action`, { action })
+}
+export async function createService(spec: ServiceSpec): Promise<ServicesData> {
+  return servicesCall("POST", "/api/services", spec)
+}
+export async function deleteService(name: string): Promise<ServicesData> {
+  return servicesCall("DELETE", `/api/services/${encodeURIComponent(name)}`)
+}
+export async function getServiceDetail(name: string): Promise<ServiceDetail> {
+  const res = await fetch(`/api/services/${encodeURIComponent(name)}`)
+  if (!res.ok) throw await errorOf(res, `service ${name}`)
+  return (await res.json()) as ServiceDetail
+}
+
+// --- Scheduler (cron + timers) ---
+export class SchedulerError extends Error {
+  readonly data?: SchedulerData
+  constructor(message: string, data?: SchedulerData) {
+    super(message)
+    this.data = data
+  }
+}
+async function schedulerCall(method: string, path: string, body?: unknown): Promise<SchedulerData> {
+  const res = await send(method, path, body)
+  const b = (await res.json().catch(() => ({}))) as { scheduler?: SchedulerData; error?: string }
+  if (!res.ok || !b.scheduler) throw new SchedulerError(b.error ?? `${method} ${path}: ${res.status}`, b.scheduler)
+  return b.scheduler
+}
+export async function getScheduler(): Promise<SchedulerData> {
+  return schedulerCall("GET", "/api/scheduler")
+}
+export async function saveCronJob(req: CronJobRequest): Promise<SchedulerData> {
+  return schedulerCall("POST", "/api/scheduler/jobs", req)
+}
+export async function deleteCronJob(id: string, rev: string): Promise<SchedulerData> {
+  return schedulerCall("DELETE", `/api/scheduler/jobs/${encodeURIComponent(id)}?rev=${encodeURIComponent(rev)}`)
+}
+
+// --- Backup and restore (throttled rsync) ---
+export class BackupError extends Error {
+  readonly data?: BackupData
+  constructor(message: string, data?: BackupData) {
+    super(message)
+    this.data = data
+  }
+}
+async function backupCall(method: string, path: string, body?: unknown): Promise<BackupData> {
+  const res = await send(method, path, body)
+  const b = (await res.json().catch(() => ({}))) as { backups?: BackupData; error?: string }
+  if (!res.ok || !b.backups) throw new BackupError(b.error ?? `${method} ${path}: ${res.status}`, b.backups)
+  return b.backups
+}
+export async function getBackups(): Promise<BackupData> {
+  return backupCall("GET", "/api/backups")
+}
+export async function saveBackupJob(req: BackupJobRequest): Promise<BackupData> {
+  return backupCall("POST", "/api/backups/jobs", req)
+}
+export async function deleteBackupRun(id: string): Promise<BackupData> {
+  return backupCall("DELETE", `/api/backups/runs/${encodeURIComponent(id)}`)
+}
+export async function clearBackupHistory(): Promise<BackupData> {
+  return backupCall("DELETE", "/api/backups/runs")
+}
+export async function deleteBackupJob(id: string): Promise<BackupData> {
+  return backupCall("DELETE", `/api/backups/jobs/${encodeURIComponent(id)}`)
+}
+export async function runBackupJob(id: string): Promise<BackupData> {
+  return backupCall("POST", `/api/backups/jobs/${encodeURIComponent(id)}/run`)
+}
+export async function cancelBackupRun(): Promise<BackupData> {
+  return backupCall("POST", "/api/backups/cancel")
+}
+export async function pauseBackupRun(): Promise<BackupData> {
+  return backupCall("POST", "/api/backups/pause")
+}
+export async function resumeBackupRun(): Promise<BackupData> {
+  return backupCall("POST", "/api/backups/resume")
+}
+export interface BackupStreamHandlers {
+  onRun: (run: BackupRun | null) => void
+  onLines: (lines: BackupLogLine[]) => void
+  onLine: (line: BackupLogLine) => void
+  onDone: (run: BackupRun | null) => void
+  onOpen?: () => void
+  onError?: () => void
+}
+// openBackupStream tails the run in progress (tail -f over SSE). EventSource
+// reconnects on its own; every connect starts with the run and its log tail.
+export function openBackupStream(h: BackupStreamHandlers): () => void {
+  const es = new EventSource(streamUrl("/api/backups/stream"))
+  const on = <T,>(event: string, f: (v: T) => void) =>
+    es.addEventListener(event, (e) => {
+      try {
+        f(JSON.parse((e as MessageEvent).data) as T)
+      } catch {
+        // a malformed frame is skipped
+      }
+    })
+  on<BackupRun | null>("run", h.onRun)
+  on<BackupLogLine[] | null>("lines", (l) => h.onLines(l ?? []))
+  on<BackupLogLine>("line", h.onLine)
+  on<BackupRun | null>("done", h.onDone)
+  es.onopen = () => h.onOpen?.()
+  es.onerror = () => h.onError?.()
+  return () => es.close()
+}
+export async function restoreBackup(req: RestoreRequest): Promise<BackupData> {
+  return backupCall("POST", "/api/backups/restore", req)
+}
+export async function browseFolder(path: string): Promise<BrowseData> {
+  const res = await fetch(`/api/backups/browse?path=${encodeURIComponent(path)}`)
+  if (!res.ok) throw await errorOf(res, `browse ${path}`)
+  return (await res.json()) as BrowseData
+}
+
+// --- Network gateway (LAN, NAT, VPN policy routing) ---
+export class GatewayError extends Error {
+  readonly data?: GatewayData
+  constructor(message: string, data?: GatewayData) {
+    super(message)
+    this.data = data
+  }
+}
+async function gatewayCall(method: string, path: string, body?: unknown): Promise<GatewayData> {
+  const res = await send(method, path, body)
+  const b = (await res.json().catch(() => ({}))) as { gateway?: GatewayData; error?: string }
+  if (!res.ok || !b.gateway) throw new GatewayError(b.error ?? `${method} ${path}: ${res.status}`, b.gateway)
+  return b.gateway
+}
+export async function getGateway(): Promise<GatewayData> {
+  return gatewayCall("GET", "/api/gateway")
+}
+export async function setLan(lan: LanConfig | null): Promise<GatewayData> {
+  return gatewayCall("PUT", "/api/gateway/lan", { lan })
+}
+export async function setVpn(r: VpnRequest): Promise<GatewayData> {
+  return gatewayCall("PUT", "/api/gateway/vpn", r)
+}
+export async function setVpnPolicies(policies: VpnPolicy[]): Promise<GatewayData> {
+  return gatewayCall("PUT", "/api/gateway/policies", { policies })
+}
+// LAN devices: fixed addresses (the whole list), forgetting one device, and
+// removing duplicates (one entry per MAC, the fixed address first).
+export async function setReservations(reservations: DhcpReservation[]): Promise<GatewayData> {
+  return gatewayCall("PUT", "/api/gateway/reservations", { reservations })
+}
+export async function forgetClient(ip: string): Promise<GatewayData> {
+  return gatewayCall("POST", "/api/gateway/clients/forget", { ip })
+}
+export async function cleanClients(): Promise<GatewayData> {
+  return gatewayCall("POST", "/api/gateway/clients/clean")
+}
+// --- Firewall (aliases, rules, static routes; the router's) ---
+export class FirewallError extends Error {
+  readonly firewall?: FirewallData
+  constructor(message: string, firewall?: FirewallData) {
+    super(message)
+    this.firewall = firewall
+  }
+}
+// withLists turns a list a (possibly older) daemon sent as null into [].
+function withLists(f: FirewallData): FirewallData {
+  return { ...f, aliases: f.aliases ?? [], rules: f.rules ?? [], routes: f.routes ?? [], builtins: f.builtins ?? [] }
+}
+
+async function firewallCall(method: string, body?: unknown): Promise<FirewallData> {
+  const res = await send(method, "/api/gateway/firewall", body)
+  const b = (await res.json().catch(() => ({}))) as { firewall?: FirewallData; error?: string }
+  if (!res.ok || !b.firewall) throw new FirewallError(b.error ?? `firewall: ${res.status}`, b.firewall && withLists(b.firewall))
+  return withLists(b.firewall)
+}
+export const getFirewall = () => firewallCall("GET")
+// setFirewall replaces the aliases, rules and routes; like every gateway
+// change it is undone unless kept (confirmGateway).
+export const setFirewall = (f: FirewallConfig) => firewallCall("PUT", f)
+
+export async function confirmGateway(): Promise<GatewayData> {
+  return gatewayCall("POST", "/api/gateway/confirm")
+}
+export async function revertGateway(): Promise<GatewayData> {
+  return gatewayCall("POST", "/api/gateway/revert")
+}
+export async function switchUsbNic(device: string): Promise<GatewayData> {
+  return gatewayCall("POST", "/api/gateway/usb-switch", { device })
+}
+// setIface stores a port's own setting; null hands it back to the system.
+export async function setIface(iface: string, config: IfaceConfig | null): Promise<GatewayData> {
+  return gatewayCall("PUT", "/api/gateway/iface", { iface, config })
+}
+export async function dhcpAction(iface: string, action: "renew" | "release"): Promise<GatewayData> {
+  return gatewayCall("POST", "/api/gateway/dhcp", { iface, action })
+}
+export async function setMdns(r: MdnsRequest): Promise<GatewayData> {
+  return gatewayCall("PUT", "/api/gateway/mdns", r)
+}
+// dnsmasqAction restarts Cortex's DHCP server, or takes port 53 back from the
+// dnsmasq package's own service first.
+export async function dnsmasqAction(action: "restart" | "take-over"): Promise<GatewayData> {
+  return gatewayCall("POST", "/api/gateway/dnsmasq", { action })
+}
+export async function setAutoHeal(enabled: boolean): Promise<GatewayData> {
+  return gatewayCall("PUT", "/api/gateway/autoheal", { enabled })
+}
+export async function repairRouting(): Promise<GatewayData> {
+  return gatewayCall("POST", "/api/gateway/routing/repair")
+}
+
+// --- System dependencies (dpkg state, apt installs) ---
+export class DepsError extends Error {
+  readonly data?: DepsData
+  constructor(message: string, data?: DepsData) {
+    super(message)
+    this.data = data
+  }
+}
+async function depsCall(method: string, path: string, body?: unknown): Promise<DepsData> {
+  const res = await send(method, path, body)
+  const b = (await res.json().catch(() => ({}))) as { deps?: DepsData; error?: string }
+  if (!res.ok || !b.deps) throw new DepsError(b.error ?? `${method} ${path}: ${res.status}`, b.deps)
+  return b.deps
+}
+export async function getDeps(): Promise<DepsData> {
+  return depsCall("GET", "/api/deps")
+}
+export async function dismissDepsJob(id: number): Promise<DepsData> {
+  return depsCall("POST", "/api/deps/dismiss", { id } satisfies DepsDismissRequest)
+}
+export async function installDeps(ids: string[], reinstall: boolean): Promise<DepsData> {
+  return depsCall("POST", "/api/deps/install", { ids, reinstall } satisfies DepsInstallRequest)
+}
+// uninstallDeps purges catalog ids, their config files and what apt pulled
+// in only for them.
+export async function uninstallDeps(ids: string[]): Promise<DepsData> {
+  return depsCall("POST", "/api/deps/uninstall", { ids } satisfies DepsUninstallRequest)
+}
+
+// --- Security (this instance's web server and sessions) ---
+// Served by the core the browser talks to, never forwarded to another node.
+export type SecurityMode = "auto" | "custom" | "proxy"
+export type SecuritySettings = { mode: SecurityMode; trustedProxies: string[] }
+export type SecurityCert = {
+  subject: string
+  dnsNames: string[]
+  ips: string[]
+  notAfter: string
+  sha256: string
+  selfMade: boolean
+}
+export type SecuritySession = {
+  id: string
+  user: string
+  created: string
+  lastSeen: string
+  expires: string
+  remember: boolean
+  ua: string
+  current: boolean
+}
+export type SecurityData = {
+  settings: SecuritySettings
+  cert: SecurityCert | null
+  sessions: SecuritySession[]
+  notice?: string
+}
+async function securityCall(method: string, path: string, body?: unknown): Promise<SecurityData> {
+  const res = await send(method, path, body)
+  if (!res.ok) throw await errorOf(res, `${method} ${path}`)
+  return (await res.json()) as SecurityData
+}
+export async function getSecurity(): Promise<SecurityData> {
+  return securityCall("GET", "/api/security")
+}
+export async function saveSecurity(settings: SecuritySettings): Promise<SecurityData> {
+  return securityCall("PUT", "/api/security", settings)
+}
+export async function uploadCertificate(certPem: string, keyPem: string): Promise<SecurityData> {
+  return securityCall("PUT", "/api/security/certificate", { certPem, keyPem })
+}
+export async function removeCertificate(): Promise<SecurityData> {
+  return securityCall("DELETE", "/api/security/certificate")
+}
+export async function revokeSession(id: string): Promise<void> {
+  const res = await send("DELETE", `/api/security/sessions/${encodeURIComponent(id)}`)
+  if (!res.ok) throw await errorOf(res, "revoke session")
+}

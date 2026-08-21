@@ -1,0 +1,166 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import type { NodeInfo, NodeSummary } from "@/lib/types"
+
+const api = vi.hoisted(() => ({ getNode: vi.fn(), getNodes: vi.fn(), getNodeState: vi.fn(), setTargetNode: vi.fn() }))
+vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), ...api }))
+
+import { ControlPanelShell } from "./control-panel-shell"
+
+const local = (name: string) => ({ name, location: "local", available: true })
+const remote = (name: string, available: boolean, nodes: string[]) => ({ name, location: "remote", available, nodes, node: nodes[0] })
+
+function renderAt(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/control-panel" element={<ControlPanelShell state={null} onLogout={async () => {}} />}>
+          <Route path="network" element={<p>network page</p>} />
+          <Route path="disks" element={<p>disks page</p>} />
+          <Route path="backup" element={<p>backup page</p>} />
+          <Route path="storage" element={<p>storage page</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.getNodes.mockResolvedValue({ nodes: [] })
+  api.getNodeState.mockResolvedValue({ cards: {} })
+  // The test environment has no Web Storage: an in-memory one.
+  const mem = new Map<string, string>()
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+    clear: () => mem.clear(),
+  })
+})
+
+const summary = (name: string, over: Partial<NodeSummary> = {}): NodeSummary => ({
+  name, host: name, role: "agent", self: false, capabilities: ["network"], baseline: ["disks"], simulated: false,
+  state: "online", latencyMs: 2, cpuPct: 0, memUsedBytes: 0, memTotalBytes: 0, uptimeSec: 0, net: [], ...over,
+})
+// The master's host: the master and its two daemons.
+const self = summary("local", { host: "local", self: true, role: "master", hostname: "nas", capabilities: [], baseline: ["disks", "net"] })
+const networkd = summary("networkd", { host: "local", daemon: "cortex-networkd", hostname: "nas", capabilities: ["network"], baseline: ["net"] })
+const storaged = summary("storaged", { host: "local", daemon: "cortex-storaged", hostname: "nas", capabilities: ["storage"], baseline: [] })
+const off = (n: NodeSummary): NodeSummary => ({ ...n, state: "offline" })
+const master = (net: boolean, sto: boolean): NodeInfo => ({
+  role: "master", hostname: "nas", baseline: ["disks", "net"],
+  capabilities: [remote("network", net, ["networkd"]), remote("storage", sto, ["storaged"])],
+})
+
+describe("ControlPanelShell on a node", () => {
+  const testCases: { given: string; when: string; then: string; node: NodeInfo; nodes: NodeSummary[]; path: string; show: string; nav: [string, string][] }[] = [
+    {
+      given: "a master whose daemons run", when: "Network is open", then: "the page shows, no banner",
+      node: master(true, true), nodes: [self, networkd, storaged],
+      path: "/control-panel/network", show: "network page", nav: [],
+    },
+    {
+      given: "a master whose network daemon is stopped", when: "Network is open", then: "the host network shows under a degraded banner",
+      node: master(false, true), nodes: [self, off(networkd), storaged],
+      path: "/control-panel/network", show: "degraded-banner", nav: [["Network", "basic"]],
+    },
+    {
+      given: "a master whose storage daemon is stopped", when: "Storage is open", then: "a calm stopped notice replaces the page",
+      node: master(true, false), nodes: [self, networkd, off(storaged)],
+      path: "/control-panel/storage", show: "stopped-notice", nav: [["Storage", "disabled"], ["Backup", "disabled"]],
+    },
+    {
+      given: "a master with no storage module anywhere", when: "Backup is open", then: "the Storage module card, Backup greyed out as missing",
+      node: { ...master(true, false), capabilities: [remote("network", true, ["networkd"]), { name: "storage", location: "remote", available: false }] }, nodes: [self, networkd],
+      path: "/control-panel/backup", show: "module-required", nav: [["Backup", "missing"], ["Shared Folders", "missing"]],
+    },
+    {
+      given: "a network node's own core UI", when: "Backup is open", then: "storage sections leave the nav, its own Disks stay",
+      node: { role: "agent", hostname: "router", capabilities: [local("network")], baseline: ["disks"] }, nodes: [],
+      path: "/control-panel/backup", show: "remote-notice", nav: [],
+    },
+    {
+      given: "a simulated network node", when: "Disks is open", then: "it has no real disks: absent",
+      node: { role: "agent", hostname: "router", capabilities: [local("network")], baseline: [] }, nodes: [],
+      path: "/control-panel/disks", show: "remote-notice", nav: [],
+    },
+  ]
+  it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ node, nodes, path, show, nav }) => {
+    api.getNode.mockResolvedValue(node)
+    api.getNodes.mockResolvedValue({ nodes })
+    renderAt(path)
+    await waitFor(() => expect(api.getNode).toHaveBeenCalled())
+    if (show.endsWith(" page")) await waitFor(() => expect(screen.getByText(show)).toBeTruthy())
+    else await waitFor(() => expect(screen.getByTestId(show)).toBeTruthy())
+    if (show === "degraded-banner") expect(screen.getByText("network page")).toBeTruthy()
+    if (show === "stopped-notice") expect(screen.getByTestId(show).textContent).toContain("cortex-storaged is stopped on nas")
+    expect(screen.queryByTestId("degraded-banner") !== null).toBe(show === "degraded-banner")
+    // A node's own UI is its core's, a normal instance: no rescue banner.
+    expect(screen.queryByTestId("rescue-banner")).toBeNull()
+    const links = within(screen.getByRole("navigation")).getAllByRole("link").map((a) => a.textContent ?? "")
+    for (const [section, tag] of nav) expect(links.find((l) => l.startsWith(section))?.toLowerCase()).toContain(tag)
+    // A greyed-out section is no link to follow: missing and disabled ones
+    // are not clickable, basic ones still are.
+    for (const [section, tag] of nav) {
+      const el = within(screen.getByRole("navigation")).getAllByRole("link").find((a) => (a.textContent ?? "").startsWith(section))
+      expect(el?.getAttribute("aria-disabled") === "true").toBe(tag === "missing" || tag === "disabled")
+      expect(el?.getAttribute("href") ?? null).toBe(tag === "missing" || tag === "disabled" ? null : `/control-panel/${section.toLowerCase()}`)
+    }
+    if (node.role === "agent") {
+      expect(links.some((l) => l.startsWith("Backup"))).toBe(false)
+      expect(links.some((l) => l.startsWith("Disks"))).toBe((node.baseline ?? []).includes("disks"))
+    }
+  })
+})
+
+const router = summary("gw", { host: "192.168.1.2", hostname: "router", baseline: ["disks", "net"] })
+
+describe("ControlPanelShell node selector", () => {
+  const testCases = [
+    { given: "the master host and a gateway node", when: "Network is open", then: "both hosts are offered, the master's picked", path: "/control-panel/network",
+      nodes: [self, networkd, storaged, router], want: ["nas (Master Node)", "router (Gateway Node)"], picked: "nas" },
+    { given: "the master host and a gateway node", when: "Backup is open", then: "only the master's host stores: the picker is fixed on it", path: "/control-panel/backup",
+      nodes: [self, networkd, storaged, router], want: [], picked: "nas (Master Node)", page: "backup page" },
+    { given: "a single machine", when: "Network is open", then: "the picker is fixed on it, its page shows", path: "/control-panel/network",
+      nodes: [self, networkd, storaged], want: [], picked: "nas (Master Node)", page: "network page" },
+  ]
+  it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ path, nodes, want, picked, page }) => {
+    api.getNode.mockResolvedValue(master(true, true))
+    api.getNodes.mockResolvedValue({ nodes })
+    renderAt(path)
+    await waitFor(() => expect(api.getNodes).toHaveBeenCalled())
+    const sel = await screen.findByTestId("node-selector")
+    if (want.length === 0) {
+      await waitFor(() => expect(screen.getByText(page ?? "")).toBeTruthy())
+      expect(sel.textContent).toContain(picked)
+      expect(sel.tagName).not.toBe("BUTTON")
+      return
+    }
+    fireEvent.click(sel)
+    const radios = within(await screen.findByTestId("node-options")).getAllByRole("radio")
+    expect(radios.map((r) => r.textContent ?? "").map((t) => want.find((w) => t.includes(w)))).toEqual(want)
+    expect(radios.find((r) => r.getAttribute("aria-checked") === "true")?.textContent).toContain(picked)
+  })
+
+  it("GIVEN the master host: WHEN Network is open -> THEN requests name its network daemon", async () => {
+    api.getNode.mockResolvedValue(master(true, true))
+    api.getNodes.mockResolvedValue({ nodes: [self, networkd, storaged, router] })
+    renderAt("/control-panel/network")
+    await screen.findByTestId("node-selector")
+    await waitFor(() => expect(api.setTargetNode).toHaveBeenLastCalledWith("networkd"))
+  })
+
+  it("GIVEN two hosts: WHEN the gateway is picked -> THEN requests name it and its state is read", async () => {
+    api.getNode.mockResolvedValue(master(true, true))
+    api.getNodes.mockResolvedValue({ nodes: [self, networkd, storaged, router] })
+    renderAt("/control-panel/network")
+    fireEvent.click(await screen.findByTestId("node-selector"))
+    fireEvent.click(within(await screen.findByTestId("node-options")).getByText("router (Gateway Node)"))
+    await waitFor(() => expect(api.setTargetNode).toHaveBeenLastCalledWith("gw"))
+    await waitFor(() => expect(api.getNodeState).toHaveBeenCalledWith("gw"))
+    expect(JSON.parse(localStorage.getItem("cortex.nodePicks") ?? "{}")).toEqual({ network: "192.168.1.2" })
+  })
+})

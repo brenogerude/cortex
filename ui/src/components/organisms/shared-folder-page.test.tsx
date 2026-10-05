@@ -1,0 +1,122 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import type { Share, SharesData } from "@/lib/types"
+
+const getShares = vi.fn()
+const saveShare = vi.fn()
+const deleteShare = vi.fn()
+vi.mock("@/lib/api", () => ({
+  getShares: () => getShares(),
+  saveShare: (...a: unknown[]) => saveShare(...a),
+  deleteShare: (...a: unknown[]) => deleteShare(...a),
+  SharesError: class extends Error {},
+}))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+import { SharedFolderPage } from "./shared-folder-page"
+
+function share(over: Partial<Share> = {}): Share {
+  return {
+    name: "Media", path: "/mnt/PROBOX/Media", comment: "", enabled: true, readOnly: false, browseable: true, guestOk: false,
+    validUsers: [], custom: [{ key: "create mask", value: "0660" }], pathOk: true, pathProblem: "", suggested: "",
+    ...over,
+  }
+}
+
+const documents = share({
+  name: "Documents", path: "/DATA/Documents", pathOk: false, pathProblem: "does not exist", suggested: "/mnt/PROBOX/Documents",
+})
+
+function data(shares: Share[]): SharesData {
+  return { shares, roots: ["/mnt/BACKUP", "/mnt/PROBOX"], users: ["manager"], configPath: "/etc/samba/smb.conf", error: "" }
+}
+
+
+async function menuItem(subject: string, label: string) {
+  fireEvent.click(await screen.findByLabelText(`Actions of ${subject}`))
+  return screen.findByLabelText(label)
+}
+
+describe("SharedFolderPage", () => {
+  beforeEach(() => {
+    getShares.mockReset().mockResolvedValue(data([documents, share()]))
+    saveShare.mockReset().mockResolvedValue(data([share()]))
+    deleteShare.mockReset().mockResolvedValue(data([share()]))
+  })
+
+  it("GIVEN the NAS shares: WHEN loaded -> THEN real rows, and the dangling path flagged with its fix", async () => {
+    render(<SharedFolderPage />)
+    await waitFor(() => expect(screen.getAllByTestId("share-row")).toHaveLength(2))
+    expect(screen.getByTestId("broken-banner").textContent).toContain("Documents")
+    expect(screen.getByTestId("path-problem").textContent).toBe("does not exist - found at /mnt/PROBOX/Documents")
+    expect(screen.getAllByText("read/write - all accounts")).toHaveLength(2)
+  })
+
+  const saveCases = [
+    {
+      given: "Documents on a dangling path",
+      when: "the suggested folder is used and saved",
+      open: "Edit Documents",
+      act: () => fireEvent.click(screen.getByText("use /mnt/PROBOX/Documents")),
+      button: "Save",
+      old: "Documents",
+      want: { name: "Documents", path: "/mnt/PROBOX/Documents", custom: [{ key: "create mask", value: "0660" }] },
+    },
+    {
+      given: "Media",
+      when: "made read-only for manager and saved",
+      open: "Edit Media",
+      act: () => {
+        fireEvent.click(screen.getByLabelText("Read only"))
+        fireEvent.click(screen.getByRole("button", { name: "+ manager" }))
+      },
+      button: "Save",
+      old: "Media",
+      want: { readOnly: true, validUsers: ["manager"] },
+    },
+    {
+      given: "the NAS shares",
+      when: "a new share is placed on BACKUP",
+      open: "Create",
+      act: () => {
+        fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Backup" } })
+        fireEvent.click(screen.getByRole("button", { name: "/mnt/BACKUP/Backup" }))
+      },
+      button: "Create",
+      old: undefined,
+      want: { name: "Backup", path: "/mnt/BACKUP/Backup", readOnly: false, enabled: true },
+    },
+  ]
+  it.each(saveCases)("GIVEN $given: WHEN $when -> THEN saveShare gets the share and its old name", async ({ open, act, button, old, want }) => {
+    render(<SharedFolderPage />)
+    await waitFor(() => expect(screen.getAllByTestId("share-row")).toHaveLength(2))
+    fireEvent.click(open.startsWith("Edit ") ? await menuItem(open.slice(5), open) : screen.getByRole("button", { name: open }))
+    act()
+    fireEvent.click(screen.getByRole("button", { name: button }))
+    await waitFor(() => expect(saveShare).toHaveBeenCalledWith(expect.objectContaining(want), old))
+  })
+
+  it("GIVEN a save the server refuses: WHEN saved -> THEN its message stays in the dialog", async () => {
+    saveShare.mockRejectedValue(new Error("path /mnt/PROBOX/Nope does not exist"))
+    render(<SharedFolderPage />)
+    await waitFor(() => expect(screen.getAllByTestId("share-row")).toHaveLength(2))
+    fireEvent.click(await menuItem("Media", "Edit Media"))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(screen.getByTestId("share-error").textContent).toContain("does not exist"))
+    expect(screen.getByRole("button", { name: "Save" })).toBeDefined()
+  })
+
+  const removeCases = [
+    { given: "Media", when: "removal is confirmed", confirm: "Remove share", calls: 1 },
+    { given: "Media", when: "removal is cancelled", confirm: "Cancel", calls: 0 },
+  ]
+  it.each(removeCases)("GIVEN $given: WHEN $when -> THEN deleteShare calls = $calls", async ({ confirm, calls }) => {
+    render(<SharedFolderPage />)
+    await waitFor(() => expect(screen.getAllByTestId("share-row")).toHaveLength(2))
+    fireEvent.click(await menuItem("Media", "Remove Media"))
+    fireEvent.click(screen.getByRole("button", { name: confirm }))
+    await waitFor(() => expect(deleteShare).toHaveBeenCalledTimes(calls))
+    if (calls) expect(deleteShare).toHaveBeenCalledWith("Media")
+  })
+})

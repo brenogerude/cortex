@@ -1,0 +1,674 @@
+// internal/gateway/fake.go - FakeHost answers the ip, networkctl, iptables,
+// systemctl, docker and usb_modeswitch calls the gateway makes, from the files
+// Cortex writes,
+// so the Network page works on a Mac (SYSTEM_MOCK=1) and in tests. It starts
+// with the server's real shape: end1 as the WAN, Docker bridges, and a Realtek
+// USB adapter stuck in its driver-CD mode.
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"cortex/api/lib/netcfg"
+)
+
+// FakeUsbNIC is the interface name the fake adapter gets once switched.
+const FakeUsbNIC = "enx020000000006"
+
+// FakeHost is a scripted network host. Its Gluetun container sits on the
+// server's two Docker networks, like the real one.
+type FakeHost struct {
+	mu      sync.Mutex
+	netDir  string
+	usbDir  string
+	fw      []string            // DOCKER-USER rule specs
+	chains  map[string][]string // "table chain" -> rule specs (nat POSTROUTING, gluetun's)
+	routes  map[string]string   // table -> default route
+	units   map[string]bool     // active units
+	enabled map[string]bool     // enabled units (dnsmasq.service from the package)
+	Journal map[string]string   // unit -> its journal text
+	Fwd     string              // file standing in for /proc/sys/net/ipv4/ip_forward
+	Flushed map[string]bool     // ports whose address was flushed by hand
+	Gluetun bool                // the container runs
+	leases  map[string]string   // port -> DHCP client address
+	leaseAt map[string]time.Duration
+	boot    time.Time
+	Calls   [][]string
+	Fail    map[string]error // argv prefix -> error
+	// made lists the user chains created with -N (CORTEX-FW); Hits counts
+	// the packets a firewall rule id matched (shown by -v -S).
+	made   map[string]bool
+	Hits   map[string]int64
+	static map[string]string // Cortex's static routes: dst -> argv tail
+	// Neigh replaces the LAN's neighbour table: host number -> "mac state"
+	// (nil = two default devices). neighGone holds addresses deleted with
+	// `ip neigh del`.
+	Neigh     map[int]string
+	neighGone map[string]bool
+}
+
+// NewFakeHost seeds the USB sysfs mirror under usbDir and reads Cortex's
+// files from netDir. withNIC starts with the adapter already switched.
+func NewFakeHost(netDir, usbDir string, withNIC bool) *FakeHost {
+	_ = os.MkdirAll(netDir, 0o755)
+	dev := filepath.Join(usbDir, "2-1")
+	_ = os.MkdirAll(dev, 0o755)
+	pid := "8151"
+	if withNIC {
+		pid = "8153"
+	}
+	for f, v := range map[string]string{"idVendor": "0bda", "idProduct": pid, "busnum": "2", "devnum": "5"} {
+		_ = os.WriteFile(filepath.Join(dev, f), []byte(v+"\n"), 0o644)
+	}
+	f := &FakeHost{netDir: netDir, usbDir: usbDir, Fail: map[string]error{}, chains: map[string][]string{},
+		routes: map[string]string{}, units: map[string]bool{}, enabled: map[string]bool{}, Journal: map[string]string{}, Flushed: map[string]bool{}, Gluetun: true,
+		leases: map[string]string{}, leaseAt: map[string]time.Duration{}, boot: time.Now().Add(-time.Hour),
+		made: map[string]bool{}, Hits: map[string]int64{}, static: map[string]string{}}
+	// Ubuntu-like default: netplan's systemd-networkd runs.
+	f.units[networkdUnit], f.enabled[networkdUnit], f.enabled[waitOnlineUnit] = true, true, true
+	return f
+}
+
+// UseIfupdown makes the fake a Debian host: systemd-networkd installed but
+// stopped and disabled, wait-online enabled or not.
+func (f *FakeHost) UseIfupdown(waitOnline bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.units, networkdUnit)
+	delete(f.enabled, networkdUnit)
+	f.enabled[waitOnlineUnit] = waitOnline
+}
+
+// Uptime is the fake's CLOCK_BOOTTIME: booted an hour before NewFakeHost.
+func (f *FakeHost) Uptime() (time.Duration, bool) { return time.Since(f.boot), true }
+
+// Lease is the DHCP address a port holds in the fake.
+func (f *FakeHost) Lease(name string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.leases[name]
+}
+
+var (
+	dhcpLine = regexp.MustCompile(`(?m)^DHCP=ipv4$`)
+	dnsLine  = regexp.MustCompile(`(?m)^DNS=(.+)$`)
+	gwLine   = regexp.MustCompile(`(?m)^Gateway=(\S+)$`)
+)
+
+// fakePort is what a port's own file (05-cortex-if-*) says, if any.
+type fakePort struct {
+	file, mode, addr, gw string
+	dns                  []string
+}
+
+func (f *FakeHost) port(name string) fakePort {
+	t := f.file(netcfg.IfaceFile(name))
+	if t == "" {
+		return fakePort{}
+	}
+	p := fakePort{file: filepath.Join(netcfg.Dir, filepath.Base(netcfg.IfaceFile(name))), mode: "static"}
+	if dhcpLine.MatchString(t) {
+		p.mode = "dhcp"
+	}
+	if m := addrLine.FindStringSubmatch(t); m != nil {
+		p.addr = m[1]
+	}
+	if m := gwLine.FindStringSubmatch(t); m != nil {
+		p.gw = m[1]
+	}
+	if m := dnsLine.FindStringSubmatch(t); m != nil {
+		p.dns = strings.Fields(m[1])
+	}
+	return p
+}
+
+// lease hands out (once) the address a DHCP port gets.
+func (f *FakeHost) lease(name string) string {
+	if a, ok := f.leases[name]; ok {
+		return a
+	}
+	a := "192.168.1.57/24"
+	if name != "end1" {
+		a = "192.168.8.23/24"
+	}
+	f.leases[name] = a
+	f.leaseAt[name] = time.Since(f.boot)
+	return a
+}
+
+// portAddr is the IPv4 a port shows: its own file, else the system's.
+func (f *FakeHost) portAddr(name, system string) (string, string) {
+	p := f.port(name)
+	switch p.mode {
+	case "dhcp":
+		return f.lease(name), "DHCPv4"
+	case "static":
+		return p.addr, "static"
+	}
+	return system, "static"
+}
+
+func bytesOf(ip string) []int {
+	ip, _, _ = strings.Cut(ip, "/")
+	out := []int{}
+	for _, part := range strings.Split(ip, ".") {
+		var n int
+		fmt.Sscan(part, &n)
+		out = append(out, n)
+	}
+	return out
+}
+
+// portStatus is the client side of `networkctl status X --json=short`.
+func (f *FakeHost) portStatus(st map[string]any, name, system string) {
+	p := f.port(name)
+	if p.file != "" {
+		st["NetworkFile"] = p.file
+	}
+	addr, src := f.portAddr(name, system)
+	if addr == "" {
+		return
+	}
+	ip, bits, _ := strings.Cut(addr, "/")
+	var n int
+	fmt.Sscan(bits, &n)
+	a := map[string]any{"Family": 2, "Address": bytesOf(ip), "PrefixLength": n, "ConfigSource": src}
+	dns := []string{"8.8.8.8", "8.8.4.4"}
+	gw := "192.168.1.1"
+	if name != "end1" {
+		dns, gw = nil, ""
+	}
+	if src == "DHCPv4" {
+		at := f.leaseAt[name]
+		a["ConfigProvider"] = []int{192, 168, 1, 1}
+		a["ValidLifetimeUSec"] = uint64((at + 24*time.Hour) / time.Microsecond)
+		st["DHCPv4Client"] = map[string]any{"Lease": map[string]any{
+			"LeaseTimestampUSec": uint64(at / time.Microsecond), "Timeout1USec": uint64((at + 12*time.Hour) / time.Microsecond)}}
+		dns = []string{"192.168.1.1"}
+	} else if p.mode == "static" {
+		gw = p.gw
+	}
+	if len(p.dns) > 0 {
+		dns = p.dns
+	}
+	st["Addresses"] = []map[string]any{a}
+	if gw != "" {
+		st["Routes"] = []map[string]any{{"Family": 2, "DestinationPrefixLength": 0, "Gateway": bytesOf(gw), "Table": 254}}
+	}
+	ds := []map[string]any{}
+	for _, d := range dns {
+		ds = append(ds, map[string]any{"Family": 2, "Address": bytesOf(d)})
+	}
+	st["DNS"] = ds
+}
+
+func (f *FakeHost) nicPresent() bool {
+	b, _ := os.ReadFile(filepath.Join(f.usbDir, "2-1", "idProduct"))
+	return strings.TrimSpace(string(b)) == "8153"
+}
+
+var addrLine = regexp.MustCompile(`(?m)^Address=(\S+)$`)
+var matchLine = regexp.MustCompile(`(?m)^Name=(\S+)$`)
+
+func (f *FakeHost) file(name string) string {
+	b, _ := os.ReadFile(filepath.Join(f.netDir, filepath.Base(name)))
+	return string(b)
+}
+
+// lan returns the LAN iface and router address from Cortex's file.
+func (f *FakeHost) lan() (string, string) {
+	t := f.file(netcfg.LANFile())
+	m, a := matchLine.FindStringSubmatch(t), addrLine.FindStringSubmatch(t)
+	if m == nil || a == nil {
+		return "", ""
+	}
+	return m[1], a[1]
+}
+
+func addrJSON(name, mac, bus, kind string, up bool, addrs ...string) map[string]any {
+	flags := []string{"BROADCAST", "MULTICAST"}
+	state := "DOWN"
+	if up {
+		flags = append(flags, "UP", "LOWER_UP")
+		state = "UP"
+	}
+	ai := []map[string]any{}
+	for _, a := range addrs {
+		ip, bits, _ := strings.Cut(a, "/")
+		var n int
+		fmt.Sscan(bits, &n)
+		ai = append(ai, map[string]any{"family": "inet", "local": ip, "prefixlen": n})
+	}
+	m := map[string]any{"ifname": name, "flags": flags, "operstate": state, "link_type": "ether", "address": mac, "addr_info": ai}
+	if bus != "" {
+		m["parentbus"] = bus
+	}
+	if kind != "" {
+		m["linkinfo"] = map[string]any{"info_kind": kind}
+	}
+	return m
+}
+
+// Run implements Deps.Run.
+func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Calls = append(f.Calls, argv)
+	cmd := strings.Join(argv, " ")
+	for prefix, err := range f.Fail {
+		if strings.HasPrefix(cmd, prefix) {
+			return "failed: " + prefix, err
+		}
+	}
+	lanIf, lanAddr := f.lan()
+	vpn := f.file(netcfg.VPNNetdevFile()) != ""
+	switch {
+	case cmd == "ip -j -d addr show":
+		links := []map[string]any{
+			{"ifname": "lo", "flags": []string{"LOOPBACK", "UP", "LOWER_UP"}, "operstate": "UNKNOWN", "link_type": "loopback", "addr_info": []any{}},
+			addrJSON("end1", "02:00:00:00:00:01", "platform", "", true, func() string { a, _ := f.portAddr("end1", "192.168.1.100/24"); return a }()),
+			addrJSON("docker0", "02:00:00:00:00:02", "", "bridge", true, "172.17.0.1/16"),
+			addrJSON("br-000000000001", "02:00:00:00:00:03", "", "bridge", true, "172.18.0.1/16"),
+			addrJSON("br-000000000002", "02:00:00:00:00:04", "", "bridge", true, "172.20.0.1/16"),
+			addrJSON("veth0000001", "02:00:00:00:00:05", "", "veth", true),
+		}
+		if f.nicPresent() {
+			var addrs []string
+			if lanIf == FakeUsbNIC && lanAddr != "" && !f.Flushed[FakeUsbNIC] {
+				addrs = append(addrs, lanAddr)
+			} else if a, _ := f.portAddr(FakeUsbNIC, ""); a != "" {
+				addrs = append(addrs, a)
+			}
+			links = append(links, addrJSON(FakeUsbNIC, "02:00:00:00:00:06", "usb", "", true, addrs...))
+		}
+		if vpn {
+			a := addrLine.FindStringSubmatch(f.file(netcfg.VPNNetworkFile()))
+			var addrs []string
+			if a != nil {
+				addrs = append(addrs, a[1])
+			}
+			links = append(links, addrJSON(netcfg.VPNIface, "", "", "wireguard", true, addrs...))
+		}
+		b, _ := json.Marshal(links)
+		return string(b), nil
+	case cmd == "ip -j route show default":
+		gw, proto := "192.168.1.1", "static"
+		if p := f.port("end1"); p.mode == "dhcp" {
+			proto = "dhcp"
+		} else if p.mode == "static" {
+			gw = p.gw
+		}
+		return fmt.Sprintf(`[{"dst":"default","gateway":"%s","dev":"end1","protocol":"%s","flags":[]}]`, gw, proto), nil
+	case strings.HasPrefix(cmd, "networkctl status "):
+		name := argv[2]
+		st := map[string]any{"Name": name}
+		switch {
+		case name == "end1":
+			st["NetworkFile"] = "/run/systemd/network/10-netplan-end1.network"
+			f.portStatus(st, name, "192.168.1.100/24")
+		case name == FakeUsbNIC && lanIf != FakeUsbNIC:
+			f.portStatus(st, name, "")
+		case name == lanIf:
+			st["NetworkFile"] = filepath.Join(netcfg.Dir, filepath.Base(netcfg.LANFile()))
+			if strings.Contains(f.file(netcfg.LANFile()), "DHCPServer=yes") {
+				base := strings.Split(strings.Split(lanAddr, "/")[0], ".")
+				var a, b, c int
+				fmt.Sscan(base[0], &a)
+				fmt.Sscan(base[1], &b)
+				fmt.Sscan(base[2], &c)
+				st["DHCPServer"] = map[string]any{"Leases": []map[string]any{
+					{"ClientId": []int{1, 0x02, 0x00, 0x00, 0x00, 0x00, 0x07}, "Address": []int{a, b, c, 101}, "Hostname": "pixel-8", "ExpirationUSec": 1},
+					{"ClientId": []int{1, 0x6c, 0x15, 0xdb, 0x4a, 0x3f, 0xda}, "Address": []int{a, b, c, 102}, "Hostname": "living-room-tv", "ExpirationUSec": 1},
+				}}
+			}
+		}
+		b, _ := json.Marshal(st)
+		return string(b), nil
+	case cmd == "ip -j -s link show "+netcfg.VPNIface:
+		if !vpn {
+			return "Device \"cortex-vpn\" does not exist.", fmt.Errorf("exit status 1")
+		}
+		return `[{"ifname":"cortex-vpn","flags":["POINTOPOINT","NOARP","UP","LOWER_UP"],"stats64":{"rx":{"bytes":48213504},"tx":{"bytes":9120768}}}]`, nil
+	case strings.HasPrefix(cmd, "ip -j neigh show dev "):
+		if argv[5] != lanIf || lanAddr == "" {
+			return "[]", nil
+		}
+		base := strings.Join(strings.Split(strings.Split(lanAddr, "/")[0], ".")[:3], ".")
+		neigh := f.Neigh
+		if neigh == nil {
+			neigh = map[int]string{101: "02:00:00:00:00:07 REACHABLE", 150: "02:00:00:00:00:08 STALE"}
+		}
+		hosts := make([]int, 0, len(neigh))
+		for h := range neigh {
+			hosts = append(hosts, h)
+		}
+		sort.Ints(hosts)
+		var rows []string
+		for _, h := range hosts {
+			ip := fmt.Sprintf("%s.%d", base, h)
+			if f.neighGone[ip] {
+				continue
+			}
+			mac, state, _ := strings.Cut(neigh[h], " ")
+			rows = append(rows, fmt.Sprintf(`{"dst":%q,"lladdr":%q,"state":[%q]}`, ip, mac, state))
+		}
+		return "[" + strings.Join(rows, ",") + "]", nil
+	case strings.HasPrefix(cmd, "ip neigh del "):
+		if f.neighGone == nil {
+			f.neighGone = map[string]bool{}
+		}
+		f.neighGone[argv[3]] = true
+		return "", nil
+	case strings.HasPrefix(cmd, "systemctl stop "):
+		delete(f.units, argv[2])
+		return "", nil
+	case strings.HasPrefix(cmd, "systemctl start "):
+		f.units[argv[2]] = true
+		return "", nil
+	case cmd == "iptables --version":
+		return "iptables v1.8.11 (nf_tables)", nil
+	case cmd == "iptables -S DOCKER-USER":
+		lines := []string{"-N DOCKER-USER"}
+		for _, r := range f.fw {
+			lines = append(lines, "-A DOCKER-USER "+r)
+		}
+		return strings.Join(lines, "\n"), nil
+	case strings.HasPrefix(cmd, "iptables -C DOCKER-USER "):
+		spec := strings.Join(argv[3:], " ")
+		for _, r := range f.fw {
+			if r == spec {
+				return "", nil
+			}
+		}
+		return "iptables: Bad rule (does a matching rule exist in that chain?).", fmt.Errorf("exit status 1")
+	case strings.HasPrefix(cmd, "iptables -I DOCKER-USER 1 "):
+		f.fw = append([]string{strings.Join(argv[4:], " ")}, f.fw...)
+		return "", nil
+	case strings.HasPrefix(cmd, "iptables -D DOCKER-USER "):
+		spec := strings.Join(argv[3:], " ")
+		for i, r := range f.fw {
+			if r == spec {
+				f.fw = append(f.fw[:i], f.fw[i+1:]...)
+				return "", nil
+			}
+		}
+		return "iptables: Bad rule", fmt.Errorf("exit status 1")
+	case len(argv) >= 4 && argv[0] == "iptables" && argv[1] == "-t":
+		return f.chain(argv[2], argv[3:])
+	case len(argv) >= 4 && argv[0] == "docker" && argv[1] == "exec" && argv[3] == "iptables":
+		if !f.Gluetun {
+			return "Error response from daemon: container is not running", fmt.Errorf("exit status 1")
+		}
+		rest := argv[4:]
+		table := "filter"
+		if rest[0] == "-t" {
+			table, rest = rest[1], rest[2:]
+		}
+		return f.chain("gluetun-"+table, rest)
+	case cmd == "docker exec gluetun ip -o link show tun0":
+		if !f.Gluetun {
+			return "", fmt.Errorf("exit status 1")
+		}
+		return "5: tun0: <POINTOPOINT,UP,LOWER_UP> mtu 1420", nil
+	case cmd == "ip -j route show proto "+netcfg.RouteProto:
+		var rs []string
+		for dst, tail := range f.static {
+			w := strings.Fields(tail)
+			dev := ""
+			for i := 0; i+1 < len(w); i++ {
+				if w[i] == "dev" {
+					dev = w[i+1]
+				}
+			}
+			rs = append(rs, fmt.Sprintf(`{"dst":%q,"gateway":%q,"dev":%q,"protocol":"200"}`, strings.TrimSuffix(dst, "/32"), w[2], dev))
+		}
+		sort.Strings(rs)
+		return "[" + strings.Join(rs, ",") + "]", nil
+	case strings.HasPrefix(cmd, "ip route replace ") && strings.HasSuffix(cmd, " proto "+netcfg.RouteProto):
+		f.static[argv[3]] = strings.Join(argv[3:], " ")
+		return "", nil
+	case strings.HasPrefix(cmd, "ip route del ") && strings.HasSuffix(cmd, " proto "+netcfg.RouteProto):
+		if _, ok := f.static[argv[3]]; !ok {
+			return "RTNETLINK answers: No such process", fmt.Errorf("exit status 2")
+		}
+		delete(f.static, argv[3])
+		return "", nil
+	case strings.HasPrefix(cmd, "docker ps "):
+		if !f.Gluetun {
+			return "nginx\tnginx:stable-alpine", nil
+		}
+		return "nginx\tnginx:stable-alpine\ngluetun\tqmcgaw/gluetun:latest", nil
+	case cmd == "docker inspect --format {{json .}} gluetun":
+		return fmt.Sprintf(`{"State":{"Running":%v,"Health":{"Status":"healthy"}},"NetworkSettings":{"Networks":{`+
+			`"proxy":{"IPAddress":"172.18.0.10","Gateway":"172.18.0.1","NetworkID":"0000000000010000"},`+
+			`"vpn":{"IPAddress":"172.20.0.2","Gateway":"172.20.0.1","NetworkID":"0000000000020000"}}}}`, f.Gluetun), nil
+	case strings.HasPrefix(cmd, "docker inspect "):
+		return "Error: No such object", fmt.Errorf("exit status 1")
+	case cmd == "docker network inspect --format {{json .}} vpn":
+		return `{"Id":"00000000000200000000000000000000","Options":{}}`, nil
+	case cmd == "docker network inspect --format {{json .}} proxy":
+		return `{"Id":"00000000000100000000000000000000","Options":{}}`, nil
+	case strings.HasPrefix(cmd, "ip route replace default "):
+		f.routes[argv[len(argv)-1]] = strings.Join(argv[3:len(argv)-2], " ")
+		return "", nil
+	case strings.HasPrefix(cmd, "ip route del default "):
+		delete(f.routes, argv[len(argv)-1])
+		return "", nil
+	case strings.HasPrefix(cmd, "systemctl enable --now "):
+		f.units[argv[3]], f.enabled[argv[3]] = true, true
+		if argv[3] == networkdUnit {
+			f.enabled[waitOnlineUnit] = true // Also= in the unit
+		}
+		return "", nil
+	case strings.HasPrefix(cmd, "systemctl is-active "):
+		if f.units[argv[2]] {
+			return "active", nil
+		}
+		return "inactive", fmt.Errorf("exit status 3")
+	case strings.HasPrefix(cmd, "systemctl restart "):
+		if argv[2] == netcfg.DnsmasqUnitName && f.units["dnsmasq.service"] {
+			f.Journal[argv[2]] += "dnsmasq: failed to create listening socket for port 53: Address already in use\n"
+			return "Job for cortex-dnsmasq.service failed because the control process exited with error code.", fmt.Errorf("exit status 1")
+		}
+		f.units[argv[2]] = true
+		return "", nil
+	case strings.HasPrefix(cmd, "systemctl is-enabled "):
+		if f.enabled[argv[2]] {
+			return "enabled", nil
+		}
+		return "disabled", fmt.Errorf("exit status 1")
+	case strings.HasPrefix(cmd, "systemctl mask "):
+		delete(f.enabled, argv[2])
+		return "Created symlink /etc/systemd/system/" + argv[2] + " -> /dev/null.", nil
+	case strings.HasPrefix(cmd, "journalctl -u "):
+		return f.Journal[argv[2]], nil
+	case cmd == "sysctl -w net.ipv4.ip_forward=1":
+		if f.Fwd != "" {
+			_ = os.WriteFile(f.Fwd, []byte("1\n"), 0o644)
+		}
+		return "net.ipv4.ip_forward = 1", nil
+	case strings.HasPrefix(cmd, "systemctl disable --now "):
+		delete(f.units, argv[3])
+		delete(f.enabled, argv[3])
+		return "", nil
+	case cmd == "systemctl daemon-reload", strings.HasPrefix(cmd, "systemctl enable "):
+		return "", nil
+	case cmd == "ip -j rule show":
+		return `[{"priority":0,"src":"all","table":"local"},{"priority":32766,"src":"all","table":"main"}]`, nil
+	case strings.HasPrefix(cmd, "usb_modeswitch "):
+		_ = os.WriteFile(filepath.Join(f.usbDir, "2-1", "idProduct"), []byte("8153\n"), 0o644)
+		return "Ok, driver will be attached", nil
+	case strings.HasPrefix(cmd, "networkctl renew "):
+		if f.port(argv[2]).mode != "dhcp" {
+			return "Failed to renew: no DHCP client", fmt.Errorf("exit status 1")
+		}
+		f.lease(argv[2])
+		f.leaseAt[argv[2]] = time.Since(f.boot)
+		return "", nil
+	case strings.HasPrefix(cmd, "networkctl reconfigure ") && f.port(argv[2]).mode == "dhcp" && f.leases[argv[2]] != "":
+		// Released: the router hands out the next free address.
+		ip, bits, _ := strings.Cut(f.leases[argv[2]], "/")
+		b := bytesOf(ip)
+		f.leases[argv[2]] = fmt.Sprintf("%d.%d.%d.%d/%s", b[0], b[1], b[2], b[3]+1, bits)
+		f.leaseAt[argv[2]] = time.Since(f.boot)
+		return "", nil
+	case strings.HasPrefix(cmd, "networkctl reconfigure ") && f.Flushed[argv[2]]:
+		delete(f.Flushed, argv[2])
+		return "", nil
+	case strings.HasPrefix(cmd, "ifdown "), strings.HasPrefix(cmd, "ifup "):
+		return "", nil
+	case cmd == "networkctl reload", strings.HasPrefix(cmd, "networkctl reconfigure "),
+		strings.HasPrefix(cmd, "ip link del "), strings.HasPrefix(cmd, "ip -4 addr flush "),
+		strings.HasPrefix(cmd, "ip rule del "), strings.HasPrefix(cmd, "ip route flush "):
+		return "", nil
+	}
+	return "unexpected command", fmt.Errorf("fake host: unexpected %q", cmd)
+}
+
+// chain answers -S/-C/-I/-A/-D on one table's chain.
+func (f *FakeHost) chain(table string, args []string) (string, error) {
+	if len(args) < 2 {
+		return "", fmt.Errorf("fake iptables: %v", args)
+	}
+	verbose := args[0] == "-v"
+	if verbose {
+		args = args[1:]
+	}
+	op, chain := args[0], args[1]
+	key := table + " " + chain
+	rest := args[2:]
+	user := strings.HasPrefix(chain, "CORTEX-")
+	if user && !f.made[key] && op != "-N" {
+		return "iptables: No chain/target/match by that name.", fmt.Errorf("exit status 1")
+	}
+	switch op {
+	case "-N":
+		if f.made[key] {
+			return "iptables: Chain already exists.", fmt.Errorf("exit status 1")
+		}
+		f.made[key], f.chains[key] = true, nil
+		return "", nil
+	case "-F":
+		f.chains[key] = nil
+		return "", nil
+	case "-X":
+		if len(f.chains[key]) > 0 {
+			return "iptables: Directory not empty.", fmt.Errorf("exit status 1")
+		}
+		delete(f.made, key)
+		return "", nil
+	case "-S":
+		lines := []string{"-P " + chain + " ACCEPT"}
+		if user {
+			lines = []string{"-N " + chain}
+		}
+		counted := map[string]bool{} // a rule's hits sit on its first spec
+		for _, r := range f.chains[key] {
+			line := "-A " + chain + " " + r
+			if verbose {
+				id, n := netcfg.FwRuleID(strings.Fields(r)), int64(0)
+				if !counted[id] {
+					counted[id], n = true, f.Hits[id]
+				}
+				line = strings.Replace(line, " -j ", fmt.Sprintf(" -c %d 0 -j ", n), 1)
+			}
+			lines = append(lines, line)
+		}
+		return strings.Join(lines, "\n"), nil
+	case "-I":
+		rest = rest[1:] // position
+		f.chains[key] = append([]string{strings.Join(rest, " ")}, f.chains[key]...)
+		return "", nil
+	case "-A":
+		f.chains[key] = append(f.chains[key], strings.Join(rest, " "))
+		return "", nil
+	}
+	spec := strings.Join(rest, " ")
+	for i, r := range f.chains[key] {
+		if r == spec {
+			if op == "-D" {
+				f.chains[key] = append(f.chains[key][:i], f.chains[key][i+1:]...)
+			}
+			return "", nil
+		}
+	}
+	return "iptables: Bad rule (does a matching rule exist in that chain?).", fmt.Errorf("exit status 1")
+}
+
+// Chain returns a table's chain as "table chain" rule specs; gluetun's
+// tables are "gluetun-filter" and "gluetun-nat".
+func (f *FakeHost) Chain(table, chain string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.chains[table+" "+chain]...)
+}
+
+// Route is the default route the fake holds in a table.
+func (f *FakeHost) Route(table string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.routes[table]
+}
+
+// UnitActive says whether the fake runs a unit.
+func (f *FakeHost) UnitActive(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.units[name]
+}
+
+// RunDistroDnsmasq starts the dnsmasq package's own service in the fake
+// (enabled and holding port 53) and stops Cortex's, like `killall dnsmasq`
+// followed by `apt install dnsmasq` did on the server.
+func (f *FakeHost) RunDistroDnsmasq() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.units["dnsmasq.service"], f.enabled["dnsmasq.service"] = true, true
+	delete(f.units, netcfg.DnsmasqUnitName)
+}
+
+// ForwardRules returns the DOCKER-USER specs the fake holds.
+func (f *FakeHost) ForwardRules() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.fw...)
+}
+
+// fakeAvahiConf is the [server] part of Ubuntu 24.04's avahi-daemon.conf.
+const fakeAvahiConf = `[server]
+#host-name=foo
+#domain-name=local
+#browse-domains=0pointer.de, zeroconf.org
+use-ipv4=yes
+use-ipv6=yes
+#allow-interfaces=eth0
+#deny-interfaces=eth1
+ratelimit-interval-usec=1000000
+ratelimit-burst=1000
+
+[wide-area]
+enable-wide-area=yes
+
+[publish]
+#publish-addresses=yes
+`
+
+// SeedAvahiConf writes the stock avahi config under dir once and returns
+// its path.
+func SeedAvahiConf(dir string) string {
+	p := filepath.Join(dir, "avahi-daemon.conf")
+	if _, err := os.Stat(p); err != nil {
+		_ = os.MkdirAll(dir, 0o755)
+		_ = os.WriteFile(p, []byte(fakeAvahiConf), 0o644)
+	}
+	return p
+}

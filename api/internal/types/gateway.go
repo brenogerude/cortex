@@ -1,0 +1,319 @@
+// internal/types/gateway.go - the Network page: interfaces with their roles,
+// the LAN gateway (address, DHCP, NAT), the WireGuard VPN and the per-client
+// VPN policy rules.
+package types
+
+// NetLink is one interface. Role is wan (holds the default route), lan (the
+// Cortex gateway side), vpn (the Cortex tunnel) or "". Management marks the
+// interface this browser reached Cortex through. LanBlocked, when set, says
+// why the interface cannot become the LAN.
+//
+// The live state comes from systemd-networkd: Mode is how the address was
+// configured (dhcp, static, lan, or "" when networkd does not manage the
+// port), with its Netmask, Gateway, DNS servers and, for DHCP, the Lease.
+// Config is Cortex's own setting for the port (nil: the system's netplan
+// file applies). EditBlocked, when set, says why the port cannot be edited.
+type NetLink struct {
+	Name       string   `json:"name"`
+	MAC        string   `json:"mac"`
+	Kind       string   `json:"kind"` // ethernet, usb-ethernet, wireguard, bridge, container, loopback, other
+	State      string   `json:"state"`
+	Carrier    bool     `json:"carrier"`
+	SpeedMbps  int      `json:"speedMbps"`
+	Addresses  []string `json:"addresses"`
+	Role       string   `json:"role"`
+	Management bool     `json:"management"`
+	ConfigFile string   `json:"configFile"`
+	LanBlocked string   `json:"lanBlocked"`
+
+	Mode        string       `json:"mode"`
+	Netmask     string       `json:"netmask"`
+	Gateway     string       `json:"gateway"`
+	DNS         []string     `json:"dns"`
+	Upstream    []string     `json:"upstream"` // LAN only: where its DNS forwards
+	Lease       *DhcpLease   `json:"lease"`
+	Config      *IfaceConfig `json:"config"`
+	EditBlocked string       `json:"editBlocked"`
+}
+
+// DhcpLease is the lease a port holds as a DHCP client. RenewIn and
+// ExpiresIn are seconds from now; -1 when networkd did not say.
+type DhcpLease struct {
+	Server    string `json:"server"`
+	RenewIn   int64  `json:"renewIn"`
+	ExpiresIn int64  `json:"expiresIn"`
+}
+
+// IfaceConfig is Cortex's setting for a physical port that is not the LAN.
+// Mode is dhcp (address from the upstream router) or static (Address with
+// its prefix, Gateway, DNS). DNS in dhcp mode replaces the servers the
+// router hands out; empty keeps them.
+type IfaceConfig struct {
+	Mode    string   `json:"mode"`
+	Address string   `json:"address"`
+	Gateway string   `json:"gateway"`
+	DNS     []string `json:"dns"`
+}
+
+// MdnsInfo is the local name (name.local) avahi-daemon announces for the
+// server. Enabled is Cortex's setting; Installed and Active are what the host
+// reports. Hostname is the system hostname, announced when no name is set.
+type MdnsInfo struct {
+	Installed bool   `json:"installed"`
+	Active    bool   `json:"active"`
+	Enabled   bool   `json:"enabled"`
+	Name      string `json:"name"`
+	Hostname  string `json:"hostname"`
+}
+
+// UsbNicIssue is a USB network adapter that came up as a virtual CD-ROM (the
+// Realtek driver disk) instead of a network card.
+type UsbNicIssue struct {
+	Device  string `json:"device"` // sysfs name, e.g. 2-1
+	Vendor  string `json:"vendor"`
+	Product string `json:"product"`
+	Name    string `json:"name"`
+}
+
+// DhcpReservation pins a client MAC to one LAN address.
+type DhcpReservation struct {
+	Name string `json:"name"`
+	MAC  string `json:"mac"`
+	IP   string `json:"ip"`
+}
+
+// LanConfig is the gateway side. Address is the router address with its
+// prefix (10.42.0.1/24). The pool is PoolSize addresses starting PoolOffset
+// hosts into the subnet.
+//
+// Wan is the uplink LAN traffic is masqueraded out of ("" = the interface
+// holding the default route). DhcpServer picks the engine: "dnsmasq" (also
+// answers DNS on the router address when LocalDNS is set, forwarding to DNS)
+// or "networkd" (systemd-networkd's built-in server; DNS goes to clients as is).
+// Isolated turns internet sharing off: clients reach the server only.
+type LanConfig struct {
+	Iface    string `json:"iface"`
+	Wan      string `json:"wan"`
+	Isolated bool   `json:"isolated"` // no internet sharing: no NAT, no forwarding out
+
+	Address      string            `json:"address"`
+	Dhcp         bool              `json:"dhcp"`
+	DhcpServer   string            `json:"dhcpServer"`
+	LocalDNS     bool              `json:"localDns"`
+	PoolOffset   int               `json:"poolOffset"`
+	PoolSize     int               `json:"poolSize"`
+	DNS          []string          `json:"dns"`
+	Reservations []DhcpReservation `json:"reservations"`
+	// LeaseMinutes is how long a DHCP lease lasts; clients renew at half of
+	// it, so a new fixed address reaches a device within that half. 0: 720
+	// (12 h).
+	LeaseMinutes int `json:"leaseMinutes,omitempty"`
+}
+
+// VpnPolicy sends one LAN client through the tunnel. Address is an IPv4 on
+// the LAN.
+type VpnPolicy struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	Enabled bool   `json:"enabled"`
+}
+
+// VpnInfo is the tunnel as the page shows it; the private key never leaves
+// the server.
+//
+// Backend is "wireguard" (a tunnel Cortex runs itself) or "gluetun" (an
+// existing Gluetun container routed to over its Docker network). For Gluetun,
+// Gluetun says what the host found: the container's address and bridge, and
+// whether the container forwards LAN traffic into its tunnel.
+type VpnInfo struct {
+	Backend    string       `json:"backend"`
+	Gluetun    *GluetunInfo `json:"gluetun,omitempty"`
+	Containers []string     `json:"containers"` // Gluetun containers found on the host
+	Configured bool         `json:"configured"`
+	Enabled    bool         `json:"enabled"`
+	KillSwitch bool         `json:"killSwitch"`
+	Address    string       `json:"address"`
+	Endpoint   string       `json:"endpoint"`
+	PublicKey  string       `json:"publicKey"`
+	LinkUp     bool         `json:"linkUp"`
+	RxBytes    uint64       `json:"rxBytes"`
+	TxBytes    uint64       `json:"txBytes"`
+}
+
+// GluetunInfo is the Gluetun container the VPN clients are routed through.
+// Networks are the Docker networks it is on; Network is the one used.
+// ForwardReady means its firewall forwards and masquerades LAN traffic into
+// tun0. PostRules is the iptables text that makes that survive a restart.
+type GluetunInfo struct {
+	Container    string   `json:"container"`
+	Running      bool     `json:"running"`
+	Health       string   `json:"health"`
+	Network      string   `json:"network"`
+	Networks     []string `json:"networks"`
+	Address      string   `json:"address"`
+	Bridge       string   `json:"bridge"`
+	TunnelUp     bool     `json:"tunnelUp"`
+	ForwardReady bool     `json:"forwardReady"`
+	PostRules    string   `json:"postRules"`
+}
+
+// GatewayClient is a device on the LAN: from a DHCP lease, a reservation or
+// the neighbour table. Via is "vpn" when a policy sends it through the tunnel.
+type GatewayClient struct {
+	IP        string `json:"ip"`
+	MAC       string `json:"mac"`
+	Hostname  string `json:"hostname"`
+	Lease     bool   `json:"lease"`
+	Reserved  bool   `json:"reserved"`
+	Reachable bool   `json:"reachable"`
+	Via       string `json:"via"`
+	// CurrentIP: a fixed address (IP) the device has not taken yet: it
+	// still holds this one, until its next renewal. Empty: none pending.
+	CurrentIP string `json:"currentIp,omitempty"`
+	// RenewAt is when the device renews its lease on CurrentIP and moves to
+	// IP (RFC 3339); empty when unknown.
+	RenewAt string `json:"renewAt,omitempty"`
+}
+
+// PendingChange is an applied change waiting for confirmation; at Deadline
+// (RFC 3339) it is reverted on its own.
+type PendingChange struct {
+	Summary  string `json:"summary"`
+	Deadline string `json:"deadline"`
+}
+
+// GatewayData is the Network page.
+type GatewayData struct {
+	// Router: this node runs the network capability (LAN gateway, DHCP/DNS
+	// server, NAT, VPN, policies, auto-heal). Without it the page manages
+	// only the host's own interfaces, DHCP leases and .local name.
+	Router         bool            `json:"router"`
+	Links          []NetLink       `json:"links"`
+	HiddenLinks    int             `json:"hiddenLinks"`
+	DefaultGateway string          `json:"defaultGateway"`
+	WanIface       string          `json:"wanIface"`
+	Lan            *LanConfig      `json:"lan"`
+	Vpn            VpnInfo         `json:"vpn"`
+	Policies       []VpnPolicy     `json:"policies"`
+	Clients        []GatewayClient `json:"clients"`
+	UsbIssues      []UsbNicIssue   `json:"usbIssues"`
+	Pending        *PendingChange  `json:"pending"`
+	ForwardRules   bool            `json:"forwardRules"` // LAN accept and NAT rules present (or not needed)
+	Dnsmasq        bool            `json:"dnsmasq"`      // the dnsmasq program is installed
+	Mdns           MdnsInfo        `json:"mdns"`
+	Routing        *GatewayRouting `json:"routing"`    // with a LAN
+	DhcpServer     *DhcpServer     `json:"dhcpServer"` // with a dnsmasq LAN
+	AutoHeal       AutoHeal        `json:"autoHeal"`
+	Warnings       []string        `json:"warnings"`
+}
+
+// LanRequest is PUT /api/gateway/lan; a nil Lan turns the gateway off.
+type LanRequest struct {
+	Lan *LanConfig `json:"lan"`
+}
+
+// VpnRequest is PUT /api/gateway/vpn. WireGuard is a pasted wg-quick config;
+// empty keeps the stored one.
+// Backend "gluetun" names Container and Network instead of a config.
+type VpnRequest struct {
+	Backend    string `json:"backend"`
+	Container  string `json:"container"`
+	Network    string `json:"network"`
+	Enabled    bool   `json:"enabled"`
+	KillSwitch bool   `json:"killSwitch"`
+	WireGuard  string `json:"wireGuard"`
+	Remove     bool   `json:"remove"`
+}
+
+// PoliciesRequest is PUT /api/gateway/policies.
+type PoliciesRequest struct {
+	Policies []VpnPolicy `json:"policies"`
+}
+
+// ReservationsRequest is PUT /api/gateway/reservations: the LAN's fixed
+// addresses, the whole list.
+type ReservationsRequest struct {
+	Reservations []DhcpReservation `json:"reservations"`
+}
+
+// ForgetClientRequest is POST /api/gateway/clients/forget.
+type ForgetClientRequest struct {
+	IP string `json:"ip"`
+}
+
+// UsbSwitchRequest is POST /api/gateway/usb-switch.
+type UsbSwitchRequest struct {
+	Device string `json:"device"`
+}
+
+// IfaceRequest is PUT /api/gateway/iface; a nil Config hands the port back
+// to the system's own file.
+type IfaceRequest struct {
+	Iface  string       `json:"iface"`
+	Config *IfaceConfig `json:"config"`
+}
+
+// DhcpActionRequest is POST /api/gateway/dhcp. Action is renew (extend the
+// current lease) or release (give it back and ask for a new one).
+type DhcpActionRequest struct {
+	Iface  string `json:"iface"`
+	Action string `json:"action"`
+}
+
+// MdnsRequest is PUT /api/gateway/mdns.
+type MdnsRequest struct {
+	Enabled bool   `json:"enabled"`
+	Name    string `json:"name"`
+}
+
+// GatewayRouting is the LAN's path to the internet, checked live: kernel
+// forwarding, the MASQUERADE rule(s) out of the WAN, and the accept rules
+// in Docker's DOCKER-USER chain (true when there is no Docker).
+type GatewayRouting struct {
+	IPForward bool `json:"ipForward"`
+	Persisted bool `json:"persisted"` // forwarding is set in sysctl.d for the next boot
+	Nat       bool `json:"nat"`
+	Forward   bool `json:"forward"`
+	Sharing   bool `json:"sharing"` // the LAN shares the internet (not isolated)
+}
+
+// DhcpServer is Cortex's dnsmasq unit. State is systemd's (active, failed,
+// inactive, activating). Error is its last error line when not active.
+// Conflict names another DNS/DHCP server (the dnsmasq package's own
+// dnsmasq.service) that holds or will take its ports.
+type DhcpServer struct {
+	Unit     string `json:"unit"`
+	State    string `json:"state"`
+	Error    string `json:"error"`
+	Conflict string `json:"conflict"`
+	Leases   int    `json:"leases"`
+}
+
+// DnsmasqActionRequest is POST /api/gateway/dnsmasq. Action is restart
+// (Cortex's unit) or take-over (stop, disable and mask dnsmasq.service, then
+// start Cortex's unit).
+type DnsmasqActionRequest struct {
+	Action string `json:"action"`
+}
+
+// AutoHeal is the minute loop that puts the gateway back the way Cortex set
+// it up: its own files, its DHCP server (taking port 53 back from the
+// dnsmasq package's service), the LAN address, a DNS setting that points at
+// the router itself, and the hostname line sudo needs. Events are the most
+// recent repairs, newest first.
+type AutoHeal struct {
+	Enabled bool        `json:"enabled"`
+	Events  []HealEvent `json:"events"`
+}
+
+// HealEvent is one repair. At is RFC 3339; Ok is false when it failed.
+type HealEvent struct {
+	At     string `json:"at"`
+	Action string `json:"action"`
+	Ok     bool   `json:"ok"`
+}
+
+// AutoHealRequest is PUT /api/gateway/autoheal.
+type AutoHealRequest struct {
+	Enabled bool `json:"enabled"`
+}

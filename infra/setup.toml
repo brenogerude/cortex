@@ -1,0 +1,20 @@
+# infra/setup.toml - installed to /srv/cortex/setup.toml on the server.
+
+[node]
+# The master serves the web UI, Topology and Nodes and drives every node.
+# Only cortex-core reads it; a joined node's own setup.toml says false (it
+# runs headless and exports its core and modules to the master).
+master = true
+
+[intervals]
+default     = "15s"
+telemetry   = "5s"
+# Storage cards (drives, filesystems, disks, scrub, snapshots, mounts) poll
+# every 60 s unless named here: they shell out to smartctl, hdparm and btrfs.
+# The UI loads the persisted copy instantly and Refresh re-reads them at once.
+drives      = "60s"
+filesystems = "60s"
+
+[storage]
+dir       = "/srv/cortex/data"
+retention = "24h"

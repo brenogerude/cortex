@@ -7,14 +7,15 @@ themselves.
 
 ## About this project
 
-- **Personal.** I built Cortex for my own needs, my own servers and the way I
-  run them. Decisions follow my hardware (ARM boards, USB disk enclosures,
-  btrfs, a small home network), not a general audience.
-- **Public, at your own risk.** The code is open so anyone can read it, clone
-  it and use it for free. It comes with no warranty and I take no
-  responsibility for what it does to your machines or your data. It runs as
-  root and changes disks, pools, network and boot settings: read the code
-  before you trust it with anything you care about.
+- **Personal.** I built Cortex for my own needs and my own two servers: a
+  Lenovo ThinkCentre with an Intel Core i3-8100 (the master and home router)
+  and an Orange Pi 5 (a node with the storage and a USB disk enclosure), both
+  with 8 GB of RAM. Decisions follow that setup (a USB disk enclosure, btrfs, a
+  small home network), not a general audience.
+- **Built for my environment.** Security, defaults and trade-offs were chosen
+  for a home network I control. Anyone is free to clone and use it, but
+  running it somewhere else, or in production, means checking first that
+  those choices meet your own requirements.
 - **Non-commercial.** This is not a product, there is no support, and it is not
   for sale. Issues and pull requests may be ignored.
 
@@ -79,6 +80,11 @@ browser --HTTPS--> cortex-core (master) --gRPC, mutual TLS--> cortex-core (node)
 
 ## Security
 
+- **Service account:** every unit runs as `cortex`, a system account with no
+  password and passwordless sudo, never as root. Cortex reaches root through
+  `sudo -n` only for host commands and root-owned files, and the programs
+  stay owned by root so the service cannot rewrite them. Only the one-shot
+  join installer runs as root, to create that account and write the units.
 - **Login:** Linux system users in the group `cortex` (`CORTEX_LOGIN_GROUP`
   overrides it). Root is always refused. Passwords are checked with
   `unix_chkpwd`; failures are rate limited. Grant access with
@@ -117,7 +123,7 @@ infra/                deploy scripts and the server's setup.toml
 ## Running it
 
 Requirements: Go 1.26+, Node 26 (see `ui/.tool-versions`), and Linux on the
-servers (developed on Ubuntu 24.04, arm64).
+servers (developed on Ubuntu 24.04, arm64 and amd64).
 
 ```bash
 make deps     # npm install and go mod download
@@ -148,5 +154,5 @@ units.
 
 ## License
 
-Free to use, copy and modify for non-commercial purposes. No warranty of any
-kind. Use at your own risk.
+Free to use, copy and modify for non-commercial purposes. Provided as is,
+without support of any kind.

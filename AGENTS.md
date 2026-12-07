@@ -2,13 +2,15 @@
 
 Cortex is the control panel of my home servers: a Go/gin API with an embedded
 React UI. One server runs the master and the others join it as nodes. It is a
-personal project, public but non-commercial, built for my own machines and
-used by anyone else at their own risk (see README "About this project").
+personal, non-commercial project built for my own machines; anyone else
+running it checks that its choices fit their needs (see README "About this
+project").
 Read by every agent session; keep it short.
 
-Current servers: an Orange Pi 5 (RK3588S, Ubuntu 24.04 ubuntu-rockchip,
-vendor kernel 6.1) with a 4-bay USB DAS that holds the storage and acts as
-the home router. Other machines join it as nodes.
+Current servers, both 8 GB of RAM: a Lenovo ThinkCentre (Intel Core i3-8100)
+runs the master with the network daemon and is the home router; an Orange
+Pi 5 (RK3588S, Ubuntu 24.04 ubuntu-rockchip, vendor kernel 6.1) joins it as
+a node with the storage daemon and a 4-bay USB DAS.
 
 ## Rule 1: every server change goes through the Cortex UI
 
@@ -51,6 +53,9 @@ and never ship a feature that only pretends to work.
   `deploy-storage`, or `make deploy PARTS="core network"`; retry on transient
   SSH "Permission denied"). Read-only probes:
   `DEPLOY_HOST=<ip> ./infra/target-exec.sh '<cmd>'`.
+- Nothing runs as root: every unit runs as `cortex` (no password,
+  passwordless sudo) and escalates with `sudo -n` (`api/lib/privfs`,
+  `api/internal/joinnode/user.go`). Programs stay root-owned.
 - Never read or edit `.env` files; never commit or push unless asked.
 - ASCII only in code, comments and docs. US spelling.
 

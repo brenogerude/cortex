@@ -156,7 +156,8 @@ type JoinRequest struct {
 }
 
 // JoinTicket is the one-time command that joins a machine: run as root on
-// it before ExpiresAt. The token inside it works once.
+// it before ExpiresAt (the installer only; the daemons run as the cortex
+// user). The token inside it works once.
 type JoinTicket struct {
 	Node      string   `json:"node"`
 	Agents    []string `json:"agents"` // the node's core agent; its module daemons appear once it joins

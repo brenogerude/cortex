@@ -5,7 +5,7 @@
 // programs from the master, makes one key per part (the node's core and
 // each module daemon), sends their certificate requests with the token, and
 // installs what comes back as systemd units cortex-agent-<name>, enabled and
-// started. Keys stay on this machine. Every program is checked against the
+// started, running as ServiceUser (user.go), never as root. Keys stay on this machine. Every program is checked against the
 // sha256 the master announces (/sums), the CA the claim brings back against
 // the fingerprint the script carries (-ca-sha256), and an https master with
 // a self-made certificate is trusted by its public key only (-pin).
@@ -26,7 +26,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -36,6 +35,7 @@ import (
 
 	"cortex/api/internal/cluster"
 	"cortex/api/internal/types"
+	"cortex/api/lib/privfs"
 	"cortex/api/pkg/shared/pki"
 )
 
@@ -103,13 +103,7 @@ func Install(ctx context.Context, o Options) error {
 		o.HTTP = c
 	}
 	if o.Run == nil {
-		o.Run = func(ctx context.Context, argv ...string) error {
-			out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput()
-			if err != nil {
-				return fmt.Errorf("%s: %v: %s", strings.Join(argv, " "), err, strings.TrimSpace(string(out)))
-			}
-			return nil
-		}
+		o.Run = runCmd
 	}
 	if o.Log == nil {
 		o.Log = func(f string, a ...any) { fmt.Printf("cortex: "+f+"\n", a...) }
@@ -174,6 +168,9 @@ func Install(ctx context.Context, o Options) error {
 		return fmt.Errorf("the master sent a CA certificate whose sha256 is not %s: refusing it (%v)", o.CASHA256, err)
 	}
 
+	if err := EnsureServiceUser(ctx, o.Run); err != nil {
+		return err
+	}
 	var units []string
 	for _, d := range bundle.Daemons {
 		key, ok := keys[d.Capability]
@@ -288,27 +285,21 @@ func fetchProgram(ctx context.Context, o Options, unit, sum string) error {
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("download %s: the master answered %s", unit, res.Status)
 	}
-	tmp := filepath.Join(o.Dir, "."+unit+".new")
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		return err
-	}
+	// In memory, then installed whole: o.Dir is root's, so a node running
+	// as ServiceUser installs the program through sudo, owned by root.
 	h := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(f, h), res.Body); err != nil {
-		f.Close()
-		os.Remove(tmp)
+	body, err := io.ReadAll(io.TeeReader(io.LimitReader(res.Body, maxProgram), h))
+	if err != nil {
 		return fmt.Errorf("download %s: %w", unit, err)
 	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		os.Remove(tmp)
 		return fmt.Errorf("program %s: checksum mismatch: sha256 %s, the master announced %s", unit, got, sum)
 	}
-	return os.Rename(tmp, filepath.Join(o.Dir, unit))
+	return privfs.WriteFileAtomic(filepath.Join(o.Dir, unit), body, 0o755)
 }
+
+// maxProgram bounds one downloaded program.
+const maxProgram = 512 << 20
 
 // DetectModules lists the modules this machine can run, read from sysfs
 // under sys (/sys): network when it has two or more physical Ethernet ports
@@ -408,11 +399,14 @@ func claimJoin(ctx context.Context, o Options, claim types.JoinClaim) (types.Joi
 }
 
 // installDaemon writes a part's certificates, its setup.toml ([node] master
-// = false) and its unit. The unit runs as root: the part manages this
-// machine's baseline, network or disks.
+// = false) and its unit, and hands the part's directory to ServiceUser, the
+// account the unit runs as.
 func installDaemon(o Options, ca string, d types.JoinDaemon, key []byte) error {
 	root := filepath.Join(o.Dir, d.Name)
 	pkiDir := filepath.Join(root, "pki")
+	if err := mkdirOwned(root); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(pkiDir, 0o700); err != nil {
 		return err
 	}
@@ -428,14 +422,16 @@ func installDaemon(o Options, ca string, d types.JoinDaemon, key []byte) error {
 		{filepath.Join(pkiDir, pki.NodeCert), []byte(d.Cert), 0o644},
 		{filepath.Join(pkiDir, pki.NodeKey), key, 0o600},
 		{filepath.Join(root, "setup.toml"), []byte(cluster.SetupToml(root)), 0o600},
-		{filepath.Join(o.UnitDir, cluster.UnitPrefix+d.Name+".service"), []byte(Unit(o.Dir, d)), 0o644},
 	}
 	for _, f := range files {
 		if err := os.WriteFile(f.path, f.data, f.mode); err != nil {
 			return err
 		}
 	}
-	return nil
+	if err := chownTree(root); err != nil {
+		return err
+	}
+	return privfs.WriteFileAtomic(filepath.Join(o.UnitDir, cluster.UnitPrefix+d.Name+".service"), []byte(Unit(o.Dir, d)), 0o644)
 }
 
 // Unit is the systemd unit of a joined daemon.
@@ -459,7 +455,9 @@ func Unit(dir string, d types.JoinDaemon) string {
 		"[Service]\n" +
 		"ExecStart=" + strings.Join(args, " ") + "\n" +
 		"Restart=on-failure\n" +
-		"RestartSec=5\n\n" +
+		"RestartSec=5\n" +
+		"User=" + ServiceUser + "\n" +
+		"Group=" + ServiceUser + "\n\n" +
 		"[Install]\n" +
 		"WantedBy=multi-user.target\n"
 }

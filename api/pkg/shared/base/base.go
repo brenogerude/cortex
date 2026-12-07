@@ -405,6 +405,9 @@ func runDaemon(b Binary, self node.Spec, caps *capability.Registry, hostname str
 		// The master updates the instance through it (Nodes > Update), every
 		// program beside this one.
 		if dir, err := joinnode.SelfDir(); err == nil {
+			// A node installed when its units ran as root moves itself to
+			// the service user.
+			joinnode.DropRoot(context.Background(), d.name, dir, "/etc/systemd/system")
 			uo := joinnode.UpdateOptions{Node: d.name, Dir: dir}
 			internalOpts = append(internalOpts, httpapi.WithNodeModules(&joinnode.Modules{Node: d.name, Dir: dir, Log: log.Printf}))
 			internalOpts = append(internalOpts, httpapi.WithSelfUpdate(func(ctx context.Context, req types.NodeUpdateRequest) (func(), error) {

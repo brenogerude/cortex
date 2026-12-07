@@ -178,8 +178,9 @@ func TestInstall(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := "systemctl enable --now " + strings.Join(c.wantUnits, " "); len(runs) != 2 || runs[0] != "systemctl daemon-reload" || runs[1] != want {
-				t.Fatalf("runs = %v, want daemon-reload then %q", runs, want)
+			want := []string{"id -u cortex", "runuser -u cortex -- sudo -n true", "systemctl daemon-reload", "systemctl enable --now " + strings.Join(c.wantUnits, " ")}
+			if strings.Join(runs, "|") != strings.Join(want, "|") {
+				t.Fatalf("runs = %v, want %v", runs, want)
 			}
 			for _, p := range c.wantPrograms {
 				if fi, err := os.Stat(filepath.Join(dir, p)); err != nil || fi.Mode().Perm()&0o100 == 0 {
@@ -190,6 +191,9 @@ func TestInstall(t *testing.T) {
 				b, err := os.ReadFile(filepath.Join(unitDir, u+".service"))
 				if err != nil {
 					t.Fatal(err)
+				}
+				if !strings.Contains(string(b), "\nUser=cortex\nGroup=cortex\n") {
+					t.Fatalf("%s does not run as cortex:\n%s", u, b)
 				}
 				core := u == "cortex-agent-nas2"
 				if got := strings.Contains(string(b), "-baseline=true"); got != core {

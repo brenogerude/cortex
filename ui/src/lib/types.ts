@@ -195,7 +195,8 @@ export interface JoinRequest {
 }
 /**
  * JoinTicket is the one-time command that joins a machine: run as root on
- * it before ExpiresAt. The token inside it works once.
+ * it before ExpiresAt (the installer only; the daemons run as the cortex
+ * user). The token inside it works once.
  */
 export interface JoinTicket {
   node: string;

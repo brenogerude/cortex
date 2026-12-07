@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"cortex/api/internal/cluster"
 	"cortex/api/internal/types"
+	"cortex/api/lib/privfs"
 	"cortex/api/pkg/shared/pki"
 )
 
@@ -153,25 +153,16 @@ func (m *Modules) Remove(ctx context.Context, name string) error {
 	if err := m.Run(ctx, "systemctl", "disable", "--now", unit); err != nil {
 		m.Log("remove %s: %v (removing its files anyway)", name, err)
 	}
-	if err := os.Remove(filepath.Join(m.UnitDir, unit+".service")); err != nil && !os.IsNotExist(err) {
+	if err := privfs.Remove(filepath.Join(m.UnitDir, unit+".service")); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	if err := m.Run(ctx, "systemctl", "daemon-reload"); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(filepath.Join(m.Dir, name)); err != nil {
+	if err := removeTree(ctx, filepath.Join(m.Dir, name)); err != nil {
 		return err
 	}
 	m.Log("removed %s", name)
-	return nil
-}
-
-// runCmd runs argv, with its output in the error.
-func runCmd(ctx context.Context, argv ...string) error {
-	out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%s: %v: %s", strings.Join(argv, " "), err, strings.TrimSpace(string(out)))
-	}
 	return nil
 }
 

@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -58,11 +57,7 @@ func SelfUpdate(ctx context.Context, o UpdateOptions, req types.NodeUpdateReques
 	}
 	if o.Restart == nil {
 		o.Restart = func(units []string) error {
-			argv := append([]string{"restart", "--no-block"}, units...)
-			if out, err := exec.Command("systemctl", argv...).CombinedOutput(); err != nil {
-				return fmt.Errorf("systemctl %s: %v: %s", strings.Join(argv, " "), err, strings.TrimSpace(string(out)))
-			}
-			return nil
+			return runCmd(context.Background(), append([]string{"systemctl", "restart", "--no-block"}, units...)...)
 		}
 	}
 	if err := checkUpdate(o.Node, req); err != nil {

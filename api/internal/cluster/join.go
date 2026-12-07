@@ -1,6 +1,7 @@
 // internal/cluster/join.go - adding a machine by having it join: the master
 // never logs in to it. The page asks for a one-time join command (a node
-// name, nothing else); run as root on the machine, it downloads cortex-core
+// name, nothing else); run as root on the machine (only the installer: the
+// daemons it sets up run as the cortex user), it downloads cortex-core
 // built for that machine's CPU, which detects the modules the machine can
 // run (network: two or more Ethernet ports; storage: a data disk beside the
 // system disk), fetches their programs, makes a key per process and sends

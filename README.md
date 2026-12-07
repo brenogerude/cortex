@@ -1,0 +1,152 @@
+# Cortex
+
+Cortex is a web control panel for my home servers. One machine runs the
+master, the others join it as nodes, and a single dashboard manages all of
+them: storage, disks, network, services, schedules, backups and the machines
+themselves.
+
+## About this project
+
+- **Personal.** I built Cortex for my own needs, my own servers and the way I
+  run them. Decisions follow my hardware (ARM boards, USB disk enclosures,
+  btrfs, a small home network), not a general audience.
+- **Public, at your own risk.** The code is open so anyone can read it, clone
+  it and use it for free. It comes with no warranty and I take no
+  responsibility for what it does to your machines or your data. It runs as
+  root and changes disks, pools, network and boot settings: read the code
+  before you trust it with anything you care about.
+- **Non-commercial.** This is not a product, there is no support, and it is not
+  for sale. Issues and pull requests may be ignored.
+
+## Features
+
+Every page works on the master and on any joined node; the node selector in
+the header picks which machine you are looking at.
+
+| Page | What it does |
+| --- | --- |
+| System Health | live CPU, memory, temperature, network and disk I/O; process list with kill; health thresholds; restart and shutdown |
+| Storage | btrfs pools (create, add disks, convert profile, mount, lock, delete), snapshots, scrub and its schedule, mounts (mount, remount, unmount, fstab) |
+| Disks | bays and disks: SMART, temperature, spindown and power policy, SATA link speed cap, command timeout, locate, USB bridge mode (UAS or usb-storage), bay power, kernel storage events |
+| File Services | Samba global settings and the smbd/nmbd daemons |
+| Shared Folders | SMB shares: path, access, users, custom parameters, with the dangerous ones refused |
+| Services | systemd services: start, stop, restart, enable, disable, create and delete; essential units are protected |
+| Scheduler | cron jobs from user crontabs and /etc/crontab, plus systemd timers |
+| Backup | rsync jobs between pools on a schedule, paced so the disks and the USB bus stay usable; runs survive a Cortex restart; browse and restore |
+| Network | turns a server into a router: WAN and LAN ports, DHCP and DNS (dnsmasq), reservations, clients, per-device VPN policy through a Gluetun container, mDNS name, USB NIC mode switch, and auto-heal of the setup |
+| Firewall | forwarding rules for the traffic the router passes |
+| Dependencies | the apt packages Cortex relies on: install, uninstall, live output |
+| Topology | a live map of the machines and their links |
+| Nodes | join a new machine with one command, rename, update, restart, shut down, and choose which daemons each node runs |
+| Security | HTTPS mode and certificate, trusted proxies, sessions |
+
+Changes go through the UI and are stored by Cortex, so a reinstall with the
+same disks re-applies them. Anything that rewrites a system file keeps a backup
+of it first.
+
+## Architecture
+
+```text
+browser --HTTPS--> cortex-core (master) --gRPC, mutual TLS--> cortex-core (node)
+                       |                                          |
+                  unix sockets                               unix sockets
+                       |                                          |
+          cortex-networkd, cortex-storaged          cortex-networkd, cortex-storaged
+```
+
+- **Backend:** Go and gin. Three binaries, each its own systemd unit, all
+  built on `api/pkg/shared/base`:
+  - `cortex-core`: API, embedded web UI, node registry and the baseline of its
+    own machine (health, processes, services, scheduler, packages, disks, host
+    network). With `[node] master = false` in its setup.toml it runs headless
+    as a joined node's core.
+  - `cortex-networkd`: router, DHCP/DNS, NAT, VPN policy, firewall, routes and
+    auto-heal.
+  - `cortex-storaged`: bays, pools, snapshots, scrub, mounts, SMB and backups.
+- **Routing:** `api/internal/capability` decides which part of which machine
+  serves each `/api` path. The master forwards node requests over gRPC; a core
+  reaches the daemons of its own machine over unix sockets
+  (`<root>/run/<name>.sock`). Daemons open no TCP port. When a daemon is
+  stopped, its pages say so instead of failing.
+- **Frontend:** React 18, Vite, Tailwind v4 and base-ui, embedded into the
+  core binary at build time. Live data arrives over server-sent events
+  (`/api/events`, `/api/health/stream`, `/api/backups/stream`).
+- **Contract:** Go structs in `api/internal/types` are the source of truth;
+  tygo generates `ui/src/lib/types.ts` (`make types`). Never edit the
+  generated file by hand.
+- **State:** file-backed, under the storage directory set in setup.toml
+  (`/srv/cortex/data` on a server). No database.
+
+## Security
+
+- **Login:** Linux system users in the group `cortex` (`CORTEX_LOGIN_GROUP`
+  overrides it). Root is always refused. Passwords are checked with
+  `unix_chkpwd`; failures are rate limited. Grant access with
+  `sudo usermod -aG cortex <user>`.
+- **Sessions:** an HS256 JWT in an HttpOnly, SameSite=Strict cookie, backed by
+  a server-side session table, so logout and revoke take effect at once.
+  "Keep me signed in" gives 30 days, otherwise 12 hours.
+- **HTTPS:** the dashboard port serves TLS and redirects plain HTTP. Modes:
+  `auto` (self-made certificate, default), `custom` (uploaded certificate) and
+  `proxy` (plain HTTP behind a reverse proxy, forwarded headers trusted only
+  from listed addresses). Recovery: set `CORTEX_TLS=auto` or `CORTEX_TLS=off`
+  in the service environment and restart.
+- **Hardening:** CSP, `nosniff`, `X-Frame-Options: DENY`, no referrer, HSTS on
+  https, `no-store` on `/api`, cross-site writes refused, request bodies
+  capped (8 MiB, 64 KiB on join routes).
+- **Between machines:** gRPC over mutual TLS 1.3 with a private CA
+  (`api/pkg/shared/pki`), port 9443 by default. The join command pins the
+  master's key and the install script checks every binary's SHA-256.
+
+## Layout
+
+```text
+api/                  Go module
+  cmd/                cortex-core, cortex-networkd, cortex-storaged
+  pkg/shared/         base (wiring), node (roles), pki (CA, certs), rpc (gRPC)
+  internal/           httpapi, auth, webserver, capability, cluster, joinnode,
+                      agentsrv, store, persist, provider, types, and one
+                      package per domain (pools, disks, storage, smb, backup,
+                      gateway, services, scheduler, sysdeps, ...)
+  lib/                thin wrappers over system tools (btrfs, lsblk, smart,
+                      samba, netcfg, systemd, cron, ...)
+ui/                   React app (atoms / molecules / organisms / templates)
+infra/                deploy scripts and the server's setup.toml
+```
+
+## Running it
+
+Requirements: Go 1.26+, Node 26 (see `ui/.tool-versions`), and Linux on the
+servers (developed on Ubuntu 24.04, arm64).
+
+```bash
+make deps     # npm install and go mod download
+make tools    # tygo and air
+make dev      # API on :8080 (plain HTTP) and vite on :5173
+```
+
+Copy `.env.example` to `.env` first. To work without real hardware, set
+`SYSTEM_MOCK=1 TELEMETRY_MOCK=1 SKIP_AUTH=1` (SKIP_AUTH only works on a
+loopback `API_ADDR`). See `api/DEVELOPMENT.md` for the dev flags.
+
+Tests:
+
+```bash
+cd api && go test -race ./...
+cd ui && npx vitest run && npx tsc -b --noEmit && npx oxlint src
+```
+
+Deploy, per part, so each machine runs only what it serves:
+
+```bash
+DEPLOY_HOST=<ip> make deploy-core
+make deploy PARTS="core network storage"
+```
+
+`infra/README.md` covers the deploy scripts, the server layout and the systemd
+units.
+
+## License
+
+Free to use, copy and modify for non-commercial purposes. No warranty of any
+kind. Use at your own risk.

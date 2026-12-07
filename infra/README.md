@@ -54,8 +54,10 @@ the part's admin-managed unit in
 All run as `SYSTEMD_USER`:`SYSTEMD_GROUP` from the root `.env`, written as
 `User=` and `Group=`, kept in step with those values on every deploy
 (`Restart=on-failure`, `RestartSec=5`); the rest of an existing unit is never
-rewritten. Root, or a user with passwordless sudo: Cortex escalates with
-`sudo -n` for host commands and root-owned files (`api/lib/privfs`). The deploy connects and
+rewritten. `SYSTEMD_USER` defaults to `cortex` and is never root: a system
+account with no password and passwordless sudo, which `target-setup.sh`
+creates when missing. Cortex escalates with `sudo -n` for host commands and
+root-owned files (`api/lib/privfs`). The deploy connects and
 copies as `DEPLOY_SSH_USER`, a separate login. This privilege model is
 unchanged by HTTPS and the unix sockets. Only cortex-core serves the web UI,
 on `https://<host>:8080` (see the root README "Security": auto certificate,

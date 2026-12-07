@@ -32,6 +32,22 @@ cat > "$PROVISION" <<'EOF'
 set -euo pipefail
 DEPLOY_DIR="$1"; API_ADDR="$2"; OWNER="$3"; SERVICE_USER="$4"; SERVICE_GROUP="$5"; UNITS="$6"
 
+# The units run as SERVICE_USER, a system account with no password and
+# passwordless sudo; created here when missing (same as a joined node,
+# api/internal/joinnode/user.go). An account that already has sudo is kept.
+if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
+  useradd --system --user-group --shell /usr/sbin/nologin "$SERVICE_USER"
+  echo "target-setup: created user $SERVICE_USER"
+fi
+if ! runuser -u "$SERVICE_USER" -- sudo -n true >/dev/null 2>&1; then
+  usermod -aG sudo "$SERVICE_USER"
+  printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$SERVICE_USER" > "/etc/sudoers.d/$SERVICE_USER.new"
+  chmod 440 "/etc/sudoers.d/$SERVICE_USER.new"
+  visudo -cf "/etc/sudoers.d/$SERVICE_USER.new" >/dev/null
+  mv -f "/etc/sudoers.d/$SERVICE_USER.new" "/etc/sudoers.d/$SERVICE_USER"
+  echo "target-setup: granted $SERVICE_USER passwordless sudo"
+fi
+
 mkdir -p "$DEPLOY_DIR" "$DEPLOY_DIR/data"
 # The deploy dir belongs to the SSH user: sync.sh scp's into it unprivileged.
 chown "$OWNER" "$DEPLOY_DIR"

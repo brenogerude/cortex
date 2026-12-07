@@ -34,8 +34,13 @@ fi
 : "${DEPLOY_HOST:?DEPLOY_HOST is required (e.g. DEPLOY_HOST=192.168.1.10)}"
 : "${DEPLOY_SSH_USER:?set DEPLOY_SSH_USER, the SSH login used to copy and provision (see .env.example)}"
 : "${DEPLOY_DIR:?set DEPLOY_DIR (see .env.example)}"
-: "${SYSTEMD_USER:?set SYSTEMD_USER, the user the systemd units run as (see .env.example)}"
-: "${SYSTEMD_GROUP:?set SYSTEMD_GROUP, the group the systemd units run as (see .env.example)}"
+# The units run as cortex unless .env names another service account; never root.
+SYSTEMD_USER="${SYSTEMD_USER:-cortex}"
+SYSTEMD_GROUP="${SYSTEMD_GROUP:-$SYSTEMD_USER}"
+if [ "$SYSTEMD_USER" = root ] || [ "$SYSTEMD_USER" = 0 ]; then
+  echo "target: SYSTEMD_USER=root refused: the units run as a service account with passwordless sudo (see .env.example)" >&2
+  exit 1
+fi
 DEPLOY_SSH_PORT="${DEPLOY_SSH_PORT:-22}"
 DEPLOY_SUDO="${DEPLOY_SUDO:-sudo}"
 

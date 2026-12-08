@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 
-import { ActionsMenu, type MenuAction } from "@/components/molecules/actions-menu"
+import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Panel } from "@/components/atoms/panel"
-import { StatusBadge } from "@/components/atoms/status-badge"
-import { ToggleSwitch } from "@/components/atoms/toggle-switch"
+import { Pager } from "@/components/molecules/pager"
+import { ServiceRow } from "@/components/molecules/service-row"
 import { ServiceCreateDialog } from "@/components/organisms/service-create-dialog"
 import { ServiceDetailSheet } from "@/components/organisms/service-detail-sheet"
 import { Button } from "@/components/ui/button"
@@ -18,32 +18,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { deleteService, getServices, serviceAction, ServicesError } from "@/lib/api"
-import {
-  Icon,
-  DeleteIcon,
-  FileTextIcon,
-  LoadingIcon,
-  LockIcon,
-  PlayIcon,
-  PlusIcon,
-  RefreshIcon,
-  RestartIcon,
-  StopIcon,
-} from "@/lib/icons"
-import {
-  bootLabel,
-  canToggleBoot,
-  filterServices,
-  isRunning,
-  SERVICE_FILTERS,
-  serviceState,
-  type ServiceFilter,
-} from "@/lib/services"
+import { Icon, LoadingIcon, PlusIcon, RefreshIcon } from "@/lib/icons"
+import { paginate } from "@/lib/health"
+import { filterServices, SERVICE_FILTERS, type ServiceFilter } from "@/lib/services"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import type { ServiceAction, ServicesData, SystemService } from "@/lib/types"
+
+// PAGE_SIZE is how many units one page of the list shows.
+const PAGE_SIZE = 10
 
 type Pending = { svc: SystemService; action: ServiceAction | "delete" }
 
@@ -60,44 +44,37 @@ const CONFIRM: Record<string, { title: (n: string) => string; body: string; butt
   },
 }
 
-// BootControl is the start-at-boot switch plus its words. Shown in its own
-// column from lg, under the name on narrower screens.
-function BootControl({ s, disabled, idPrefix, onToggle }: {
-  s: SystemService
-  disabled: boolean
-  idPrefix: string
-  onToggle: (enable: boolean) => void
-}) {
-  const id = `${idPrefix}-${s.name}`
+// Summary is the one-line read of every unit: how many run, how many
+// failed, how many start on their own.
+function Summary({ list }: { list: SystemService[] }) {
+  const running = list.filter((s) => s.active === "active").length
+  const failed = list.filter((s) => s.active === "failed").length
+  const boot = list.filter((s) => s.unitFile === "enabled").length
+  const added = list.filter((s) => s.custom).length
   return (
-    <div className="flex items-center gap-2">
-      {canToggleBoot(s) ? (
-        <ToggleSwitch
-          id={id}
-          checked={s.unitFile === "enabled"}
-          disabled={disabled || (s.protected !== "" && s.unitFile === "enabled")}
-          onChange={onToggle}
-        />
-      ) : (
-        // keeps the label in the same column as the rows that have a switch
-        <span aria-hidden className="w-11 shrink-0" />
-      )}
-      <label htmlFor={id} className="text-xs text-muted-foreground">
-        {bootLabel(s.unitFile)}
-      </label>
+    <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="services-summary">
+      <FigureStrip>
+        <Figure label="Running" value={String(running)} sub={`of ${list.length} services`} tone="ok" />
+        <Figure label="Failed" value={String(failed)} sub={failed ? "need a look" : "none"} tone={failed ? "bad" : "ok"} />
+        <Figure label="Start at boot" value={String(boot)} sub="enabled units" />
+        <Figure label="Added here" value={String(added)} sub="registered on this host" />
+      </FigureStrip>
     </div>
   )
 }
 
-// ServicesPage lists the systemd services on the server with start, stop,
-// restart and boot controls, plus registering a new service and removing
-// one an administrator added. Units the server needs (SSH, networking, systemd,
+// ServicesPage lists the systemd services on the server; each unit's start,
+// stop, restart, boot and remove controls live in its side sheet, next to its
+// status and unit file. Registering a new service starts here. Units the server needs (SSH, networking, systemd,
 // Cortex) are shown locked: the server refuses to stop or remove them.
 export function ServicesPage() {
   const [data, setData] = useState<ServicesData | null>(null)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
   const [query, setQuery] = useState("")
+  // page of the filtered list, 0-based; a new search or filter goes back to
+  // page one.
+  const [page, setPage] = useState(0)
   // ?filter=cortex opens the Cortex tab (the daemons' controls), linked
   // from a section whose daemon is stopped.
   const [params] = useSearchParams()
@@ -143,36 +120,12 @@ export function ServicesPage() {
     CONFIRM[action] ? setPending({ svc, action }) : void run(svc, action)
 
   const rows = data ? filterServices(data.services, query, filter) : []
-  const counts = data
-    ? { running: data.services.filter((s) => s.active === "active").length, failed: data.services.filter((s) => s.active === "failed").length }
-    : null
-
-  // rowActions is a unit's menu: run or restart, stop, details, and remove
-  // for units Cortex registered. A locked unit keeps its items, disabled with
-  // the reason.
-  function rowActions(s: SystemService, disabled: boolean, locked: boolean, self: boolean, running: boolean): MenuAction[] {
-    const why = locked ? `Protected: ${s.protected}` : undefined
-    const out: MenuAction[] = running
-      ? [
-          { label: "Restart", aria: `Restart ${s.name}`, icon: RestartIcon, disabled: disabled || locked, title: why, run: () => ask(s, "restart") },
-          { label: "Stop", aria: `Stop ${s.name}`, icon: StopIcon, disabled: disabled || locked, title: why, run: () => ask(s, "stop") },
-        ]
-      : [{ label: "Start", aria: `Start ${s.name}`, icon: PlayIcon, disabled: disabled || self, title: self ? why : undefined, run: () => ask(s, "start") }]
-    out.push({ label: "Details", aria: `Details of ${s.name}`, icon: FileTextIcon, disabled: s.template, run: () => setDetail(s.name) })
-    if (s.custom && !locked && !s.name.startsWith("snap.")) {
-      out.push({ label: "Remove", aria: `Remove ${s.name}`, icon: DeleteIcon, disabled, run: () => ask(s, "delete"), tone: "danger" })
-    }
-    return out
-  }
+  const view = paginate(rows, page, PAGE_SIZE)
+  const open = data?.services.find((s) => s.name === detail)
 
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        <p className="hidden text-xs text-muted-foreground lg:block" data-testid="services-summary">
-        {data && counts
-          ? `${data.services.length} services, ${counts.running} running${counts.failed ? `, ${counts.failed} failed` : ""}.`
-          : ""}
-        </p>
         <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh services">
           <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
           <span className="hidden sm:inline">Refresh</span>
@@ -188,7 +141,10 @@ export function ServicesPage() {
           aria-label="Search services"
           placeholder="Search by name or description"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setPage(0)
+          }}
           className="rounded-lg sm:max-w-xs"
         />
         <div className="flex flex-wrap gap-1" role="group" aria-label="Filter services">
@@ -199,9 +155,13 @@ export function ServicesPage() {
               variant={filter === f.key ? "secondary" : "ghost"}
               className="rounded-lg"
               aria-pressed={filter === f.key}
-              onClick={() => setFilter(f.key)}
+              onClick={() => {
+                setFilter(f.key)
+                setPage(0)
+              }}
             >
               {f.label}
+              {data && <span className="num text-2xs text-muted-foreground">{filterServices(data.services, "", f.key).length}</span>}
             </Button>
           ))}
         </div>
@@ -221,66 +181,18 @@ export function ServicesPage() {
           <Icon icon={LoadingIcon} size={22} className="animate-spin" />
         </Panel>
       ) : (
-        <Panel className="p-2">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Service</TableHead>
-                <TableHead>State</TableHead>
-                <TableHead className="hidden lg:table-cell">At boot</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={4} className="py-6 text-center text-sm text-muted-foreground">
-                    No service matches.
-                  </TableCell>
-                </TableRow>
-              )}
-              {rows.map((s) => {
-                const st = serviceState(s)
-                const running = isRunning(s)
-                const locked = s.protected !== ""
-                const self = s.protected === "it is Cortex itself"
-                const disabled = busy === s.name || s.template
-                return (
-                  <TableRow key={s.name} data-testid="service-row">
-                    <TableCell className="w-full max-w-0 min-w-24 whitespace-normal">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate font-mono text-sm font-medium text-foreground">{s.name}</span>
-                        {locked && (
-                          <span className="inline-flex shrink-0" title={`Protected: ${s.protected}`} aria-label={`Protected: ${s.protected}`}>
-                            <Icon icon={LockIcon} size={13} className="shrink-0 text-muted-foreground" />
-                          </span>
-                        )}
-                        {s.managed && <span className="rounded-md bg-brand/10 px-1.5 py-0.5 text-2xs font-medium text-brand">Cortex</span>}
-                        {s.custom && !s.managed && <span className="rounded-md bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">Custom</span>}
-                        {s.template && <span className="rounded-md bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">Template</span>}
-                      </div>
-                      {s.description && <p className="truncate text-xs text-muted-foreground">{s.description}</p>}
-                      <div className="mt-1 lg:hidden">
-                        <BootControl s={s} disabled={disabled} idPrefix="boot-m" onToggle={(v) => ask(s, v ? "enable" : "disable")} />
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      <BootControl s={s} disabled={disabled} idPrefix="boot" onToggle={(v) => ask(s, v ? "enable" : "disable")} />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-1">
-                        {busy === s.name && <Icon icon={LoadingIcon} size={14} className="animate-spin text-muted-foreground" />}
-                        <ActionsMenu name={s.name} actions={rowActions(s, disabled, locked, self, running)} />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+        <Panel className="flex flex-col gap-4">
+          <Summary list={data.services} />
+          {rows.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">No service matches.</p>
+          ) : (
+            <ul className="divide-y divide-line well p-0">
+              {view.rows.map((s) => (
+                <ServiceRow key={s.name} s={s} busy={busy === s.name} onOpen={() => setDetail(s.name)} />
+              ))}
+            </ul>
+          )}
+          <Pager view={view} total={rows.length} onPage={setPage} testId="services-pager" />
         </Panel>
       )}
 
@@ -306,7 +218,7 @@ export function ServicesPage() {
         </Dialog>
       )}
       {creating && data && <ServiceCreateDialog unitDir={data.unitDir} onClose={() => setCreating(false)} onSaved={setData} />}
-      {detail && <ServiceDetailSheet name={detail} onClose={() => setDetail("")} />}
+      {open && <ServiceDetailSheet service={open} busy={busy !== ""} onAction={(a) => ask(open, a)} onClose={() => setDetail("")} />}
     </div>
   )
 }

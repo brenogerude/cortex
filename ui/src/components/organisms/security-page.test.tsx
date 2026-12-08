@@ -83,10 +83,11 @@ const cases: Case[] = [
     },
   },
   {
-    given: "another session", when: "revoked through its kebab", then: "it is revoked and the list reloads",
+    given: "another session", when: "revoked from its side sheet and confirmed", then: "it is revoked and the list reloads",
     act: async () => {
-      fireEvent.click(screen.getByLabelText("Actions of session bbbbbbbbbbbb"))
+      fireEvent.click(screen.getByLabelText("Show details of session bbbbbbbbbbbb"))
       fireEvent.click(await screen.findByLabelText("Revoke session bbbbbbbbbbbb"))
+      confirmWith("Revoke session")
     },
     check: async () => {
       await waitFor(() => expect(revokeSession).toHaveBeenCalledWith("bbbbbbbbbbbb"))

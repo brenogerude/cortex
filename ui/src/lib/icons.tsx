@@ -3,6 +3,9 @@
 // lucide-react directly.
 import {
   Archive,
+  BadgeCheck,
+  Monitor,
+  Smartphone,
   ListFilter,
   X,
   Info,
@@ -141,6 +144,9 @@ export const SidebarCloseIcon = PanelLeftClose
 export const SidebarOpenIcon = PanelLeftOpen
 export const LockIcon = Lock
 export const UserIcon = User
+export const CertificateIcon = BadgeCheck
+export const MonitorIcon = Monitor
+export const PhoneIcon = Smartphone
 export const EyeIcon = Eye
 export const EyeOffIcon = EyeOff
 export const ThermometerIcon = Thermometer

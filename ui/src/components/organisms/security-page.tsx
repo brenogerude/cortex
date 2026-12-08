@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from "react"
 
-import { ActionsMenu } from "@/components/molecules/actions-menu"
-import { HeaderActions } from "@/components/molecules/header-actions"
+import { Chip } from "@/components/atoms/chip"
+import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { Panel } from "@/components/atoms/panel"
+import { HeaderActions } from "@/components/molecules/header-actions"
+import { Pager } from "@/components/molecules/pager"
+import { SectionHead } from "@/components/molecules/section-head"
+import { CertItem, certLook, SessionRow } from "@/components/molecules/security-items"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -12,7 +16,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
   getSecurity,
   removeCertificate,
@@ -22,7 +25,9 @@ import {
   type SecurityData,
   type SecurityMode,
 } from "@/lib/api"
-import { Icon, DeleteIcon, LoadingIcon, LockIcon, LogoutIcon, RefreshIcon, ShieldIcon } from "@/lib/icons"
+import { paginate } from "@/lib/health"
+import { Icon, LoadingIcon, LockIcon, LogoutIcon, RefreshIcon, ShieldIcon } from "@/lib/icons"
+import { cn } from "@/lib/utils"
 import { toast } from "@/lib/toast"
 
 const MODES: { mode: SecurityMode; label: string; hint: string }[] = [
@@ -33,11 +38,12 @@ const MODES: { mode: SecurityMode; label: string; hint: string }[] = [
 
 const MODE_LABEL: Record<SecurityMode, string> = { auto: "Automatic certificate", custom: "Custom certificate", proxy: "Behind a reverse proxy" }
 
+// MODE_SHORT is a mode as the summary names it.
+const MODE_SHORT: Record<SecurityMode, string> = { auto: "Automatic", custom: "Custom", proxy: "Proxy" }
+
 type Confirm = { title: string; body: string; action: string; run: () => Promise<void> }
 
 const proxyList = (text: string) => text.split(/[\s,]+/).map((p) => p.trim()).filter(Boolean)
-
-const when = (iso: string) => (iso ? new Date(iso).toLocaleString() : "-")
 
 const textarea =
   "w-full rounded-lg border border-line bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -56,6 +62,7 @@ export function SecurityPage({ user, onLogoutAll }: { user?: string | null; onLo
   const [keyPem, setKeyPem] = useState("")
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [busy, setBusy] = useState(false)
+  const [page, setPage] = useState(0)
 
   const show = useCallback((d: SecurityData) => {
     setData(d)
@@ -151,11 +158,16 @@ export function SecurityPage({ user, onLogoutAll }: { user?: string | null; onLo
     })
   }
 
-  async function revoke(id: string, own: boolean) {
-    await run("Could not revoke the session", async () => {
-      await revokeSession(id)
-      toast.success(own ? "This session ended" : "Session revoked")
-      if (!own) await load()
+  function askRevoke(id: string, own: boolean) {
+    setConfirm({
+      title: own ? "Sign out this browser?" : "Revoke this session?",
+      body: own ? "This browser is signed out at once." : "That device is signed out at its next request and has to sign in again.",
+      action: own ? "Sign out" : "Revoke session",
+      run: async () => {
+        await revokeSession(id)
+        toast.success(own ? "This session ended" : "Session revoked")
+        if (!own) await load()
+      },
     })
   }
 
@@ -163,6 +175,9 @@ export function SecurityPage({ user, onLogoutAll }: { user?: string | null; onLo
     const f = e.target.files?.[0]
     if (f) void f.text().then(set)
   }
+
+  const view = paginate(data?.sessions ?? [], page)
+  const cert = data?.cert ? certLook(data.cert) : null
 
   return (
     <div className="flex flex-col gap-4">
@@ -187,22 +202,34 @@ export function SecurityPage({ user, onLogoutAll }: { user?: string | null; onLo
         </Panel>
       ) : (
         <>
+          <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="security-summary">
+            <FigureStrip>
+              <Figure label="HTTPS" value={MODE_SHORT[data.settings.mode]}
+                sub={data.settings.mode === "proxy" ? `${data.settings.trustedProxies.length} trusted prox${data.settings.trustedProxies.length === 1 ? "y" : "ies"}` : data.cert?.selfMade ? "self-made certificate" : "uploaded certificate"} />
+              <Figure label="Certificate" testId="security-cert"
+                value={cert ? (cert.days < 0 ? "Expired" : `${cert.days} d`) : "None"}
+                sub={cert ? (cert.days < 0 ? "renew or upload one" : "until it expires") : "plain HTTP"}
+                tone={cert ? (cert.tone === "ok" ? "ok" : cert.tone === "warn" ? "warn" : "bad") : "ok"} />
+              <Figure label="Sessions" value={data.sessions.length} testId="security-sessions"
+                sub={`${data.sessions.filter((x) => x.remember).length} remembered`} />
+              <Figure label="Signed in as" value={user || "-"} sub="this browser" />
+            </FigureStrip>
+          </div>
+
           <Panel className="flex flex-col gap-4" data-testid="https-card">
-            <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
-              <Icon icon={ShieldIcon} size={18} className="text-brand" />
-              HTTPS
-            </h2>
-            <fieldset className="flex flex-col gap-2">
+            <SectionHead icon={ShieldIcon} hue="green" title="HTTPS" sub="How this port serves the web UI and the API" />
+            <fieldset className="grid gap-2 sm:grid-cols-3">
               <legend className="sr-only">HTTPS mode</legend>
               {MODES.map((m) => (
-                <label key={m.mode} className="flex items-start gap-2 text-sm">
-                  <input type="radio" name="https-mode" className="mt-1" value={m.mode} checked={choice === m.mode}
-                    onChange={() => setChoice(m.mode)} aria-label={m.label} />
-                  <span>
-                    <span className="text-foreground">{m.label}</span>
-                    {current?.mode === m.mode && <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">In use</span>}
-                    <span className="block text-xs text-muted-foreground">{m.hint}</span>
+                <label key={m.mode} className={cn("flex cursor-pointer flex-col gap-1 rounded-lg p-3 text-sm ring-1 transition-colors",
+                  choice === m.mode ? "bg-brand/5 ring-brand/50" : "bg-card ring-line hover:bg-muted/40")}>
+                  <span className="flex items-center gap-2">
+                    <input type="radio" name="https-mode" className="accent-brand" value={m.mode} checked={choice === m.mode}
+                      onChange={() => setChoice(m.mode)} aria-label={m.label} />
+                    <span className="font-medium text-foreground">{m.label}</span>
+                    {current?.mode === m.mode && <Chip tone="ok" className="ml-auto">In use</Chip>}
                   </span>
+                  <span className="text-xs text-muted-foreground">{m.hint}</span>
                 </label>
               ))}
             </fieldset>
@@ -216,7 +243,7 @@ export function SecurityPage({ user, onLogoutAll }: { user?: string | null; onLo
             )}
 
             {choice === "custom" && (
-              <div className="flex flex-col gap-2" data-testid="cert-upload">
+              <div className="grid gap-3 well p-3 sm:grid-cols-2" data-testid="cert-upload">
                 <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                   Certificate (PEM, chain included)
                   <textarea className={textarea} rows={4} value={certPem} onChange={(e) => setCertPem(e.target.value)}
@@ -231,15 +258,10 @@ export function SecurityPage({ user, onLogoutAll }: { user?: string | null; onLo
                   <input type="file" accept=".pem,.key" className="text-xs" aria-label="Private key file"
                     onChange={readFile(setKeyPem)} />
                 </label>
-                <div className="flex gap-2">
+                <div className="sm:col-span-2">
                   <Button className="rounded-lg" disabled={!certPem.trim() || !keyPem.trim() || busy} onClick={askUpload}>
                     Upload certificate
                   </Button>
-                  {current?.mode === "custom" && (
-                    <Button variant="ghost" className="rounded-lg" disabled={busy} onClick={askRemove}>
-                      Use automatic certificate
-                    </Button>
-                  )}
                 </div>
               </div>
             )}
@@ -251,66 +273,24 @@ export function SecurityPage({ user, onLogoutAll }: { user?: string | null; onLo
             )}
 
             {data.cert ? (
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs" data-testid="cert-info">
-                <dt className="text-muted-foreground">Certificate</dt>
-                <dd className="text-foreground">{data.cert.selfMade ? "Self-made" : "Uploaded"}</dd>
-                <dt className="text-muted-foreground">Subject</dt>
-                <dd className="font-mono break-all">{data.cert.subject}</dd>
-                <dt className="text-muted-foreground">Names</dt>
-                <dd className="font-mono break-all">{[...data.cert.dnsNames, ...data.cert.ips].join(", ") || "-"}</dd>
-                <dt className="text-muted-foreground">Expires</dt>
-                <dd className="num">{when(data.cert.notAfter)}</dd>
-                <dt className="text-muted-foreground">SHA-256</dt>
-                <dd className="font-mono break-all">{data.cert.sha256}</dd>
-              </dl>
+              <CertItem cert={data.cert} busy={busy} onRemove={current?.mode === "custom" && !data.cert.selfMade ? askRemove : undefined} />
             ) : (
-              <p className="text-xs text-muted-foreground">No certificate is served (plain HTTP).</p>
+              <p className="well p-3 text-xs text-muted-foreground">No certificate is served (plain HTTP).</p>
             )}
           </Panel>
 
-          <Panel className="flex flex-col gap-2 p-2" data-testid="sessions-card">
-            <h2 className="flex items-center gap-2 px-2 pt-2 text-sm font-medium text-foreground">
-              <Icon icon={LockIcon} size={18} className="text-brand" />
-              Sessions
-            </h2>
-            {user && <p className="px-2 text-xs text-muted-foreground">Signed in as <span className="text-foreground">{user}</span></p>}
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>User</TableHead>
-                  <TableHead className="hidden sm:table-cell">Created</TableHead>
-                  <TableHead>Last seen</TableHead>
-                  <TableHead className="hidden md:table-cell">Device</TableHead>
-                  <TableHead className="w-12" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.sessions.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={5} className="py-6 text-center text-sm text-muted-foreground">No sessions.</TableCell>
-                  </TableRow>
-                )}
-                {data.sessions.map((s) => (
-                  <TableRow key={s.id} data-testid="session-row">
-                    <TableCell className="text-sm">
-                      {s.user}
-                      {s.current && <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">This browser</span>}
-                    </TableCell>
-                    <TableCell className="hidden num text-xs text-muted-foreground sm:table-cell">{when(s.created)}</TableCell>
-                    <TableCell className="num text-xs text-muted-foreground">{when(s.lastSeen)}</TableCell>
-                    <TableCell className="hidden max-w-0 truncate text-xs text-muted-foreground md:table-cell" title={s.ua}>{s.ua || "-"}</TableCell>
-                    <TableCell>
-                      <div className="flex justify-end">
-                        <ActionsMenu name={`session ${s.id}`} actions={[
-                          { label: "Revoke", aria: `Revoke session ${s.id}`, icon: DeleteIcon, tone: "danger", disabled: busy,
-                            run: () => void revoke(s.id, s.current) },
-                        ]} />
-                      </div>
-                    </TableCell>
-                  </TableRow>
+          <Panel className="flex flex-col gap-3" data-testid="sessions-card">
+            <SectionHead icon={LockIcon} hue="blue" title="Sessions" sub={user ? `Signed in as ${user}` : "Who is signed in, and from where"} />
+            {data.sessions.length === 0 ? (
+              <p className="well p-3 text-center text-sm text-muted-foreground">No sessions.</p>
+            ) : (
+              <ul className="divide-y divide-line well p-0">
+                {view.rows.map((x) => (
+                  <SessionRow key={x.id} s={x} busy={busy} onRevoke={() => askRevoke(x.id, x.current)} />
                 ))}
-              </TableBody>
-            </Table>
+              </ul>
+            )}
+            <Pager view={view} total={data.sessions.length} onPage={setPage} testId="sessions-pager" />
           </Panel>
         </>
       )}

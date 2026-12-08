@@ -65,6 +65,33 @@ describe("FirewallPage", () => {
     expect(api.setFirewall.mock.calls[0][0].rules.map((r: { id: string }) => r.id)).toEqual(["r2", "r1"])
   })
 
+  const removalCases = [
+    { given: "the kids web rule", when: "Remove rule is confirmed in its sheet", then: "the config is sent without it",
+      open: "Show details of kids web", button: "Remove kids web", confirm: "Remove rule", sent: (c: { rules: unknown[] }) => expect(c.rules).toEqual([]) },
+    { given: "the route to 10.9.0.0/24", when: "Remove route is confirmed in its sheet", then: "the config is sent without it",
+      open: "Show details of route 10.9.0.0/24", button: "Remove route 10.9.0.0/24", confirm: "Remove route", sent: (c: { routes: unknown[] }) => expect(c.routes).toEqual([]) },
+  ]
+  it.each(removalCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ open, button, confirm, sent }) => {
+    api.getFirewall.mockResolvedValue(fw())
+    api.setFirewall.mockResolvedValue(fw())
+    render(<FirewallPage />)
+    fireEvent.click(await screen.findByLabelText(open))
+    fireEvent.click(screen.getByLabelText(button))
+    const dialog = await screen.findByRole("dialog")
+    expect(api.setFirewall).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByText(confirm))
+    await waitFor(() => expect(api.setFirewall).toHaveBeenCalledOnce())
+    sent(api.setFirewall.mock.calls[0][0])
+  })
+
+  it("GIVEN the kids alias named by a rule: WHEN its sheet opens -> THEN Remove alias is off", async () => {
+    api.getFirewall.mockResolvedValue(fw())
+    render(<FirewallPage />)
+    fireEvent.click(await screen.findByLabelText("Show details of alias kids"))
+    expect((screen.getByLabelText("Remove alias kids") as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId("alias-details").textContent).toContain("kids web")
+  })
+
   it("GIVEN the rule form: WHEN an unknown alias is typed -> THEN Apply stays off", async () => {
     api.getFirewall.mockResolvedValue(fw())
     render(<FirewallPage />)

@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useState } from "react"
 
+import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { Panel } from "@/components/atoms/panel"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
+import { AliasRow, AliasSheet, RouteRow, RouteSheet, RuleRow, RuleSheet, ruleLabel } from "@/components/molecules/firewall-items"
 import { FormField } from "@/components/molecules/form-field"
+import { Pager } from "@/components/molecules/pager"
+import { SectionHead } from "@/components/molecules/section-head"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useModuleChange } from "@/hooks/modules-context"
 import { confirmGateway, FirewallError, getFirewall, getGateway, revertGateway, setFirewall } from "@/lib/api"
 import { aliasError, configOf, isolationOf, moveRule, ruleError, ruleText, splitMembers, withIsolation } from "@/lib/firewall"
 import { secondsLeft } from "@/lib/gateway"
-import { ArrowDownIcon, ArrowUpIcon, DeleteIcon, Icon, LoadingIcon, LockIcon, PlusIcon } from "@/lib/icons"
+import { paginate } from "@/lib/health"
+import { Icon, LoadingIcon, LockIcon, NetworkIcon, PlusIcon, ShieldIcon, UserIcon } from "@/lib/icons"
 import { toast } from "@/lib/toast"
 import type { FirewallConfig, FirewallData, FwAlias, FwRule, GatewayData, StaticRoute } from "@/lib/types"
+
+const PAGE = 10
 
 const NEW_RULE: FwRule = { id: "", name: "", enabled: true, action: "block", from: "any", to: "any", proto: "any", hits: 0 }
 
@@ -149,6 +156,10 @@ export function FirewallPage() {
   const [editRule, setEditRule] = useState<{ rule: FwRule; index: number } | null>(null)
   const [editAlias, setEditAlias] = useState<FwAlias | null | "new">(null)
   const [addRoute, setAddRoute] = useState(false)
+  const [rulePage, setRulePage] = useState(0)
+  const [devicePage, setDevicePage] = useState(0)
+  const [open, setOpen] = useState<{ kind: "rule" | "alias" | "route"; key: string } | null>(null)
+  const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; go: () => Promise<unknown> } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -225,17 +236,39 @@ export function FirewallPage() {
   const devices = gw?.clients ?? []
   const links = (gw?.links ?? []).map((l) => l.name)
 
+  const enabled = fw.rules.filter((r) => r.enabled).length
+  const isolated = devices.filter((d) => isolationOf(fw.rules, d.ip)).length
+  const status = enabled ? (fw.applied ? { label: "In force", tone: "ok" as const } : { label: "Not applied", tone: "warn" as const }) : { label: "No rules", tone: "idle" as const }
+  const ruleView = paginate(fw.rules, rulePage, PAGE)
+  const deviceView = paginate(devices, devicePage, PAGE)
+  const openRule = open?.kind === "rule" ? fw.rules.findIndex((r) => (r.id || ruleLabel(r)) === open.key) : -1
+  const openAlias = open?.kind === "alias" ? fw.aliases.find((x) => x.name === open.key) : undefined
+  const openRoute = open?.kind === "route" ? fw.routes.find((x) => x.dst === open.key) : undefined
+  const usedBy = (name: string) => fw.rules.filter((r) => r.from === name || r.to === name).map(ruleLabel)
+  const removeRule = (i: number) => {
+    const r = fw.rules[i]
+    setConfirm({
+      title: `Remove the rule ${ruleLabel(r)}?`,
+      body: `${ruleText(r)}. What it matched falls through to the rules below it. Applied at once, undone unless you keep it.`,
+      label: "Remove rule",
+      go: () => save({ ...cfg, rules: cfg.rules.filter((_, j) => j !== i) }, "Rule removed"),
+    })
+  }
+  const removeAlias = (name: string) => setConfirm({
+    title: `Remove the alias ${name}?`,
+    body: "Rules can no longer name it. Applied at once, undone unless you keep it.",
+    label: "Remove alias",
+    go: () => save({ ...cfg, aliases: cfg.aliases.filter((x) => x.name !== name) }, `Alias ${name} removed`),
+  })
+  const removeRoute = (dst: string) => setConfirm({
+    title: `Remove the route to ${dst}?`,
+    body: `Traffic for ${dst} goes out of the default route again. Applied at once, undone unless you keep it.`,
+    label: "Remove route",
+    go: () => save({ ...cfg, routes: cfg.routes.filter((x) => x.dst !== dst) }, `Route ${dst} removed`),
+  })
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Icon icon={LockIcon} size={18} className="text-brand" />
-        <p className="text-sm text-muted-foreground">Rules for the traffic this router forwards (LAN to WAN, VPN, routes). The server itself is not filtered.</p>
-        <StatusBadge className="ml-auto" tone={fw.rules.some((r) => r.enabled) ? (fw.applied ? "ok" : "warn") : "idle"}>
-          {fw.rules.some((r) => r.enabled) ? (fw.applied ? "In force" : "Not applied") : "No rules"}
-        </StatusBadge>
-        {fw.dropped > 0 && <span className="text-xs text-danger" data-testid="dropped">{fw.dropped} packets blocked</span>}
-      </div>
-
       {pending && (
         <Panel className="flex flex-wrap items-center gap-3 border border-warning/25 bg-warning/5" data-testid="pending-banner" role="status">
           <div className="min-w-0 flex-1">
@@ -249,69 +282,55 @@ export function FirewallPage() {
         </Panel>
       )}
 
-      <Panel className="flex flex-col gap-3" data-testid="rules-panel">
-        <header className="flex items-center gap-2">
-          <h2 className="text-sm font-medium text-foreground">Rules</h2>
-          <span className="text-xs text-muted-foreground">top to bottom, first match wins</span>
-          <Button size="sm" className="ml-auto rounded-lg" disabled={locked} onClick={() => setEditRule({ rule: NEW_RULE, index: -1 })}>
+      <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="firewall-summary">
+        <FigureStrip>
+          <Figure label="Firewall" value={status.label} sub="forwarded traffic only" tone={status.tone === "warn" ? "warn" : "ok"} />
+          <Figure label="Rules" value={`${enabled} of ${fw.rules.length}`} sub="on, first match wins" />
+          <Figure label="Blocked" value={String(fw.dropped)} sub="packets since applied" tone={fw.dropped > 0 ? "bad" : "ok"} testId="dropped" />
+          <Figure label="Isolated" value={String(isolated)} sub={`of ${devices.length} LAN devices`} tone={isolated ? "warn" : "ok"} />
+        </FigureStrip>
+      </div>
+
+      <Panel className="flex flex-col gap-4" data-testid="rules-panel">
+        <SectionHead icon={LockIcon} hue="orange" title="Rules"
+          sub="Traffic the router forwards (LAN to WAN, VPN, routes), top to bottom. The server itself is not filtered.">
+          <Button size="sm" className="rounded-lg" disabled={locked} onClick={() => setEditRule({ rule: NEW_RULE, index: -1 })}>
             <Icon icon={PlusIcon} size={14} /> Add rule
           </Button>
-        </header>
+        </SectionHead>
         {fw.rules.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No rules: everything the router forwards passes.</p>
+          <p className="well px-3.5 py-3 text-sm text-muted-foreground">No rules: everything the router forwards passes.</p>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Rule</TableHead>
-                <TableHead className="text-right">Hits</TableHead>
-                <TableHead className="text-right">On</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {fw.rules.map((r, i) => (
-                <TableRow key={r.id || i} data-testid="rule-row">
-                  <TableCell className="w-full max-w-0">
-                    <button type="button" className="block w-full truncate rounded-md text-left text-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50" disabled={locked}
-                      onClick={() => setEditRule({ rule: r, index: i })}>
-                      {r.name || r.id}
-                    </button>
-                    <p className={`truncate font-mono text-xs ${r.action === "block" ? "text-danger" : "text-muted-foreground"}`}>{ruleText(r)}</p>
-                  </TableCell>
-                  <TableCell className="num text-right text-xs">{r.hits}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center justify-end gap-0.5">
-                      <Button variant="ghost" size="icon-sm" aria-label={`Move ${r.name || r.id} up`} disabled={locked || i === 0}
-                        onClick={() => void save({ ...cfg, rules: moveRule(cfg.rules, i, -1) }, "Rule moved")}><Icon icon={ArrowUpIcon} size={14} /></Button>
-                      <Button variant="ghost" size="icon-sm" aria-label={`Move ${r.name || r.id} down`} disabled={locked || i === fw.rules.length - 1}
-                        onClick={() => void save({ ...cfg, rules: moveRule(cfg.rules, i, 1) }, "Rule moved")}><Icon icon={ArrowDownIcon} size={14} /></Button>
-                      <ToggleSwitch aria-label={`Rule ${r.name || r.id} on`} checked={r.enabled} disabled={locked}
-                        onChange={(v) => void save({ ...cfg, rules: cfg.rules.map((x, j) => (j === i ? { ...x, enabled: v } : x)) }, v ? "Rule on" : "Rule off")} />
-                      <Button variant="ghost" size="icon-sm" aria-label={`Remove ${r.name || r.id}`} disabled={locked}
-                        onClick={() => void save({ ...cfg, rules: cfg.rules.filter((_, j) => j !== i) }, "Rule removed")}><Icon icon={DeleteIcon} size={14} /></Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <>
+            <ul className="divide-y divide-line well">
+              {ruleView.rows.map((r, k) => {
+                const i = ruleView.from - 1 + k
+                return (
+                  <RuleRow key={r.id || i} r={r} first={i === 0} last={i === fw.rules.length - 1} locked={locked}
+                    onMove={(by) => void save({ ...cfg, rules: moveRule(cfg.rules, i, by) }, "Rule moved")}
+                    onToggle={(v) => void save({ ...cfg, rules: cfg.rules.map((x, j) => (j === i ? { ...x, enabled: v } : x)) }, v ? "Rule on" : "Rule off")}
+                    onOpen={() => setOpen({ kind: "rule", key: r.id || ruleLabel(r) })} />
+                )
+              })}
+            </ul>
+            <Pager view={ruleView} total={fw.rules.length} onPage={setRulePage} testId="rules-pager" />
+          </>
         )}
       </Panel>
 
       {devices.length > 0 && (
-        <Panel className="flex flex-col gap-3" data-testid="isolation-panel">
-          <header>
-            <h2 className="text-sm font-medium text-foreground">Device isolation</h2>
-            <p className="text-xs text-muted-foreground">An isolated device cannot open connections through the router (to the internet, the VPN or other networks).</p>
-          </header>
+        <Panel className="flex flex-col gap-4" data-testid="isolation-panel">
+          <SectionHead icon={ShieldIcon} hue="purple" title="Device isolation"
+            sub="An isolated device cannot open connections through the router (to the internet, the VPN or other networks)" />
           <div className="grid gap-2 sm:grid-cols-2">
-            {devices.map((d) => {
+            {deviceView.rows.map((d) => {
               const iso = !!isolationOf(fw.rules, d.ip)
               const label = d.hostname || d.ip
               return (
-                <div key={d.ip} className="flex items-center justify-between gap-3 well px-3 py-2.5" data-testid="device-row">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm text-foreground">{label}</p>
+                <div key={d.ip} className="flex items-center gap-3 well px-3 py-2.5" data-testid="device-row">
+                  <GlyphTile icon={NetworkIcon} hue={iso ? "orange" : d.reachable ? "green" : "ink"} className={iso || d.reachable ? undefined : "opacity-50"} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-foreground">{label}</p>
                     <p className="font-mono text-xs text-muted-foreground">{d.ip}</p>
                   </div>
                   {iso && <StatusBadge tone="bad">Isolated</StatusBadge>}
@@ -321,67 +340,65 @@ export function FirewallPage() {
               )
             })}
           </div>
+          <Pager view={deviceView} total={devices.length} onPage={setDevicePage} testId="isolation-pager" />
         </Panel>
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel className="flex flex-col gap-3" data-testid="aliases-panel">
-          <header className="flex items-center gap-2">
-            <h2 className="text-sm font-medium text-foreground">Aliases</h2>
-            <Button size="sm" variant="ghost" className="ml-auto rounded-lg" disabled={locked} onClick={() => setEditAlias("new")}>
+        <Panel className="flex flex-col gap-4" data-testid="aliases-panel">
+          <SectionHead icon={UserIcon} hue="blue" title="Aliases" sub="Names for groups of addresses, used by rules">
+            <Button size="sm" variant="ghost" className="rounded-lg" disabled={locked} onClick={() => setEditAlias("new")}>
               <Icon icon={PlusIcon} size={14} /> Add
             </Button>
-          </header>
-          <ul className="flex flex-col gap-2 text-sm">
-            {[...fw.builtins.map((b) => ({ ...b, builtin: true })), ...fw.aliases.map((a) => ({ ...a, builtin: false }))].map((a) => (
-              <li key={a.name} className="flex items-start gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-foreground">{a.name}{a.builtin && <span className="ml-2 text-xs font-normal text-muted-foreground">Built in</span>}</p>
-                  <p className="truncate font-mono text-xs text-muted-foreground">{a.members.join(", ")}{a.note ? ` - ${a.note}` : ""}</p>
-                </div>
-                {!a.builtin && (
-                  <>
-                    <Button variant="ghost" size="sm" disabled={locked} onClick={() => setEditAlias(a)}>Change</Button>
-                    <Button variant="ghost" size="icon-sm" aria-label={`Remove alias ${a.name}`} disabled={locked}
-                      onClick={() => void save({ ...cfg, aliases: cfg.aliases.filter((x) => x.name !== a.name) }, `Alias ${a.name} removed`)}>
-                      <Icon icon={DeleteIcon} size={14} />
-                    </Button>
-                  </>
-                )}
-              </li>
-            ))}
+          </SectionHead>
+          <ul className="divide-y divide-line well">
+            {fw.builtins.map((b) => <AliasRow key={b.name} a={b} builtin />)}
+            {fw.aliases.map((a) => <AliasRow key={a.name} a={a} builtin={false} onOpen={() => setOpen({ kind: "alias", key: a.name })} />)}
           </ul>
         </Panel>
 
-        <Panel className="flex flex-col gap-3" data-testid="routes-panel">
-          <header className="flex items-center gap-2">
-            <h2 className="text-sm font-medium text-foreground">Static routes</h2>
-            <Button size="sm" variant="ghost" className="ml-auto rounded-lg" disabled={locked} onClick={() => setAddRoute(true)}>
+        <Panel className="flex flex-col gap-4" data-testid="routes-panel">
+          <SectionHead icon={NetworkIcon} hue="purple" title="Static routes" sub="Subnets sent through another gateway">
+            <Button size="sm" variant="ghost" className="rounded-lg" disabled={locked} onClick={() => setAddRoute(true)}>
               <Icon icon={PlusIcon} size={14} /> Add
             </Button>
-          </header>
+          </SectionHead>
           {fw.routes.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No static routes.</p>
+            <p className="well px-3.5 py-3 text-sm text-muted-foreground">No static routes.</p>
           ) : (
-            <ul className="flex flex-col gap-2 text-sm">
-              {fw.routes.map((r) => (
-                <li key={r.dst} className="flex items-center gap-2" data-testid="route-row">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-mono text-xs text-foreground">{r.dst} via {r.via}{r.dev ? ` dev ${r.dev}` : ""}</p>
-                    {r.note && <p className="text-xs text-muted-foreground">{r.note}</p>}
-                  </div>
-                  <StatusBadge tone={r.active ? "ok" : "warn"}>{r.active ? "Active" : "Missing"}</StatusBadge>
-                  <Button variant="ghost" size="icon-sm" aria-label={`Remove route ${r.dst}`} disabled={locked}
-                    onClick={() => void save({ ...cfg, routes: cfg.routes.filter((x) => x.dst !== r.dst) }, `Route ${r.dst} removed`)}>
-                    <Icon icon={DeleteIcon} size={14} />
-                  </Button>
-                </li>
-              ))}
+            <ul className="divide-y divide-line well">
+              {fw.routes.map((r) => <RouteRow key={r.dst} r={r} onOpen={() => setOpen({ kind: "route", key: r.dst })} />)}
             </ul>
           )}
         </Panel>
       </div>
 
+      {openRule >= 0 && (
+        <RuleSheet r={fw.rules[openRule]} position={openRule + 1} total={fw.rules.length} locked={locked} onClose={() => setOpen(null)}
+          onEdit={() => setEditRule({ rule: fw.rules[openRule], index: openRule })} onRemove={() => removeRule(openRule)} />
+      )}
+      {openAlias && (
+        <AliasSheet a={openAlias} usedBy={usedBy(openAlias.name)} locked={locked} onClose={() => setOpen(null)}
+          onEdit={() => setEditAlias(openAlias)} onRemove={() => removeAlias(openAlias.name)} />
+      )}
+      {openRoute && <RouteSheet r={openRoute} locked={locked} onClose={() => setOpen(null)} onRemove={() => removeRoute(openRoute.dst)} />}
+      {confirm && (
+        <Dialog open onOpenChange={(v) => !v && setConfirm(null)}>
+          <DialogContent className="surface rounded-xl sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{confirm.title}</DialogTitle>
+              <DialogDescription>{confirm.body}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setConfirm(null)} className="rounded-lg">Cancel</Button>
+              <Button variant="destructive" className="rounded-lg" disabled={busy}
+                onClick={async () => { const c = confirm; setConfirm(null); await c.go() }}>
+                {confirm.label}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
       {editRule && (
         <RuleDialog rule={editRule.rule} ends={ends} aliases={aliasNames} hasLan={hasLan} onCancel={() => setEditRule(null)}
           onSave={(r) => {

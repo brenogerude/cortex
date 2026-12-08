@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react"
 
-import { ActionsMenu } from "@/components/molecules/actions-menu"
+import { Chip } from "@/components/atoms/chip"
+import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { CronRow, CronSheet, TimerRow } from "@/components/molecules/cron-item"
+import { Pager } from "@/components/molecules/pager"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Panel } from "@/components/atoms/panel"
-import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { CronJobDialog } from "@/components/organisms/cron-job-dialog"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,17 +16,47 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { deleteCronJob, getScheduler, saveCronJob, SchedulerError } from "@/lib/api"
-import { Icon, DeleteIcon, EditIcon, LoadingIcon, LockIcon, PlusIcon, RefreshIcon, TimerIcon } from "@/lib/icons"
+import { Icon, LoadingIcon, LockIcon, PlusIcon, RefreshIcon } from "@/lib/icons"
+import { paginate } from "@/lib/health"
 import { formatNextRun } from "@/lib/scheduler"
 import { toast } from "@/lib/toast"
 import type { CronJob, SchedulerData } from "@/lib/types"
 
+// PAGE_SIZE is how many jobs or timers one page of a list shows.
+const PAGE_SIZE = 10
+
+// soonest is the next thing the server will run, cron job or timer.
+function soonest(data: SchedulerData): { at: string; what: string } | null {
+  const all = [
+    ...data.jobs.filter((j) => j.enabled && j.nextRun).map((j) => ({ at: j.nextRun, what: j.describe || j.schedule })),
+    ...data.timers.filter((t) => t.next).map((t) => ({ at: t.next, what: t.unit.replace(/\.timer$/, "") })),
+  ]
+  return all.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())[0] ?? null
+}
+
+// Summary is the one-line read of the scheduler: how many jobs run, what
+// runs next, and the server clock every time on the page is in.
+function Summary({ data }: { data: SchedulerData }) {
+  const on = data.jobs.filter((j) => j.enabled).length
+  const mine = data.jobs.filter((j) => j.editable).length
+  const next = soonest(data)
+  return (
+    <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="scheduler-summary">
+      <FigureStrip>
+        <Figure label="Cron jobs" value={String(data.jobs.length)} sub={`${on} on, ${mine} editable`} tone="ok" />
+        <Figure label="Next run" value={next ? formatNextRun(next.at) : "-"} sub={next?.what} />
+        <Figure label="Timers" value={String(data.timers.length)} sub="systemd, read-only" />
+        <Figure label="Server clock" value={data.timeZone} sub="every time on this page" />
+      </FigureStrip>
+    </div>
+  )
+}
+
 // SchedulerPage lists every cron job on the server (user crontabs, /etc/crontab
 // and /etc/cron.d) and the systemd timers. Jobs in user crontabs can be
 // added, edited, switched off and removed; system files and timers belong to
-// packages and are read-only here.
+// packages and are read-only here. A job's controls open in its side sheet.
 export function SchedulerPage() {
   const [data, setData] = useState<SchedulerData | null>(null)
   const [error, setError] = useState("")
@@ -32,6 +64,9 @@ export function SchedulerPage() {
   const [editing, setEditing] = useState<CronJob | "new" | null>(null)
   const [deleting, setDeleting] = useState<CronJob | null>(null)
   const [busy, setBusy] = useState("")
+  const [open, setOpen] = useState("")
+  const [jobPage, setJobPage] = useState(0)
+  const [timerPage, setTimerPage] = useState(0)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -78,10 +113,12 @@ export function SchedulerPage() {
   }
 
   const broken = data?.sources.filter((s) => s.error) ?? []
+  const jobs = paginate(data?.jobs ?? [], jobPage, PAGE_SIZE)
+  const timers = paginate(data?.timers ?? [], timerPage, PAGE_SIZE)
+  const opened = data?.jobs.find((j) => j.id === open)
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        {data && <span className="hidden text-xs text-muted-foreground sm:inline" title="Times are the server's clock">{data.timeZone}</span>}
         <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh scheduler">
           <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
           <span className="hidden sm:inline">Refresh</span>
@@ -108,100 +145,44 @@ export function SchedulerPage() {
         </Panel>
       ) : (
         <>
-          <Panel className="flex flex-col gap-2 p-2">
-            <h2 className="px-2 pt-2 text-sm font-medium text-foreground">Cron jobs</h2>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="hidden sm:table-cell">Schedule</TableHead>
-                  <TableHead>Command</TableHead>
-                  <TableHead className="hidden sm:table-cell">User</TableHead>
-                  <TableHead className="hidden md:table-cell">Next run</TableHead>
-                  <TableHead>On</TableHead>
-                  <TableHead className="w-20" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.jobs.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">No cron jobs yet.</TableCell>
-                  </TableRow>
-                )}
-                {data.jobs.map((j) => (
-                  <TableRow key={j.id} data-testid="cron-row" className={j.enabled ? undefined : "opacity-50"}>
-                    <TableCell className="hidden align-top sm:table-cell">
-                      <p className="font-mono text-xs whitespace-nowrap text-foreground">{j.schedule}</p>
-                      {j.describe && <p className="text-xs text-muted-foreground">{j.describe}</p>}
-                    </TableCell>
-                    <TableCell className="w-full max-w-0 min-w-32 align-top whitespace-normal">
-                      <p className="font-mono text-xs text-foreground sm:hidden">
-                        {j.schedule}
-                        {j.describe && <span className="font-sans text-muted-foreground"> - {j.describe}</span>}
-                      </p>
-                      <p className="font-mono text-xs break-all text-foreground">{j.command}</p>
-                      {!j.editable && (
-                        <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <Icon icon={LockIcon} size={11} /> {j.source}
-                        </p>
-                      )}
-                      <p className="text-xs text-muted-foreground sm:hidden">as {j.user}</p>
-                    </TableCell>
-                    <TableCell className="hidden align-top font-mono text-xs sm:table-cell">{j.user}</TableCell>
-                    <TableCell className="hidden align-top num text-xs text-muted-foreground md:table-cell">
-                      {formatNextRun(j.nextRun)}
-                    </TableCell>
-                    <TableCell className="align-top">
-                      {j.editable ? (
-                        <ToggleSwitch checked={j.enabled} disabled={busy === j.id} onChange={(v) => void toggle(j, v)}
-                          id={`cron-on-${j.id}`} />
-                      ) : (
-                        <span className="text-xs text-muted-foreground">{j.enabled ? "On" : "Off"}</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="align-top">
-                      {j.editable && (
-                        <div className="flex justify-end">
-                          <ActionsMenu name={`job ${j.id}`} actions={[
-                            { label: "Edit", aria: `Edit job ${j.id}`, icon: EditIcon, run: () => setEditing(j) },
-                            { label: "Remove", aria: `Remove job ${j.id}`, icon: DeleteIcon, run: () => setDeleting(j), tone: "danger" },
-                          ]} />
-                        </div>
-                      )}
-                    </TableCell>
-                  </TableRow>
+          <Panel className="flex flex-col gap-4">
+            <header className="flex items-center gap-2.5">
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-sm leading-5 font-medium text-foreground">Cron jobs</h2>
+                <p className="micro truncate">user crontabs, /etc/crontab and /etc/cron.d</p>
+              </div>
+            </header>
+            <Summary data={data} />
+            {data.jobs.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">No cron jobs yet.</p>
+            ) : (
+              <ul className="divide-y divide-line well p-0">
+                {jobs.rows.map((j) => (
+                  <CronRow key={j.id} j={j} onOpen={() => setOpen(j.id)} />
                 ))}
-              </TableBody>
-            </Table>
+              </ul>
+            )}
+            <Pager view={jobs} total={data.jobs.length} onPage={setJobPage} testId="cron-pager" />
           </Panel>
 
-          <Panel className="flex flex-col gap-2 p-2">
-            <h2 className="flex items-center gap-2 px-2 pt-2 text-sm font-medium text-foreground">
-              <Icon icon={TimerIcon} size={18} className="text-brand" />
-              Systemd timers
-              <span className="rounded-md bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">Read-only</span>
-            </h2>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Timer</TableHead>
-                  <TableHead className="hidden sm:table-cell">Runs</TableHead>
-                  <TableHead>Next</TableHead>
-                  <TableHead className="hidden md:table-cell">Last</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.timers.map((t) => (
-                  <TableRow key={t.unit} data-testid="timer-row">
-                    <TableCell className="font-mono text-xs">{t.unit.replace(/\.timer$/, "")}</TableCell>
-                    <TableCell className="hidden font-mono text-xs text-muted-foreground sm:table-cell">{t.activates}</TableCell>
-                    <TableCell className="num text-xs">{formatNextRun(t.next)}</TableCell>
-                    <TableCell className="hidden num text-xs text-muted-foreground md:table-cell">
-                      {t.last ? new Date(t.last).toLocaleString() : "never"}
-                    </TableCell>
-                  </TableRow>
+          <Panel className="flex flex-col gap-4">
+            <header className="flex items-center gap-2.5">
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-sm leading-5 font-medium text-foreground">Systemd timers</h2>
+                <p className="micro truncate">started by packages, read-only here</p>
+              </div>
+              <Chip icon={LockIcon}>Read-only</Chip>
+            </header>
+            {data.timers.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">No timers.</p>
+            ) : (
+              <ul className="divide-y divide-line well p-0">
+                {timers.rows.map((t) => (
+                  <TimerRow key={t.unit} t={t} />
                 ))}
-              </TableBody>
-            </Table>
+              </ul>
+            )}
+            <Pager view={timers} total={data.timers.length} onPage={setTimerPage} testId="timer-pager" />
           </Panel>
         </>
       )}
@@ -213,6 +194,16 @@ export function SchedulerPage() {
           data={data}
           onClose={() => setEditing(null)}
           onSaved={setData}
+        />
+      )}
+      {opened && (
+        <CronSheet
+          j={opened}
+          busy={busy === opened.id}
+          onToggle={(v) => void toggle(opened, v)}
+          onEdit={() => setEditing(opened)}
+          onRemove={() => setDeleting(opened)}
+          onClose={() => setOpen("")}
         />
       )}
       {deleting && (

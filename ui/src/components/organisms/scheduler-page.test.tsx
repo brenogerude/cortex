@@ -40,7 +40,7 @@ async function loaded() {
 
 
 async function menuItem(subject: string, label: string) {
-  fireEvent.click(await screen.findByLabelText(`Actions of ${subject}`))
+  fireEvent.click(await screen.findByLabelText(`Show details of ${subject}`))
   return screen.findByLabelText(label)
 }
 
@@ -53,15 +53,25 @@ describe("SchedulerPage", () => {
 
   it("GIVEN user and system jobs: WHEN loaded -> THEN both listed, only the user one editable, timers below", async () => {
     await loaded()
-    expect(screen.queryByLabelText("Actions of job /etc/crontab:16")).toBeNull()
-    expect(await menuItem("job manager:28", "Edit job manager:28")).toBeTruthy()
-    expect(screen.getByText("Every day at 01:00")).toBeTruthy()
+    expect(screen.getAllByText("Every day at 01:00").length).toBeGreaterThan(0)
     expect(screen.getAllByTestId("timer-row")).toHaveLength(1)
+    expect(screen.getByTestId("scheduler-summary").textContent).toContain("2 on, 1 editable")
+    expect(await menuItem("job /etc/crontab:16", "Show details of job /etc/crontab:16")).toBeTruthy()
+    expect(screen.queryByTestId("cron-actions")).toBeNull()
+    expect(screen.queryByTestId("cron-danger")).toBeNull()
+  })
+
+  it("GIVEN a user job: WHEN its sheet opens -> THEN Edit and the switch top it and Remove sits in the danger zone", async () => {
+    await loaded()
+    fireEvent.click(screen.getByLabelText("Show details of job manager:28"))
+    expect(within(await screen.findByTestId("cron-actions")).getByLabelText("Edit job manager:28")).toBeTruthy()
+    expect(within(screen.getByTestId("cron-danger")).getByLabelText("Remove job manager:28")).toBeTruthy()
   })
 
   it("GIVEN an enabled job: WHEN switched off -> THEN saved disabled with the crontab rev", async () => {
     await loaded()
-    fireEvent.click(within(screen.getAllByTestId("cron-row")[0]).getByRole("switch"))
+    fireEvent.click(screen.getByLabelText("Show details of job manager:28"))
+    fireEvent.click(within(await screen.findByTestId("cron-actions")).getByRole("switch"))
     await waitFor(() =>
       expect(saveCronJob).toHaveBeenCalledWith({
         id: "manager:28", rev: "r1", user: "manager", schedule: "0 1 * * *",
@@ -96,7 +106,7 @@ describe("SchedulerPage", () => {
   it("GIVEN a user job: WHEN removal is confirmed -> THEN delete is sent with the rev", async () => {
     await loaded()
     fireEvent.click(await menuItem("job manager:28", "Remove job manager:28"))
-    fireEvent.click(within(screen.getByTestId("cron-delete")).getByRole("button", { name: "Remove job" }))
+    fireEvent.click(within(await screen.findByTestId("cron-delete")).getByRole("button", { name: "Remove job" }))
     await waitFor(() => expect(deleteCronJob).toHaveBeenCalledWith("manager:28", "r1"))
   })
 })

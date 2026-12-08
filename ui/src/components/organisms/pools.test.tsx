@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { Filesystem, PoolCandidate } from "@/lib/types"
+import type { DiskEntry, Filesystem, PoolCandidate } from "@/lib/types"
 
 const api = vi.hoisted(() => ({
   poolCandidates: vi.fn(),
@@ -156,17 +156,27 @@ describe("PoolExpandDialog", () => {
 })
 
 async function clickMenu(pool: string, label: string) {
-  fireEvent.click(screen.getByLabelText(`Actions of ${pool}`))
+  fireEvent.click(screen.getByLabelText(`Show details of ${pool}`))
   fireEvent.click(await screen.findByLabelText(label))
 }
 
 describe("PoolsCard", () => {
-  it("GIVEN a pool: WHEN its menu opens -> THEN add disk and delete pool exist, no per-disk removal", async () => {
+  it("GIVEN a pool: WHEN its details open -> THEN add disk sits in the action bar, delete in the danger zone, no per-disk removal", async () => {
     render(<PoolsCard slot={{ data: { filesystems: [tank] }, lastRun: "", lastOK: "" } as never} />)
-    fireEvent.click(screen.getByLabelText("Actions of tank"))
-    expect(await screen.findByLabelText("Add disk to tank")).toBeDefined()
-    expect(screen.getByLabelText("Delete pool tank")).toBeDefined()
+    expect(screen.queryByLabelText("Actions of tank")).toBeNull()
+    fireEvent.click(screen.getByLabelText("Show details of tank"))
+    const bar = await screen.findByTestId("pool-actions")
+    expect(within(bar).getByLabelText("Add disk to tank")).toBeDefined()
+    expect(within(screen.getByTestId("pool-danger")).getByLabelText("Delete pool tank")).toBeDefined()
     expect(screen.queryByLabelText("Mount pool tank")).toBeNull()
+  })
+
+  it("GIVEN a pool's details: WHEN delete is clicked -> THEN the sheet closes and the confirm dialog opens, nothing deleted yet", async () => {
+    render(<PoolsCard slot={{ data: { filesystems: [tank] }, lastRun: "", lastOK: "" } as never} />)
+    fireEvent.click(screen.getByLabelText("Show details of tank"))
+    fireEvent.click(await screen.findByLabelText("Delete pool tank"))
+    expect(await screen.findByText("Delete pool tank")).toBeDefined()
+    await waitFor(() => expect(screen.queryByTestId("pool-details")).toBeNull())
   })
 })
 
@@ -184,7 +194,7 @@ describe("PoolsCard mount button", () => {
     expect(api.mountPool).toHaveBeenCalledWith("0c2d33ca", false)
     const pool = screen.getByTestId("pool")
     expect(within(pool).getByText("Mounting...")).toBeDefined()
-    fireEvent.click(screen.getByLabelText("Actions of seagate_btrfs"))
+    fireEvent.click(screen.getByLabelText("Show details of seagate_btrfs"))
     expect((await screen.findByLabelText("Mount pool seagate_btrfs") as HTMLButtonElement).disabled).toBe(true)
     resolve(result)
     await waitFor(() => expect(within(pool).getByText("Offline")).toBeDefined())
@@ -233,6 +243,20 @@ describe("PoolsCard boot mount", () => {
   })
 })
 
+describe("PoolsCard card and details", () => {
+  const member = { id: "x", device: "/dev/sdx", alias: "TOSHIBA N300", bayNo: 1, sizeBytes: 0, present: true } as DiskEntry
+  it.each([
+    { given: "a RAID 5 pool whose sdx is a named disk in slot 1", chips: ["RAID 5", "3 disks - sdx, sdy, sdz"], member: "TOSHIBA N300 - Bay - Slot 1" },
+  ])("GIVEN $given: WHEN its details open -> THEN the card shows its chips and the sheet names the member", async ({ chips, member: want }) => {
+    render(<PoolsCard slot={{ data: { filesystems: [tank] }, lastRun: "", lastOK: "" } as never} disksSlot={{ data: { disks: [member] }, lastRun: "", lastOK: "" } as never} />)
+    const text = screen.getByTestId("pool-chips").textContent ?? ""
+    chips.forEach((c) => expect(text).toContain(c))
+    expect(screen.getByTestId("pool-totals").textContent).toContain("Pools")
+    fireEvent.click(screen.getByLabelText("Show details of tank"))
+    expect((await screen.findByTestId("pool-details")).textContent).toContain(want)
+  })
+})
+
 describe("PoolsCard mount point lock", () => {
   const testCases = [
     { given: "an unlocked pool", saved: {}, when: "the switch is turned on", then: "the lock is set on", want: true, result: { error: "" }, toast: "success" },
@@ -243,6 +267,8 @@ describe("PoolsCard mount point lock", () => {
     api.getPoolLocks.mockResolvedValue(saved)
     api.setPoolLock.mockResolvedValue({ steps: [], warnings: [], confirm: "tank", dryRun: false, ...result })
     render(<PoolsCard slot={{ data: { filesystems: [tank] }, lastRun: "", lastOK: "" } as never} />)
+    await waitFor(() => expect(api.getPoolLocks).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByLabelText("Show details of tank"))
     const sw = await screen.findByLabelText("Lock mount point of tank")
     expect(sw.getAttribute("aria-checked")).toBe(String(!want))
     fireEvent.click(sw)

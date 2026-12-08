@@ -17,7 +17,7 @@ export function StoragePage() {
   return (
     <div className="flex flex-col gap-4">
       <RefreshButton lastRun={cards.filesystems?.lastRun} />
-      <PoolsCard slot={cards.filesystems} />
+      <PoolsCard slot={cards.filesystems} disksSlot={cards.disks} />
       <div className="columns-1 gap-4 sm:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
       <ScrubCard slot={cards.scrub} fsSlot={cards.filesystems} />
       <SnapshotsCard slot={cards.snapshots} />

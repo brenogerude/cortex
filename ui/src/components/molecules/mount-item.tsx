@@ -1,5 +1,8 @@
+import { Chip } from "@/components/atoms/chip"
+import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import { Button } from "@/components/ui/button"
+import { DatabaseIcon, FolderIcon } from "@/lib/icons"
 import { managedPath } from "@/lib/mounts"
 import type { MountStatus } from "@/lib/types"
 
@@ -23,17 +26,18 @@ export function MountItem({
   const managed = managedPath(mount.path)
   return (
     <div className="flex flex-col gap-3 well p-4" data-testid="mount-item">
-      <header className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-foreground">{mount.path}</p>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {ok ? `${mount.device} - ${mount.fstype}` : "not mounted"}
-            {pool ? ` - btrfs pool ${pool}` : ""}
-            {!mount.expected && " - mounted by hand, not in fstab"}
-          </p>
-        </div>
+      <header className="flex items-center gap-3">
+        <GlyphTile icon={FolderIcon} hue={ok ? "blue" : "ink"} size="md" className={ok ? undefined : "opacity-50"} />
+        <p className="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-foreground">{mount.path}</p>
         <StatusBadge tone={ok ? "ok" : "bad"} className="shrink-0">{ok ? "Mounted" : "Missing"}</StatusBadge>
       </header>
+      <div className="flex flex-wrap gap-1.5">
+        {ok && mount.device && <Chip mono>{mount.device.replace(/^\/dev\//, "")}</Chip>}
+        {ok && mount.fstype && <Chip>{mount.fstype}</Chip>}
+        {pool && <Chip icon={DatabaseIcon} tone="brand">pool {pool}</Chip>}
+        {!mount.expected && <Chip tone="warn" title="It will not come back after a reboot">Mounted by hand, not in fstab</Chip>}
+        {!ok && <Chip tone="bad">Not mounted</Chip>}
+      </div>
       {managed && (
         <div className="flex justify-end gap-1.5">
           {ok && onUnmount && (

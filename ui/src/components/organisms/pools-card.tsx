@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { AddButton } from "@/components/atoms/add-button"
-import { StatusBadge } from "@/components/atoms/status-badge"
-import { ToggleSwitch } from "@/components/atoms/toggle-switch"
-import { ActionsMenu, type MenuAction } from "@/components/molecules/actions-menu"
+import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { type MenuAction } from "@/components/molecules/actions-menu"
 import { CardShell } from "@/components/molecules/card-shell"
+import { PoolItem } from "@/components/molecules/pool-item"
 import { PoolCreateDialog } from "@/components/organisms/pool-create-dialog"
 import { PoolDeleteDialog } from "@/components/organisms/pool-delete-dialog"
 import { PoolExpandDialog } from "@/components/organisms/pool-expand-dialog"
@@ -13,22 +13,37 @@ import { formatBytes } from "@/lib/format"
 import { fixBootMount, getPoolLocks, mountPool, setPoolLock } from "@/lib/api"
 import { poolName } from "@/lib/pools"
 import { toast } from "@/lib/toast"
-import { DeleteIcon, HardDriveIcon, PlusIcon } from "@/lib/icons"
-import type { CardSlot, Filesystem, FilesystemsData } from "@/lib/types"
-
-function profileText(fs: Filesystem): string {
-  if (!fs.raidProfile) return fs.mount ? "Profile unknown" : "Not mounted"
-  return fs.raidProfile.toUpperCase().replace(/^RAID(\d)/, "RAID $1")
-}
+import { HardDriveIcon, PlusIcon } from "@/lib/icons"
+import type { CardSlot, DisksData, Filesystem, FilesystemsData } from "@/lib/types"
 
 function expandable(fs: Filesystem): boolean {
   const p = fs.raidProfile.toUpperCase()
   return fs.mount !== "" && !fs.balanceRunning && (p === "RAID5" || p === "RAID6")
 }
 
+// Totals is the one-line read of every pool: how many are mounted, and the
+// space they hold together.
+function Totals({ pools }: { pools: Filesystem[] }) {
+  const mounted = pools.filter((p) => p.mount).length
+  const total = pools.reduce((n, p) => n + p.totalBytes, 0)
+  const used = pools.reduce((n, p) => n + p.usedBytes, 0)
+  const free = pools.reduce((n, p) => n + p.freeBytes, 0)
+  const pct = total > 0 ? Math.round((used / total) * 100) : 0
+  return (
+    <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="pool-totals">
+      <FigureStrip>
+        <Figure label="Pools" value={String(pools.length)} sub={mounted === pools.length ? "all mounted" : `${pools.length - mounted} offline`} tone={mounted === pools.length ? "ok" : "warn"} />
+        <Figure label="Capacity" value={total > 0 ? formatBytes(total) : "-"} sub="usable, after RAID" />
+        <Figure label="Used" value={total > 0 ? formatBytes(used) : "-"} sub={total > 0 ? `${pct}% of capacity` : undefined} tone={pct >= 90 ? "bad" : pct >= 75 ? "warn" : "ok"} />
+        <Figure label="Free" value={total > 0 ? formatBytes(free) : "-"} />
+      </FigureStrip>
+    </div>
+  )
+}
+
 // PoolsCard lists btrfs pools and is where pools are created, grown and
 // deleted. A pool's disks are listed but never removable one by one.
-export function PoolsCard({ slot }: { slot?: CardSlot }) {
+export function PoolsCard({ slot, disksSlot }: { slot?: CardSlot; disksSlot?: CardSlot }) {
   // mounting names the pool whose mount is in flight: spinning sleeping disks
   // up can take a while, so the button shows progress instead of nothing.
   const [mounting, setMounting] = useState<string | null>(null)
@@ -91,6 +106,7 @@ export function PoolsCard({ slot }: { slot?: CardSlot }) {
     }
   }
   const pools = (slot?.data as FilesystemsData | undefined)?.filesystems ?? []
+  const disks = (disksSlot?.data as DisksData | undefined)?.disks ?? []
   const [creating, setCreating] = useState(false)
   const [expanding, setExpanding] = useState<Filesystem | null>(null)
   const [deleting, setDeleting] = useState<Filesystem | null>(null)
@@ -102,7 +118,6 @@ export function PoolsCard({ slot }: { slot?: CardSlot }) {
     const out: MenuAction[] = []
     if (!fs.mount) out.push({ label: "Mount", aria: `Mount pool ${name}`, icon: HardDriveIcon, run: () => void mount(fs), disabled: mounting !== null, spin: mounting === fs.uuid })
     if (expandable(fs)) out.push({ label: "Add disk", aria: `Add disk to ${name}`, icon: PlusIcon, run: () => setExpanding(fs) })
-    out.push({ label: "Delete pool", aria: `Delete pool ${name}`, icon: DeleteIcon, run: () => setDeleting(fs), tone: "danger" })
     return out
   }
 
@@ -115,58 +130,45 @@ export function PoolsCard({ slot }: { slot?: CardSlot }) {
       }
     >
       {pools.length === 0 && <p className="text-sm text-muted-foreground">No btrfs pools found.</p>}
+      {pools.length > 0 && <Totals pools={pools} />}
       <div className="flex flex-col gap-3">
         {pools.map((fs) => (
-          <article key={fs.uuid} className="flex flex-col gap-3 well p-4" data-testid="pool">
-            <header className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-foreground">{poolName(fs)}</p>
-                <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                  {profileText(fs)} - {fs.devices.length} disk{fs.devices.length === 1 ? "" : "s"} - {fs.mount || "not mounted"}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <StatusBadge tone={fs.balanceRunning || mounting === fs.uuid ? "warn" : fs.mount ? "ok" : "idle"}>
-                  {fs.balanceRunning ? "Balancing" : mounting === fs.uuid ? "Mounting..." : fs.mount ? "Mounted" : "Offline"}
-                </StatusBadge>
-                <ActionsMenu name={poolName(fs)} actions={poolActions(fs)} />
-              </div>
-            </header>
-            {fs.totalBytes > 0 && (
-              <p className="num text-xs text-muted-foreground">
-                {formatBytes(fs.usedBytes)} used of {formatBytes(fs.totalBytes)} - {formatBytes(fs.freeBytes)} free
-              </p>
-            )}
-            {fs.balanceRunning && <p className="text-xs text-warning">Balance running: {fs.balanceDetail || "in progress"}</p>}
-            <p className="truncate font-mono text-2xs text-muted-foreground">{fs.devices.join("  /  ")}</p>
-            {locks !== null && (
-              <div className="flex items-center justify-between gap-2" data-testid="pool-lock">
-                <p className="min-w-0 text-xs text-muted-foreground">
-                  Lock mount point while the pool is missing
-                </p>
-                <ToggleSwitch aria-label={`Lock mount point of ${poolName(fs)}`} checked={!!locks[fs.uuid]} disabled={locking !== null}
-                  onChange={(v) => void toggleLock(fs, v)} />
-              </div>
-            )}
-            {fs.bootMountStale && (
-              <div className="flex flex-wrap items-center justify-between gap-2 anim-attention rounded-lg bg-attention-soft p-2.5" data-testid="boot-mount-stale">
-                <p className="min-w-0 text-xs text-warning">
-                  Its boot mount may give up before the disks appear (<span className="font-mono">{fs.bootMount}</span>), leaving it unmounted after a restart.
-                </p>
-                <Button size="sm" variant="outline" onClick={() => fixBoot(fs)} disabled={fixing !== null} className="rounded-lg" aria-label={`Fix boot mount of ${poolName(fs)}`}>
-                  {fixing === fs.uuid ? "Fixing..." : "Fix boot mount"}
-                </Button>
-              </div>
-            )}
-            {stray?.uuid === fs.uuid && !fs.mount && (
-              <div className="flex flex-wrap items-center justify-between gap-2 anim-attention rounded-lg bg-attention-soft p-2.5" data-testid="pool-stray">
-                <p className="min-w-0 text-xs text-danger">{stray.reason}</p>
-                <Button size="sm" variant="outline" onClick={() => mount(fs, true)} disabled={mounting !== null} className="rounded-lg" aria-label={`Recover files and mount pool ${poolName(fs)}`}>
-                  Move them into the pool and mount
-                </Button>
-              </div>
-            )}
-          </article>
+          <PoolItem
+            key={fs.uuid}
+            fs={fs}
+            members={disks.filter((d) => d.present && fs.devices.includes(d.device))}
+            state={{
+              tone: fs.balanceRunning || mounting === fs.uuid ? "warn" : fs.mount ? "ok" : "idle",
+              label: fs.balanceRunning ? "Balancing" : mounting === fs.uuid ? "Mounting..." : fs.mount ? "Mounted" : "Offline",
+            }}
+            actions={poolActions(fs)}
+            onDelete={() => setDeleting(fs)}
+            locked={locks?.[fs.uuid]}
+            locking={locking !== null}
+            onLock={locks !== null ? (v) => void toggleLock(fs, v) : undefined}
+            warnings={
+              <>
+                {fs.bootMountStale && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 anim-attention rounded-lg bg-attention-soft p-2.5" data-testid="boot-mount-stale">
+                    <p className="min-w-0 text-xs text-warning">
+                      Its boot mount may give up before the disks appear (<span className="font-mono">{fs.bootMount}</span>), leaving it unmounted after a restart.
+                    </p>
+                    <Button size="sm" variant="outline" onClick={() => fixBoot(fs)} disabled={fixing !== null} className="rounded-lg" aria-label={`Fix boot mount of ${poolName(fs)}`}>
+                      {fixing === fs.uuid ? "Fixing..." : "Fix boot mount"}
+                    </Button>
+                  </div>
+                )}
+                {stray?.uuid === fs.uuid && !fs.mount && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 anim-attention rounded-lg bg-attention-soft p-2.5" data-testid="pool-stray">
+                    <p className="min-w-0 text-xs text-danger">{stray.reason}</p>
+                    <Button size="sm" variant="outline" onClick={() => mount(fs, true)} disabled={mounting !== null} className="rounded-lg" aria-label={`Recover files and mount pool ${poolName(fs)}`}>
+                      Move them into the pool and mount
+                    </Button>
+                  </div>
+                )}
+              </>
+            }
+          />
         ))}
       </div>
 

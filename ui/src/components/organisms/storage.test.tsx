@@ -126,10 +126,13 @@ describe("ScrubItem controls", () => {
         schedule={{ mount: "/mnt/PROBOX", enabled: false, frequency: "monthly", hour: 3, nextRun: "" }}
       />,
     )
+    expect(screen.getByTestId("scrub-schedule-chip").textContent).toBe("Automatic scrub off")
+    fireEvent.click(screen.getByLabelText("Schedule scrub of /mnt/PROBOX"))
     fireEvent.click(screen.getByRole("switch"))
     fireEvent.change(screen.getByLabelText("Scrub frequency"), { target: { value: "weekly" } })
     fireEvent.change(screen.getByLabelText("Scrub start hour"), { target: { value: "2" } })
     fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
     await waitFor(() => expect(onSchedule).toHaveBeenCalledWith({ mount: "/mnt/PROBOX", enabled: true, frequency: "weekly", hour: 2, nextRun: "" }))
+    await waitFor(() => expect(screen.queryByTestId("scrub-schedule")).toBeNull())
   })
 })

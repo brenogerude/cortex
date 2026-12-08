@@ -44,7 +44,7 @@ export function CertItem({ cert, onRemove, busy }: { cert: SecurityCert; onRemov
           <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={names.join(", ")}>{names.join(", ") || "no names"}</p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <span className="mr-1">{badge}</span>
+          <span className="mr-1"><StatusBadge tone={look.tone} compact>{look.tone === "ok" ? "Valid" : look.label}</StatusBadge></span>
           <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label="Show details of the certificate" title="Names, validity, fingerprint">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>
@@ -109,9 +109,9 @@ export function SessionRow({ s, busy, onRevoke }: { s: SecuritySession; busy: bo
         <p className="truncate text-sm font-medium text-foreground">
           {s.user} <span className="font-normal text-muted-foreground">- {dev.label || "unknown device"}</span>
         </p>
-        <p className="truncate text-xs text-muted-foreground">last seen {when(s.lastSeen)}{s.remember && " - remembered"}</p>
+        <p className="truncate text-xs text-muted-foreground"><span className="text-brand sm:hidden">{s.current && "This browser - "}</span>last seen {when(s.lastSeen)}{s.remember && " - remembered"}</p>
       </div>
-      {badge}
+      {badge && <span className="max-sm:hidden">{badge}</span>}
       <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of session ${s.id}`} title="Device, dates, revoke">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>

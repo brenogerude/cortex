@@ -64,7 +64,7 @@ export function PoolItem({
           <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{fs.mount || "not mounted"}</p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <StatusBadge tone={state.tone} className="mr-1">{state.label}</StatusBadge>
+          <StatusBadge tone={state.tone} className="mr-1" compact>{state.label}</StatusBadge>
           <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${name}`} title="Members, UUID, errors, lock, actions">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>

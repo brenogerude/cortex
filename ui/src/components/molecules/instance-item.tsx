@@ -200,19 +200,20 @@ export function ServiceTile({ m, local, sync, onRestore, onRemove }: {
   const badge = <StatusBadge tone={st.tone} pulse={st.pulse}>{st.label}</StatusBadge>
   return (
     <li className="flex flex-col gap-2 well p-3" data-testid={`daemon-${m.name}`}>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {mark}
         <div className="min-w-0 flex-1">
           <span className="text-sm font-semibold text-foreground">{kind.label}</span>
           <Facts items={facts} className="text-2xs" />
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+        {/* On a phone the flags take a line of their own under the name. */}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 max-sm:order-last max-sm:basis-full max-sm:justify-start max-sm:pl-11">
           <SyncFlag name={m.name} sync={sync} onRestore={(ds) => onRestore(m.name, ds)} />
           {badge}
-          <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${m.name}`} title="Unit, reach, config copy, actions">
-            <Icon icon={ChevronRightIcon} size={14} />
-          </Button>
         </div>
+        <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${m.name}`} title="Unit, reach, config copy, actions">
+          <Icon icon={ChevronRightIcon} size={14} />
+        </Button>
       </div>
       {m.error && m.state !== "online" && <p className="break-all rounded-lg bg-attention-soft p-2 text-2xs text-danger" role="alert">{m.error}</p>}
       {open && (
@@ -373,7 +374,7 @@ export function InstanceCard({ h, readOnly, run, onDismissRun, onUnlink, onUpdat
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <span className="mr-1">{badge}</span>
+          <span className="mr-1">{h.self ? <Chip tone="brand" className="max-sm:hidden">This instance</Chip> : <StatusBadge tone={st.tone} pulse={st.pulse} compact>{st.label}</StatusBadge>}</span>
           <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${name}`} title="Machine, specs, services, actions">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>

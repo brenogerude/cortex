@@ -29,7 +29,7 @@ export function MountItem({
       <header className="flex items-center gap-3">
         <GlyphTile icon={FolderIcon} hue={ok ? "blue" : "ink"} size="md" className={ok ? undefined : "opacity-50"} />
         <p className="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-foreground">{mount.path}</p>
-        <StatusBadge tone={ok ? "ok" : "bad"} className="shrink-0">{ok ? "Mounted" : "Missing"}</StatusBadge>
+        <StatusBadge tone={ok ? "ok" : "bad"} className="shrink-0" compact>{ok ? "Mounted" : "Missing"}</StatusBadge>
       </header>
       <div className="flex flex-wrap gap-1.5">
         {ok && mount.device && <Chip mono>{mount.device.replace(/^\/dev\//, "")}</Chip>}

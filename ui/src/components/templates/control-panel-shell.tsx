@@ -412,21 +412,24 @@ export function ControlPanelShell({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
-        <div className="no-scrollbar px-4 py-6 sm:px-6 md:min-h-0 md:flex-1 md:overflow-y-auto">
+        <div className="no-scrollbar px-4 py-4 sm:px-6 sm:py-6 md:min-h-0 md:flex-1 md:overflow-y-auto">
           <div className={cn("mx-auto w-full", !wide && "max-w-[60rem]")} data-testid="section-body" data-wide={wide}>
             {/* The page card: what this page is and which machine it shows,
-                with the page's own actions at its right end. */}
-            <div className="surface mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-4 py-3" data-testid="page-card">
+                with the page's own actions at its right end. On a phone the
+                title shares the first line with the actions and the machine
+                picker takes the full width of a line of its own under them,
+                without the "on" that joins it to the title on a wide screen. */}
+            <div className="surface mb-4 flex flex-wrap items-center gap-x-3 gap-y-2.5 rounded-xl px-3.5 py-3 sm:px-4" data-testid="page-card">
               <GlyphTile icon={section?.icon ?? DashboardSpeedIcon} hue={section?.hue ?? "purple"} size="md" />
-              <h1 className="min-w-0 truncate text-lg font-medium tracking-[-0.015em]">{current}</h1>
+              <h1 className="min-w-0 flex-1 text-lg leading-6 font-medium tracking-[-0.015em] sm:flex-none sm:truncate">{current}</h1>
               {showSelector && (
-                <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-                  on
-                  <NodeSelector hosts={hosts} value={hostKey} onChange={pick} latency={latency} />
+                <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground max-sm:order-last max-sm:basis-full">
+                  <span className="max-sm:hidden">on</span>
+                  <NodeSelector hosts={hosts} value={hostKey} onChange={pick} latency={latency} className="max-sm:h-10 max-sm:w-full max-sm:px-3" />
                 </span>
               )}
-              {resolved.degraded && <DegradedChip unit={resolved.stopped} host={hostName} />}
-              <div ref={setActionsSlot} className="ml-auto flex flex-wrap items-center gap-2 empty:hidden" data-testid="page-actions" />
+              {resolved.degraded && <span className="max-sm:order-last max-sm:basis-full"><DegradedChip unit={resolved.stopped} host={hostName} /></span>}
+              <div ref={setActionsSlot} className="ml-auto flex shrink-0 items-center gap-1.5 empty:hidden sm:gap-2" data-testid="page-actions" />
             </div>
             <HeaderActionsSlot.Provider value={actionsSlot}>
               {body}

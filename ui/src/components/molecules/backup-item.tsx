@@ -75,7 +75,7 @@ export function BackupJobItem({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <StatusBadge tone={look.tone} pulse={running} className="mr-1">{look.label}</StatusBadge>
+          <StatusBadge tone={look.tone} pulse={running} className="mr-1" compact>{look.label}</StatusBadge>
           <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${j.name}`} title="Sources, schedule, pacing, actions">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>
@@ -177,7 +177,7 @@ export function RunRow({ r, busy, onRemove }: { r: BackupRun; busy: boolean; onR
           {r.error && <span className="text-danger"> - {r.error}</span>}
         </p>
       </div>
-      <StatusBadge tone={look.tone} pulse={r.state === "running"} className="shrink-0">{look.label}</StatusBadge>
+      <StatusBadge tone={look.tone} pulse={r.state === "running"} className="shrink-0" compact>{look.label}</StatusBadge>
       <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${r.kind} of ${r.jobName} from ${when(r.started)}`} title="Command and log">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>

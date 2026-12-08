@@ -460,6 +460,8 @@ const CSS = `
 .tp-zoombar .txt { font-size: 12px; }
 .tp-hint { position: absolute; left: 12px; bottom: 12px; z-index: 5; font-size: 11px; color: var(--muted-foreground);
   background: color-mix(in oklab, var(--card) 85%, transparent); border-radius: 8px; padding: 3px 8px; pointer-events: none; }
+/* A phone has no room for the hint beside the zoom bar; pinch and drag are what a touch screen does anyway. */
+@media (max-width: 639px) { .tp-hint { display: none; } }
 .tp-net { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .tp-globe { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: var(--brand);
   background: color-mix(in oklab, var(--brand) 5%, var(--card)); border: 1.5px solid color-mix(in oklab, var(--brand) 35%, transparent);

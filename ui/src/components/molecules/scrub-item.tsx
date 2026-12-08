@@ -78,7 +78,7 @@ export function ScrubItem({
       )}
 
       <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line">
-        <FigureStrip className="grid-cols-3 sm:grid-cols-3 sm:divide-x [&>*]:px-3 [&>*:first-child]:pl-0">
+        <FigureStrip className="sm:grid-cols-3 sm:divide-x [&>*]:px-3 [&>*:first-child]:pl-0">
           <Figure label="Last run" value={scrub.lastStart ? relativeTime(scrub.lastStart) : "Never"} />
           <Figure label="Duration" value={!scrub.running && scrub.lastStart ? formatDuration(scrub.durationSec) : "-"} />
           <Figure

@@ -22,17 +22,21 @@ export function StateDot({ state }: { state: string }) {
 // machine). The trigger names the host shown, e.g. "nas (Master Node)",
 // with its pulse; the menu lists every host serving the section, with the
 // gRPC round trip of the section's own node there. With one host it is fixed:
-// it still says which machine the page is about, but opens nothing.
+// it still says which machine the page is about, but opens nothing. The
+// caller may stretch it (a phone gives it the full width of the page card);
+// the menu then opens as wide as the trigger.
 export function NodeSelector({
   hosts,
   value,
   onChange,
   latency,
+  className,
 }: {
   hosts: Host[]
   value: string | null
   onChange: (key: string) => void
   latency?: (h: Host) => number | null
+  className?: string
 }) {
   const [open, setOpen] = useState(false)
   const current = hosts.find((h) => h.key === value) ?? hosts[0]
@@ -50,7 +54,7 @@ export function NodeSelector({
     "inline-flex h-8 min-w-0 max-w-full items-center gap-2 rounded-lg border border-input bg-card px-2.5 text-sm font-medium text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
   if (fixed) {
     return (
-      <span data-testid="node-selector" aria-label="Node" title={title(current)} className={trigger}>
+      <span data-testid="node-selector" aria-label="Node" title={title(current)} className={cn(trigger, className)}>
         {label}
       </span>
     )
@@ -58,11 +62,11 @@ export function NodeSelector({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger data-testid="node-selector" aria-label="Node" title={title(current)}
-        className={cn(trigger, "transition-colors hover:bg-muted")}>
+        className={cn(trigger, "transition-colors hover:bg-muted", className)}>
         {label}
-        <Icon icon={ChevronDownIcon} size={14} className="shrink-0 text-muted-foreground" />
+        <Icon icon={ChevronDownIcon} size={14} className="ml-auto shrink-0 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-auto min-w-56 gap-0.5 p-1">
+      <PopoverContent align="start" className="w-auto min-w-[max(14rem,var(--anchor-width))] gap-0.5 p-1">
         <div role="radiogroup" aria-label="Node" data-testid="node-options" className="flex flex-col gap-0.5">
           {hosts.map((h) => {
             const active = h.key === current.key

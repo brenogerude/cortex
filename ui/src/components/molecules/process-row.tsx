@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
 // it takes a big slice of the machine.
 function Share({ pct, label }: { pct: number; label: string }) {
   return (
-    <div className="flex w-16 shrink-0 flex-col items-end gap-1 sm:w-20" aria-label={`${label} ${pct.toFixed(1)}%`}>
+    <div className="hidden w-20 shrink-0 flex-col items-end gap-1 sm:flex" aria-label={`${label} ${pct.toFixed(1)}%`}>
       <span className="num text-xs text-foreground">{pct.toFixed(1)}%</span>
       <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
         <span className={cn("block h-full rounded-full", pct >= 50 ? "bg-warning" : "bg-brand")} style={{ width: `${Math.min(100, pct)}%` }} />
@@ -39,6 +39,9 @@ export function ProcessRow({ proc, onKill }: { proc: ProcInfo; onKill: (p: ProcI
         <p className="truncate text-xs text-muted-foreground">
           <span className="num">PID {proc.pid}</span>
           {proc.rssBytes > 0 && <span className="num"> - {formatBytes(proc.rssBytes)} resident</span>}
+        </p>
+        <p className="num truncate text-xs text-foreground sm:hidden">
+          CPU {proc.cpuPct.toFixed(1)}% - Memory {proc.memPct.toFixed(1)}%
         </p>
       </div>
       <Share pct={proc.cpuPct} label="CPU" />

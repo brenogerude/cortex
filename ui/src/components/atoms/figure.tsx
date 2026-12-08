@@ -43,7 +43,7 @@ export function FigureStrip({ children, className }: { children: ReactNode; clas
   return (
     <div
       className={cn(
-        "grid grid-cols-2 gap-y-3 sm:grid-cols-4 sm:divide-x sm:divide-line [&>*]:px-3 sm:[&>*:first-child]:pl-0",
+        "grid grid-cols-2 gap-y-3 sm:grid-cols-4 sm:divide-x sm:divide-line [&>*]:px-3 max-sm:[&>*:nth-child(odd)]:pl-0 sm:[&>*:first-child]:pl-0",
         className,
       )}
     >

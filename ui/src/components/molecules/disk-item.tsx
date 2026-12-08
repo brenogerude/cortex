@@ -348,7 +348,7 @@ export function DiskItem({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <StatusBadge tone={status.tone} className="mr-1.5">{status.label}</StatusBadge>
+          <StatusBadge tone={status.tone} className="mr-1.5" compact>{status.label}</StatusBadge>
           {!disk.present && onEdit && (
             <Button variant="ghost" size="icon-sm" onClick={onEdit} aria-label={`Edit ${disk.alias}`} title="Name, bay, notes">
               <Icon icon={EditIcon} size={14} />

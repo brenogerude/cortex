@@ -41,7 +41,7 @@ export function ShareItem({ share: s, onEdit, onRemove }: { share: Share; onEdit
           <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{s.path || "(no folder)"}</p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <StatusBadge tone={st.tone} className="mr-1">{st.label}</StatusBadge>
+          <StatusBadge tone={st.tone} className="mr-1" compact>{st.label}</StatusBadge>
           <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${s.name}`} title="Folder, access, settings, actions">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>

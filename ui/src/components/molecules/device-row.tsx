@@ -62,14 +62,14 @@ export function DeviceRow({
           {r.policy && <Chip icon={ShieldIcon} tone={r.policy.enabled ? "ok" : "neutral"}>{r.policy.enabled ? "Via VPN" : "VPN rule off"}</Chip>}
         </div>
         <p className="truncate font-mono text-xs text-muted-foreground">
-          {r.ip} - {r.source}{r.reachable ? ", online" : ""}
+          {r.ip}<span className="max-sm:hidden"> - {r.source}{r.reachable ? ", online" : ""}</span>
         </p>
         {r.pending && <p className="text-xs text-warning" data-testid="client-pending">{r.pending}</p>}
       </div>
       <span className="hidden font-mono text-xs text-muted-foreground md:inline">{r.mac}</span>
       <span className="hidden sm:inline">{stateBadge(r)}</span>
       <label className="flex shrink-0 items-center gap-1.5 text-2xs font-medium text-muted-foreground">
-        VPN
+        <span className="max-sm:sr-only">VPN</span>
         <ToggleSwitch checked={!!r.policy?.enabled} disabled={locked || !vpnReady}
           aria-label={`Route ${label} through the VPN`} onChange={onVpn} />
       </label>

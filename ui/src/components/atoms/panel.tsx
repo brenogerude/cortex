@@ -15,7 +15,7 @@ export function Panel({
   return (
     <div
       className={cn(
-        "surface relative min-w-0 rounded-xl p-4 sm:p-5",
+        "surface relative min-w-0 rounded-xl p-3.5 sm:p-5",
         className,
       )}
       style={style}

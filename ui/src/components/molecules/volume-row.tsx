@@ -25,7 +25,7 @@ export function VolumeRow({ fs }: { fs: Filesystem }) {
   const devices = fs.disks.length ? fs.disks.map((d) => d.device) : fs.devices.map((d) => d.replace("/dev/", ""))
   const name = fs.label || fs.mount
   const badge = (
-    <StatusBadge tone={errors ? "bad" : "ok"}>{errors ? "Errors" : "Healthy"}</StatusBadge>
+    <StatusBadge tone={errors ? "bad" : "ok"} compact>{errors ? "Errors" : "Healthy"}</StatusBadge>
   )
 
   return (
@@ -35,10 +35,10 @@ export function VolumeRow({ fs }: { fs: Filesystem }) {
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-foreground">{name}</p>
           <p className="truncate text-xs text-muted-foreground">
-            {disks} disk{disks === 1 ? "" : "s"}, {formatBytes(fs.freeBytes)} free
+            {disks} disk{disks === 1 ? "" : "s"}<span className="sm:hidden">, {fs.raidProfile || "single"}</span>, {formatBytes(fs.freeBytes)} free
           </p>
         </div>
-        <Chip mono>{fs.raidProfile || "single"}</Chip>
+        <Chip mono className="max-sm:hidden">{fs.raidProfile || "single"}</Chip>
         {fs.balanceRunning && <Chip tone="brand" dot="live">Balancing</Chip>}
         {badge}
         <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${fs.mount}`} title="Disks, errors">
@@ -53,7 +53,7 @@ export function VolumeRow({ fs }: { fs: Filesystem }) {
             style={{ width: `${pct}%` }}
           />
         </div>
-        <span className="num w-36 shrink-0 text-right text-xs text-muted-foreground" data-testid="volume-used">
+        <span className="num shrink-0 text-right sm:w-36 text-xs text-muted-foreground" data-testid="volume-used">
           <b className="font-semibold text-foreground">{pct}%</b> of {formatBytes(fs.totalBytes)}
         </span>
       </div>

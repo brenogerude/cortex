@@ -96,7 +96,7 @@ export function InterfaceCard({
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{summary}</p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <span className="mr-1">{badge}</span>
+          <span className="mr-1"><StatusBadge tone={state[0]} compact>{state[1]}</StatusBadge></span>
           <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${l.name}`} title="Address, link, lease, actions">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>

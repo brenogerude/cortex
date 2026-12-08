@@ -34,7 +34,7 @@ export function ServiceRow({ s, busy, onOpen }: { s: SystemService; busy: boolea
       </div>
       <Chip icon={PowerIcon} tone={boot ? "ok" : "neutral"} className="hidden md:inline-flex">{bootLabel(s.unitFile)}</Chip>
       {busy && <Icon icon={LoadingIcon} size={14} className="animate-spin text-muted-foreground" />}
-      <StatusBadge tone={st.tone} pulse={st.tone === "ok"} className="shrink-0">{st.label}</StatusBadge>
+      <StatusBadge tone={st.tone} pulse={st.tone === "ok"} className="shrink-0" compact>{st.label}</StatusBadge>
       <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Show details of ${s.name}`} title="Status, log, unit file, controls">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>

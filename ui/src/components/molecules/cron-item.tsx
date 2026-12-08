@@ -29,7 +29,7 @@ export function CronRow({ j, onOpen }: { j: CronJob; onOpen: () => void }) {
         <p className="truncate font-mono text-xs text-muted-foreground">{j.command}</p>
       </div>
       {j.enabled && j.nextRun && <Chip icon={ClockIcon} className="hidden md:inline-flex">{formatNextRun(j.nextRun)}</Chip>}
-      <StatusBadge tone={j.enabled ? "ok" : "idle"} className="shrink-0">{j.enabled ? "On" : "Off"}</StatusBadge>
+      <StatusBadge tone={j.enabled ? "ok" : "idle"} className="shrink-0" compact>{j.enabled ? "On" : "Off"}</StatusBadge>
       <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Show details of job ${j.id}`} title="Schedule, command, controls">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>
@@ -122,9 +122,10 @@ export function TimerRow({ t }: { t: SystemTimer }) {
       <div className="min-w-0 flex-1">
         <p className="truncate font-mono text-sm font-medium text-foreground">{t.unit.replace(/\.timer$/, "")}</p>
         <p className="truncate font-mono text-xs text-muted-foreground">{t.activates}</p>
+        <p className="truncate text-xs text-foreground sm:hidden">next {formatNextRun(t.next)}</p>
       </div>
       <span className="hidden text-xs text-muted-foreground md:inline">last {t.last ? new Date(t.last).toLocaleString() : "never"}</span>
-      <Chip icon={ClockIcon}>{formatNextRun(t.next)}</Chip>
+      <Chip icon={ClockIcon} className="max-sm:hidden">{formatNextRun(t.next)}</Chip>
     </li>
   )
 }

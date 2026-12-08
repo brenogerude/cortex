@@ -147,13 +147,13 @@ export function ServicesPage() {
           }}
           className="rounded-lg sm:max-w-xs"
         />
-        <div className="flex flex-wrap gap-1" role="group" aria-label="Filter services">
+        <div className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0" role="group" aria-label="Filter services">
           {SERVICE_FILTERS.map((f) => (
             <Button
               key={f.key}
               size="sm"
               variant={filter === f.key ? "secondary" : "ghost"}
-              className="rounded-lg"
+              className="shrink-0 rounded-lg"
               aria-pressed={filter === f.key}
               onClick={() => {
                 setFilter(f.key)

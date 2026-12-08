@@ -62,8 +62,8 @@ export function MachineCard({ inst, self, reading: r, history }: {
           <h3 className="truncate text-base leading-6 font-semibold text-foreground">{inst.name}</h3>
           <p className="truncate text-xs text-muted-foreground" data-testid="machine-state">{state}</p>
         </div>
-        {self && <Chip>This instance</Chip>}
-        <StatusBadge tone={inst.online ? "ok" : "bad"} pulse={inst.online}>
+        {self && <Chip className="max-sm:hidden">This instance</Chip>}
+        <StatusBadge tone={inst.online ? "ok" : "bad"} pulse={inst.online} compact>
           {inst.online ? "Online" : "Offline"}
         </StatusBadge>
         <Link

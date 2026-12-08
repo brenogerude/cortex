@@ -299,7 +299,7 @@ function DaemonCard({
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{TITLE[name] ?? ""}</p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <StatusBadge tone={tone} pulse={running} className="mr-1">{label}</StatusBadge>
+          <StatusBadge tone={tone} pulse={running} className="mr-1" compact>{label}</StatusBadge>
           <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${name}`} title="State and controls">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>
@@ -379,24 +379,24 @@ function GlobalForm({ st, onStatus }: { st: SmbStatus; onStatus: (s: SmbStatus) 
       </div>
       <SettingRow label="Workgroup" hint="Windows workgroup the server announces itself in." htmlFor="smb-workgroup">
         <Input id="smb-workgroup" value={g.workgroup} placeholder={st.defaults.workgroup} maxLength={15}
-          onChange={(e) => set("workgroup", e.target.value)} className="w-48 rounded-lg" />
+          onChange={(e) => set("workgroup", e.target.value)} className="w-full rounded-lg sm:w-48" />
       </SettingRow>
       <SettingRow label="NetBIOS name" hint="The name clients see when browsing the network." htmlFor="smb-netbios">
         <Input id="smb-netbios" value={g.netbiosName} placeholder={st.defaults.netbiosName} maxLength={15}
-          onChange={(e) => set("netbiosName", e.target.value)} className="w-48 rounded-lg" />
+          onChange={(e) => set("netbiosName", e.target.value)} className="w-full rounded-lg sm:w-48" />
       </SettingRow>
       <SettingRow label="Server description" hint="server string, shown next to the name in some clients." htmlFor="smb-string">
         <Input id="smb-string" value={g.serverString} placeholder={st.defaults.serverString} maxLength={64}
-          onChange={(e) => set("serverString", e.target.value)} className="w-48 rounded-lg" />
+          onChange={(e) => set("serverString", e.target.value)} className="w-full rounded-lg sm:w-48" />
       </SettingRow>
       <SettingRow label="Minimum protocol" hint="Clients older than this are refused." htmlFor="smb-proto">
-        <NativeSelect id="smb-proto" value={g.minProtocol} onChange={(e) => set("minProtocol", e.target.value)} className="w-48">
+        <NativeSelect id="smb-proto" value={g.minProtocol} onChange={(e) => set("minProtocol", e.target.value)} className="w-full sm:w-48">
           <option value="">Default ({st.defaults.minProtocol})</option>
           {options(PROTOCOLS, g.minProtocol).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </NativeSelect>
       </SettingRow>
       <SettingRow label="Encryption" hint="server smb encrypt, for SMB 3 clients. Required refuses clients without it." htmlFor="smb-encrypt">
-        <NativeSelect id="smb-encrypt" value={g.encryption} onChange={(e) => set("encryption", e.target.value)} className="w-48">
+        <NativeSelect id="smb-encrypt" value={g.encryption} onChange={(e) => set("encryption", e.target.value)} className="w-full sm:w-48">
           <option value="">Default</option>
           {options(ENCRYPTION, g.encryption).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </NativeSelect>

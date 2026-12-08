@@ -80,10 +80,10 @@ export function ProcessPanel({ processes }: { processes: ProcInfo[] }) {
 
       {view.rows.length > 0 && (
         <>
-          <div className="flex items-center gap-3 px-3 text-2xs font-medium text-muted-foreground" aria-hidden="true">
+          <div className="hidden items-center gap-3 px-3 text-2xs font-medium text-muted-foreground sm:flex" aria-hidden="true">
             <span className="flex-1">Process</span>
-            <span className="w-16 text-right sm:w-20">CPU</span>
-            <span className="w-16 text-right sm:w-20">Memory</span>
+            <span className="w-20 text-right">CPU</span>
+            <span className="w-20 text-right">Memory</span>
             <span className="w-7" />
           </div>
           <ul className="divide-y divide-line well p-0">

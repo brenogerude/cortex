@@ -13,9 +13,9 @@ export function NetIfaceStat({
   txBps: number
 }) {
   return (
-    <div className="flex items-center gap-3 text-sm">
-      <span className="font-medium text-foreground">{iface}</span>
-      <span className="ml-auto flex items-center gap-1 num whitespace-nowrap text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
+      <span className="min-w-0 truncate font-medium text-foreground max-sm:basis-full">{iface}</span>
+      <span className="flex items-center gap-1 num sm:ml-auto whitespace-nowrap text-muted-foreground">
         <Icon icon={ArrowDownIcon} size={14} className="text-success" />
         {formatBps(rxBps)}
       </span>

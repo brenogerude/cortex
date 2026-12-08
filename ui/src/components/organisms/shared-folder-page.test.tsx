@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Share, SharesData } from "@/lib/types"
@@ -34,7 +34,7 @@ function data(shares: Share[]): SharesData {
 
 
 async function menuItem(subject: string, label: string) {
-  fireEvent.click(await screen.findByLabelText(`Actions of ${subject}`))
+  fireEvent.click(await screen.findByLabelText(`Show details of ${subject}`))
   return screen.findByLabelText(label)
 }
 
@@ -50,7 +50,17 @@ describe("SharedFolderPage", () => {
     await waitFor(() => expect(screen.getAllByTestId("share-row")).toHaveLength(2))
     expect(screen.getByTestId("broken-banner").textContent).toContain("Documents")
     expect(screen.getByTestId("path-problem").textContent).toBe("does not exist - found at /mnt/PROBOX/Documents")
-    expect(screen.getAllByText("read/write - all accounts")).toHaveLength(2)
+    expect(screen.getAllByTestId("share-chips").map((c) => c.textContent)).toEqual(["Read/writeAll accounts1 custom setting", "Read/writeAll accounts1 custom setting"])
+    expect(screen.getByTestId("share-summary").textContent).toContain("1 folder missing")
+    expect(screen.queryByLabelText("Actions of Media")).toBeNull()
+  })
+
+  it("GIVEN Media: WHEN its details open -> THEN Edit tops the sheet and Remove sits alone in the danger zone", async () => {
+    render(<SharedFolderPage />)
+    fireEvent.click(await screen.findByLabelText("Show details of Media"))
+    expect(within(await screen.findByTestId("share-actions")).getByLabelText("Edit Media")).toBeDefined()
+    expect(within(screen.getByTestId("share-danger")).getByLabelText("Remove Media")).toBeDefined()
+    expect(screen.getByTestId("share-details").textContent).toContain("create mask")
   })
 
   const saveCases = [

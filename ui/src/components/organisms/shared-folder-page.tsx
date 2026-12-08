@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react"
 
-import { ActionsMenu } from "@/components/molecules/actions-menu"
+import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Panel } from "@/components/atoms/panel"
-import { StatusBadge } from "@/components/atoms/status-badge"
+import { ShareItem } from "@/components/molecules/share-item"
 import { ShareDialog } from "@/components/organisms/share-dialog"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,21 +14,35 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { deleteShare, getShares, SharesError } from "@/lib/api"
-import { Icon, DeleteIcon, EditIcon, LoadingIcon, PlusIcon, RefreshIcon } from "@/lib/icons"
+import { Icon, LoadingIcon, PlusIcon, RefreshIcon } from "@/lib/icons"
 import { toast } from "@/lib/toast"
 import type { Share, SharesData } from "@/lib/types"
 
-// access summarizes who can do what, the way smb.conf decides it.
-function access(s: Share): string {
-  const who = s.validUsers.length ? s.validUsers.join(", ") : "all accounts"
-  return `${s.readOnly ? "read-only" : "read/write"} - ${who}${s.guestOk ? " + guests" : ""}${s.browseable ? "" : " - hidden"}`
+// Summary is the one-line read of every share: how many clients can open,
+// how many are writable, and what is exposed beyond named accounts.
+function Summary({ shares }: { shares: Share[] }) {
+  const served = shares.filter((s) => s.enabled && s.pathOk).length
+  const broken = shares.filter((s) => s.enabled && !s.pathOk).length
+  const writable = shares.filter((s) => !s.readOnly).length
+  const guests = shares.filter((s) => s.guestOk).length
+  const hidden = shares.filter((s) => !s.browseable).length
+  return (
+    <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="share-summary">
+      <FigureStrip>
+        <Figure label="Shares" value={String(shares.length)} sub={broken ? `${broken} folder${broken === 1 ? "" : "s"} missing` : `${served} served`} tone={broken ? "bad" : "ok"} />
+        <Figure label="Read/write" value={String(writable)} sub={`${shares.length - writable} read only`} />
+        <Figure label="Guest access" value={String(guests)} sub={guests ? "open without a password" : "accounts only"} tone={guests ? "warn" : undefined} />
+        <Figure label="Hidden" value={String(hidden)} sub="not in the share list" />
+      </FigureStrip>
+    </div>
+  )
 }
 
 // SharedFolderPage lists the real shares in smb.conf. Each share is checked
 // against the filesystem: one whose folder is gone is flagged, with the
-// folder of the same name on a mounted pool offered as the fix.
+// folder of the same name on a mounted pool offered as the fix. Each share
+// is a card; its record, Edit and Remove live in its side sheet.
 export function SharedFolderPage() {
   const [data, setData] = useState<SharesData | null>(null)
   const [error, setError] = useState("")
@@ -99,50 +113,19 @@ export function SharedFolderPage() {
       ) : data.shares.length === 0 ? (
         <Panel className="text-sm text-muted-foreground">No shares in {data.configPath} yet. Create one to serve a folder over SMB.</Panel>
       ) : (
-        <Panel className="p-2">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Folder</TableHead>
-                <TableHead>Access</TableHead>
-                <TableHead>Protocols</TableHead>
-                <TableHead className="w-20" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.shares.map((s) => (
-                <TableRow key={s.name} data-testid="share-row">
-                  <TableCell>
-                    <p className="font-medium text-foreground">{s.name}</p>
-                    {s.comment && <p className="text-xs text-muted-foreground">{s.comment}</p>}
-                  </TableCell>
-                  <TableCell>
-                    <p className="font-mono text-xs text-foreground">{s.path || "(none)"}</p>
-                    {!s.pathOk && (
-                      <p className="text-xs text-danger" data-testid="path-problem">
-                        {s.pathProblem}{s.suggested ? ` - found at ${s.suggested}` : ""}
-                      </p>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{access(s)}</TableCell>
-                  <TableCell>
-                    <div className="flex gap-1">
-                      <StatusBadge tone={s.enabled ? (s.pathOk ? "ok" : "bad") : "idle"}>SMB {s.enabled ? "on" : "off"}</StatusBadge>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end">
-                      <ActionsMenu name={s.name} actions={[
-                        { label: "Edit", aria: `Edit ${s.name}`, icon: EditIcon, run: () => setEditing(s) },
-                        { label: "Remove", aria: `Remove ${s.name}`, icon: DeleteIcon, run: () => setDeleting(s), tone: "danger" },
-                      ]} />
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+        <Panel className="flex flex-col gap-4">
+          <div className="flex items-center gap-2.5">
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-sm leading-5 font-medium text-foreground">Shares</h2>
+              <p className="micro truncate">{data.configPath}</p>
+            </div>
+          </div>
+          <Summary shares={data.shares} />
+          <div className="grid gap-3 lg:grid-cols-2">
+            {data.shares.map((s) => (
+              <ShareItem key={s.name} share={s} onEdit={() => setEditing(s)} onRemove={() => setDeleting(s)} />
+            ))}
+          </div>
         </Panel>
       )}
 

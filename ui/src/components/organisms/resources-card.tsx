@@ -150,11 +150,13 @@ function InstanceResources({ inst, metric, onMetric, pos, count, onStep }: {
 // detail on the right. detail replaces the summary view (System Health puts
 // its live charts there); a metric the frame no longer reports falls back to
 // CPU.
-export function ResourceTabs({ frame, metric, onMetric, aside, detail, testId, waiting = "Reading...", spinner = true, label }: {
+export function ResourceTabs({ frame, metric, onMetric, aside, detail, testId, waiting = "Reading...", spinner = true, label, uptime = true }: {
   frame: HealthFrame | null
   metric: Metric
   onMetric: (m: Metric) => void
   aside?: ReactNode
+  // uptime: show the machine's uptime by the title (off where the page shows it already).
+  uptime?: boolean
   detail?: (metric: Metric, f: HealthFrame) => ReactNode
   testId: string
   waiting?: string
@@ -169,7 +171,7 @@ export function ResourceTabs({ frame, metric, onMetric, aside, detail, testId, w
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-baseline gap-2">
           <h2 className="text-sm font-medium text-foreground">Resources</h2>
-          {frame && frame.uptimeSec > 0 && (
+          {uptime && frame && frame.uptimeSec > 0 && (
             <span className="num text-xs text-muted-foreground" data-testid="instance-uptime">Up {formatUptime(frame.uptimeSec)}</span>
           )}
         </div>

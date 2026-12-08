@@ -1,6 +1,8 @@
 import { useState } from "react"
 
 import { Icon, LoadingIcon, NpuIcon, GpuIcon, SettingsIcon } from "@/lib/icons"
+import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { formatBytes, formatUptime } from "@/lib/format"
 import { AccelPanel, VpuSection } from "@/components/organisms/accel-panel"
 import { CpuPanel } from "@/components/organisms/cpu-panel"
 import { MemoryPanel } from "@/components/organisms/memory-panel"
@@ -32,10 +34,28 @@ export function SystemHealthPage() {
     )
   }
 
+  // The summary: how long the machine is up, what runs on it, and the two
+  // processes that weigh most on it right now.
+  const procs = frame.processes
+  const kernel = procs.filter((p) => p.kernel).length
+  const busiest = procs.reduce<HealthFrame["processes"][number] | null>((a, p) => (!a || p.cpuPct > a.cpuPct ? p : a), null)
+  const largest = procs.reduce<HealthFrame["processes"][number] | null>((a, p) => (!a || p.rssBytes > a.rssBytes ? p : a), null)
+
   return (
     <div className="flex flex-col gap-4">
+      <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="health-summary">
+        <FigureStrip>
+          <Figure label="Up" value={frame.uptimeSec > 0 ? formatUptime(frame.uptimeSec) : "-"} sub="since the last boot" />
+          <Figure label="Processes" value={procs.length} sub={`${procs.length - kernel} programs, ${kernel} kernel threads`} testId="health-procs" />
+          <Figure label="Busiest" value={busiest ? `${busiest.cpuPct.toFixed(1)}%` : "-"} tone={busiest && busiest.cpuPct >= 50 ? "warn" : "ok"}
+            sub={busiest ? `CPU, ${busiest.name}` : "nothing running"} testId="health-busiest" />
+          <Figure label="Largest" value={largest ? formatBytes(largest.rssBytes) : "-"}
+            sub={largest ? `resident, ${largest.name}` : "nothing running"} testId="health-largest" />
+        </FigureStrip>
+      </div>
       <ResourceTabs
         frame={frame}
+        uptime={false}
         metric={metric}
         onMetric={setMetric}
         testId="health-resources"

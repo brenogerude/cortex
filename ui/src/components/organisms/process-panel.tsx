@@ -1,17 +1,19 @@
 import { useState } from "react"
 
 import { Icon, ActivityIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, FilterIcon } from "@/lib/icons"
+import { SectionHead } from "@/components/molecules/section-head"
 import { Panel } from "@/components/atoms/panel"
 import { ProcessRow } from "@/components/molecules/process-row"
 import { ProcessFilterSheet } from "@/components/organisms/process-filter-sheet"
 import { ProcessKillDialog } from "@/components/organisms/process-kill-dialog"
 import { Button } from "@/components/ui/button"
-import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { activeFilters, filterProcesses, NO_FILTER, paginate, type ProcFilter } from "@/lib/health"
-import { cn } from "@/lib/utils"
 import type { ProcInfo } from "@/lib/types"
 
 const SORT_LABEL = { cpu: "CPU", mem: "Memory", name: "Name", pid: "PID" } as const
+
+// PAGE is how many processes one page shows.
+const PAGE = 10
 
 // Chip is one active filter under the header, removable on its own.
 function Chip({ label, onClear }: { label: string; onClear: () => void }) {
@@ -41,7 +43,7 @@ export function ProcessPanel({ processes }: { processes: ProcInfo[] }) {
   const [filtering, setFiltering] = useState(false)
   const [killing, setKilling] = useState<ProcInfo | null>(null)
   const rows = filterProcesses(processes, f)
-  const view = paginate(rows, page)
+  const view = paginate(rows, page, PAGE)
   const active = activeFilters(f)
   const change = (next: ProcFilter) => {
     setF(next)
@@ -50,14 +52,11 @@ export function ProcessPanel({ processes }: { processes: ProcInfo[] }) {
 
   return (
     <Panel className="flex flex-col gap-3">
-      <header className="flex flex-wrap items-center gap-2">
-        <Icon icon={ActivityIcon} size={20} className="shrink-0 text-brand" />
-        <h2 className="text-sm font-medium text-foreground">Processes</h2>
-        <span className="text-xs text-muted-foreground" data-testid="process-count">
+      <SectionHead icon={ActivityIcon} hue="purple" title="Processes" sub={`Sorted by ${SORT_LABEL[f.sort]}`}>
+        <span className="num text-xs text-muted-foreground" data-testid="process-count">
           {rows.length} of {processes.length}
         </span>
-        <span className="text-xs text-muted-foreground">- by {SORT_LABEL[f.sort]}</span>
-        <Button variant="outline" size="sm" className="ml-auto rounded-lg" onClick={() => setFiltering(true)}>
+        <Button variant="outline" size="sm" className="rounded-lg" onClick={() => setFiltering(true)}>
           <Icon icon={FilterIcon} size={14} />
           Filters
           {active > 0 && (
@@ -66,7 +65,7 @@ export function ProcessPanel({ processes }: { processes: ProcInfo[] }) {
             </span>
           )}
         </Button>
-      </header>
+      </SectionHead>
 
       {active > 0 && (
         <div className="flex flex-wrap items-center gap-1.5" data-testid="filter-chips">
@@ -79,29 +78,27 @@ export function ProcessPanel({ processes }: { processes: ProcInfo[] }) {
         </div>
       )}
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className={cn("w-16", f.sort === "pid" && "text-foreground")}>PID</TableHead>
-            <TableHead className={cn(f.sort === "name" && "text-foreground")}>Name</TableHead>
-            <TableHead className={cn("text-right", f.sort === "cpu" && "text-foreground")}>CPU</TableHead>
-            <TableHead className={cn("text-right", f.sort === "mem" && "text-foreground")}>Memory</TableHead>
-            <TableHead className="hidden text-right sm:table-cell">Resident</TableHead>
-            <TableHead className="w-10" />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {view.rows.map((p) => (
-            <ProcessRow key={p.pid} proc={p} onKill={setKilling} />
-          ))}
-        </TableBody>
-      </Table>
+      {view.rows.length > 0 && (
+        <>
+          <div className="flex items-center gap-3 px-3 text-2xs font-medium text-muted-foreground" aria-hidden="true">
+            <span className="flex-1">Process</span>
+            <span className="w-16 text-right sm:w-20">CPU</span>
+            <span className="w-16 text-right sm:w-20">Memory</span>
+            <span className="w-7" />
+          </div>
+          <ul className="divide-y divide-line well p-0">
+            {view.rows.map((p) => (
+              <ProcessRow key={p.pid} proc={p} onKill={setKilling} />
+            ))}
+          </ul>
+        </>
+      )}
       {rows.length === 0 && (
-        <p className="py-6 text-center text-sm text-muted-foreground">No process matches these filters.</p>
+        <p className="well py-6 text-center text-sm text-muted-foreground">No process matches these filters.</p>
       )}
 
       {view.pages > 1 && (
-        <footer className="flex items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted-foreground" data-testid="process-pager">
+        <footer className="flex items-center justify-between gap-2 text-xs text-muted-foreground" data-testid="process-pager">
           <span className="num">
             {view.from}-{view.to} of {rows.length}
           </span>

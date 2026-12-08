@@ -162,6 +162,30 @@ describe("SystemHealthPage video engine", () => {
   })
 })
 
+describe("health summary", () => {
+  const summaryCases = [
+    { given: "two programs and a kernel thread", when: "a frame arrives", then: "the counts and the heaviest process",
+      over: {}, procs: "2 programs, 1 kernel threads", busiest: "smbd", largest: "smbd" },
+    { given: "a process hogging the CPU", when: "a frame arrives", then: "it is the busiest, in warning",
+      over: { processes: [{ pid: 7, name: "ffmpeg", cpuPct: 88, memPct: 2, rssBytes: 10e6, kernel: false },
+        { pid: 8, name: "postgres", cpuPct: 1, memPct: 9, rssBytes: 700e6, kernel: false }] },
+      procs: "2 programs, 0 kernel threads", busiest: "ffmpeg", largest: "postgres" },
+  ]
+  it("GIVEN the summary shows the uptime: WHEN rendered -> THEN the Resources title does not repeat it", () => {
+    mount()
+    expect(screen.getByTestId("health-summary").textContent).toContain("1h")
+    expect(screen.queryByTestId("instance-uptime")).toBeNull()
+  })
+
+  it.each(summaryCases)("GIVEN $given: WHEN $when -> THEN $then", ({ over, procs, busiest, largest }) => {
+    const { es } = mount()
+    act(() => es.emit(frame(over)))
+    expect(screen.getByTestId("health-procs").textContent).toContain(procs)
+    expect(screen.getByTestId("health-busiest").textContent).toContain(busiest)
+    expect(screen.getByTestId("health-largest").textContent).toContain(largest)
+  })
+})
+
 describe("ProcessPanel", () => {
   it("GIVEN three processes: WHEN searched by name in the filters -> THEN only matches remain, shown as a chip", () => {
     mount()
@@ -176,8 +200,8 @@ describe("ProcessPanel", () => {
 
   const many = Array.from({ length: 40 }, (_, i) => ({ pid: 100 + i, name: `w${i}`, cpuPct: 40 - i, memPct: 0.1, rssBytes: 0, kernel: false }))
   const pageCases = [
-    { given: "40 processes", when: "first shown", next: 0, page: "1 / 3", range: "1-15 of 40", first: "100" },
-    { given: "40 processes", when: "Next page is pressed twice", next: 2, page: "3 / 3", range: "31-40 of 40", first: "130" },
+    { given: "40 processes", when: "first shown", next: 0, page: "1 / 4", range: "1-10 of 40", first: "100" },
+    { given: "40 processes", when: "Next page is pressed three times", next: 3, page: "4 / 4", range: "31-40 of 40", first: "130" },
   ]
   it.each(pageCases)("GIVEN $given: WHEN $when -> THEN page $page shows $range", ({ next, page, range, first }) => {
     const { es } = mount()
@@ -188,9 +212,11 @@ describe("ProcessPanel", () => {
     expect(screen.getAllByTestId("process-row")[0].textContent).toContain(first)
   })
 
-  it("GIVEN a kernel thread: WHEN listed -> THEN its stop action is disabled", () => {
+  it("GIVEN a kernel thread: WHEN its side sheet opens -> THEN it has no Stop", () => {
     mount()
-    expect((screen.getByLabelText("Stop kworker/0:2 (15)") as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText("Show details of kworker/0:2 (15)"))
+    expect(screen.getByTestId("process-details").textContent).toContain("cannot be signalled")
+    expect(screen.queryByLabelText("Stop kworker/0:2 (15)")).toBeNull()
   })
   const killCases = [
     { given: "a stoppable process", status: 200, body: { pid: 412, name: "smbd", signal: "KILL" }, error: null },
@@ -200,6 +226,7 @@ describe("ProcessPanel", () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }))
     vi.stubGlobal("fetch", fetchMock)
     mount()
+    fireEvent.click(screen.getByLabelText("Show details of smbd (412)"))
     fireEvent.click(screen.getByLabelText("Stop smbd (412)"))
     fireEvent.click(screen.getByRole("radio", { name: /Force stop/ }))
     fireEvent.click(screen.getByRole("button", { name: "Send SIGKILL" }))

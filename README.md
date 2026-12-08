@@ -49,15 +49,18 @@ of it first.
 
 Taken from my own two servers: the ThinkCentre master and the Orange Pi 5 node.
 
-The dashboard: the machine, its health and uptime, one Resources card that
-steps through CPU, temperature, memory, load and the accelerators (the arrows
-switch between nodes), and every storage volume in the cluster.
+The dashboard leads with the cluster's state in one sentence (here a volume
+with device errors), then the machines, services, volumes and storage used. A
+card per machine shows CPU, memory and temperature with recent CPU history,
+next to every storage volume in the cluster and a clock.
 
 ![Dashboard](.github/screenshots/dashboard.png)
 
-System Health in the control panel. The sidebar card at the bottom is the
-cluster health (green healthy, orange degraded, red unhealthy). Resources shows
-the selected metric against its thresholds; the process table below is paged.
+System Health in the control panel. A strip sums up uptime, process count and
+the busiest and largest process. Resources shows the selected metric against
+its thresholds, and the processes below are rows that open a detail sheet. The
+sidebar card at the bottom is the cluster health (green healthy, orange
+degraded, red unhealthy).
 
 ![System Health](.github/screenshots/system-health.png)
 
@@ -76,6 +79,20 @@ Storage on the Orange Pi: btrfs pools, scrub with its schedule, snapshots and
 mounts.
 
 ![Storage](.github/screenshots/storage.png)
+
+Topology: the cluster as a map. Machines, the daemons they run, the USB
+network adapter and disk enclosure, and the devices on the LAN, with each link
+drawn by kind (traffic out by the WAN, RPC over mTLS, unix sockets, USB).
+
+![Topology](.github/screenshots/topology.png)
+
+Every page also works on a phone. Header actions turn into icon buttons, the
+instance selector takes the full width, and the sections move into a drawer.
+
+<p>
+  <img src=".github/screenshots/mobile.png" alt="Shared Folders on a phone" width="300">
+  <img src=".github/screenshots/mobile-menu.png" alt="Section drawer on a phone" width="300">
+</p>
 
 ## Architecture
 

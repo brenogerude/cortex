@@ -1,6 +1,8 @@
 import type { ReactNode } from "react"
 
+import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
+import { DeleteIcon, Icon, type IconGlyph } from "@/lib/icons"
 import { cn } from "@/lib/utils"
 
 // DetailSheet is the right-hand panel that holds an item's full record (every
@@ -79,5 +81,34 @@ export function DetailRow({
       <dt className="text-muted-foreground">{k}</dt>
       <dd className={cn("min-w-0 break-all font-medium text-foreground", FACE[kind], className)}>{v}</dd>
     </>
+  )
+}
+
+// DangerAction is one destructive button of a DangerZone.
+export type DangerAction = { label: string; aria: string; icon?: IconGlyph; onClick: () => void; disabled?: boolean; title?: string }
+
+// DangerZone closes a sheet with its destructive actions: a line on what
+// they cost and a full-width red button each. A button only asks; the caller
+// opens the confirmation.
+export function DangerZone({ children, actions, testId }: { children: ReactNode; actions: DangerAction[]; testId?: string }) {
+  if (actions.length === 0) return null
+  return (
+    <DetailSection title="Danger zone">
+      <div className="flex flex-col gap-3 rounded-lg bg-destructive/5 p-3.5 ring-1 ring-destructive/25" data-testid={testId}>
+        <p className="text-xs text-muted-foreground">{children}</p>
+        {actions.map((a) => (
+          <Button
+            key={a.aria}
+            className="w-full rounded-lg bg-destructive text-white hover:bg-destructive/90"
+            aria-label={a.aria}
+            title={a.title}
+            disabled={a.disabled}
+            onClick={a.onClick}
+          >
+            <Icon icon={a.icon ?? DeleteIcon} size={14} /> {a.label}
+          </Button>
+        ))}
+      </div>
+    </DetailSection>
   )
 }

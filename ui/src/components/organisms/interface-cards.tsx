@@ -3,7 +3,9 @@ import { useState } from "react"
 import { Panel } from "@/components/atoms/panel"
 import { LinkPort } from "@/components/atoms/link-port"
 import { StatusBadge } from "@/components/atoms/status-badge"
-import { ActionsMenu, type MenuAction } from "@/components/molecules/actions-menu"
+import { Chip } from "@/components/atoms/chip"
+import { GlyphTile, type TileHue } from "@/components/atoms/glyph-tile"
+import { DangerZone, DetailList, DetailRow, DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { SettingRow } from "@/components/molecules/setting-row"
 import { Button } from "@/components/ui/button"
@@ -19,7 +21,7 @@ import { Input } from "@/components/ui/input"
 import { GatewayError, setIface } from "@/lib/api"
 import { formatBps, formatDuration } from "@/lib/format"
 import { formatSpeed, KIND_LABEL, mdnsUrl, ROLE_LABEL } from "@/lib/gateway"
-import { Icon, EditIcon, GlobalIcon, RefreshIcon, UnlinkIcon } from "@/lib/icons"
+import { ChevronRightIcon, EditIcon, GlobalIcon, Icon, NetworkIcon, RefreshIcon, ShieldIcon, UnlinkIcon } from "@/lib/icons"
 import type { GatewayData, IfaceConfig, MdnsInfo, MdnsRequest, NetLink } from "@/lib/types"
 
 const MODE_LABEL: Record<string, string> = { dhcp: "DHCP", static: "Static", lan: "LAN gateway" }
@@ -50,9 +52,10 @@ function dnsText(l: NetLink): string {
   return up.length ? `${own} -> ${up.join(", ")}` : own
 }
 
-// InterfaceCard is one port with its live state: address, mask, gateway,
-// DNS, MAC, link (its jack, by speed) and traffic; the actions it allows sit
-// in its menu.
+// InterfaceCard is one port with its live state: how it got its address, the
+// address, gateway, DNS and lease, and its link (its jack, by speed) and
+// traffic as chips. Edit, renew and release open with its full record in the
+// side sheet.
 export function InterfaceCard({
   link: l,
   rate,
@@ -66,50 +69,118 @@ export function InterfaceCard({
   onEdit: () => void
   onDhcp: (action: "renew" | "release") => void
 }) {
+  const [open, setOpen] = useState(false)
   const dhcp = l.mode === "dhcp"
+  const leased = dhcp && l.role !== "lan"
   const v4 = l.addresses.map((a) => a.split("/")[0])
-  const actions: MenuAction[] = []
-  if (!l.editBlocked) actions.push({ label: "Edit", aria: `Edit ${l.name}`, icon: EditIcon, run: onEdit, disabled: locked })
-  if (dhcp && l.role !== "lan") {
-    actions.push({ label: "Renew lease", aria: `Renew the lease on ${l.name}`, icon: RefreshIcon, run: () => onDhcp("renew"), disabled: locked })
-    actions.push({ label: "Release lease", aria: `Release the lease on ${l.name}`, icon: UnlinkIcon, run: () => onDhcp("release"), disabled: locked })
+  const hue: TileHue = !l.carrier ? "ink" : l.role === "lan" ? "green" : l.role === "vpn" || l.kind === "wireguard" ? "purple" : "blue"
+  const mark = (size: "lg") => (
+    <GlyphTile icon={l.kind === "wireguard" ? ShieldIcon : NetworkIcon} hue={hue} size={size} className={l.carrier ? undefined : "opacity-60"} />
+  )
+  const state: [Parameters<typeof StatusBadge>[0]["tone"], string] = v4.length
+    ? ["ok", "Online"]
+    : l.carrier ? ["warn", "No address"] : ["idle", "No cable"]
+  const badge = <StatusBadge tone={state[0]}>{state[1]}</StatusBadge>
+  const summary = `${KIND_LABEL[l.kind] ?? l.kind}${l.management ? " - you are connected here" : ""}`
+  const traffic = rate ? `down ${formatBps(rate.rxBps)} - up ${formatBps(rate.txBps)}` : ""
+  const then = (fn: () => void) => () => {
+    setOpen(false)
+    fn()
   }
   return (
-    <Panel className="flex min-w-0 flex-col gap-3" data-testid="link-row">
-      <header className="flex items-start justify-between gap-2">
+    <article className="flex min-w-0 flex-col gap-3 well p-4" data-testid="link-row">
+      <header className="flex items-start gap-3">
+        {mark("lg")}
         <div className="min-w-0 flex-1">
-          <p className="truncate font-mono text-sm font-medium text-foreground">{l.name}</p>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {KIND_LABEL[l.kind] ?? l.kind}{l.management ? " - you are connected here" : ""}
-          </p>
+          <p className="truncate font-mono text-[15px] leading-5 font-semibold text-foreground">{l.name}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{summary}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {/* The WAN is the port this page is reached through: only other
-              roles (a LAN port) are worth a tag. */}
-          {l.role && l.role !== "wan" && <StatusBadge tone="live">{ROLE_LABEL[l.role]}</StatusBadge>}
-          <span data-testid="link-speed"
-            className="inline-flex items-center gap-1.5 rounded-md bg-card px-2 py-0.5 text-2xs font-medium text-foreground ring-1 ring-line">
-            <LinkPort up={l.carrier} speedMbps={l.speedMbps} className="text-muted-foreground" />
-            {l.carrier ? formatSpeed(l.speedMbps) || "Link up" : "No cable"}
-          </span>
-          <ActionsMenu name={l.name} actions={actions} />
+        <div className="flex shrink-0 items-center gap-0.5">
+          <span className="mr-1">{badge}</span>
+          <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${l.name}`} title="Address, link, lease, actions">
+            <Icon icon={ChevronRightIcon} size={14} />
+          </Button>
         </div>
       </header>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm" data-testid="link-telemetry">
-        <dt className="text-muted-foreground">Mode</dt><dd className="font-medium text-foreground">{modeText(l)}</dd>
+
+      <div className="flex flex-wrap gap-1.5" data-testid="link-chips">
+        {/* The WAN is the port this page is reached through: only other
+            roles (a LAN port) are worth a tag. */}
+        {l.role && l.role !== "wan" && l.mode !== l.role && <Chip tone="brand">{ROLE_LABEL[l.role]}</Chip>}
+        <Chip>{modeText(l)}</Chip>
+        <span data-testid="link-speed" className="inline-flex h-6 items-center gap-1.5 rounded-md bg-muted px-2 text-2xs font-medium whitespace-nowrap text-muted-foreground">
+          <LinkPort up={l.carrier} speedMbps={l.speedMbps} className="size-3.5" />
+          {l.carrier ? formatSpeed(l.speedMbps) || "Link up" : "No cable"}
+        </span>
+        {traffic && <Chip className="num">{traffic}</Chip>}
+      </div>
+
+      <dl className="grid grid-cols-[minmax(5.5rem,auto)_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-card px-3.5 py-3 text-xs ring-1 ring-line" data-testid="link-telemetry">
         <dt className="text-muted-foreground">IP address</dt>
-        <dd className="min-w-0 truncate font-mono text-xs font-medium text-foreground">{v4.join(", ") || "none"}</dd>
-        <dt className="text-muted-foreground">Netmask</dt><dd className="font-mono text-xs font-medium text-foreground">{l.netmask || "-"}</dd>
+        <dd className="min-w-0 truncate font-mono font-medium text-foreground">{v4.join(", ") || "none"}</dd>
         <dt className="text-muted-foreground">Gateway</dt>
-        <dd className="font-mono text-xs font-medium text-foreground" data-testid="link-gateway">{l.gateway ? `${l.gateway}${l.mode === "lan" ? " (this server)" : ""}` : "-"}</dd>
+        <dd className="font-mono font-medium text-foreground" data-testid="link-gateway">{l.gateway ? `${l.gateway}${l.mode === "lan" ? " (this server)" : ""}` : "-"}</dd>
         <dt className="text-muted-foreground">DNS</dt>
-        <dd className="min-w-0 truncate font-mono text-xs font-medium text-foreground" data-testid="link-dns" title={dnsText(l)}>{dnsText(l)}</dd>
-        <dt className="text-muted-foreground">MAC</dt><dd className="font-mono text-xs font-medium text-foreground">{l.mac || "-"}</dd>
-        {dhcp && (<><dt className="text-muted-foreground">Lease</dt><dd className="text-xs font-medium text-foreground" data-testid="lease">{leaseText(l)}</dd></>)}
-        <dt className="text-muted-foreground">Traffic</dt>
-        <dd className="num text-xs font-medium text-foreground">{rate ? `down ${formatBps(rate.rxBps)} - up ${formatBps(rate.txBps)}` : "-"}</dd>
+        <dd className="min-w-0 truncate font-mono font-medium text-foreground" data-testid="link-dns" title={dnsText(l)}>{dnsText(l)}</dd>
+        {dhcp && (<><dt className="text-muted-foreground">Lease</dt><dd className="font-medium text-foreground" data-testid="lease">{leaseText(l)}</dd></>)}
       </dl>
-    </Panel>
+
+      {open && (
+        <DetailSheet title={l.name} subtitle={summary} mark={mark("lg")} badge={badge} onClose={() => setOpen(false)} testId="iface-details">
+          {(!l.editBlocked || leased) && (
+            <div className="flex flex-wrap gap-2" data-testid="iface-actions">
+              {!l.editBlocked && (
+                <Button variant="outline" size="sm" className="rounded-lg" disabled={locked} onClick={then(onEdit)} aria-label={`Edit ${l.name}`}>
+                  <Icon icon={EditIcon} size={14} /> Edit
+                </Button>
+              )}
+              {leased && (
+                <Button variant="outline" size="sm" className="rounded-lg" disabled={locked} onClick={then(() => onDhcp("renew"))} aria-label={`Renew the lease on ${l.name}`}>
+                  <Icon icon={RefreshIcon} size={14} /> Renew lease
+                </Button>
+              )}
+            </div>
+          )}
+          {l.editBlocked && <p className="well px-3.5 py-3 text-xs text-muted-foreground">{l.editBlocked}</p>}
+          <DetailSection title="Address">
+            <DetailList>
+              <DetailRow k="Mode" v={modeText(l)} kind="text" />
+              {l.addresses.map((a, i) => <DetailRow key={a} k={i === 0 ? "IP address" : ""} v={a} />)}
+              <DetailRow k="Netmask" v={l.netmask} />
+              <DetailRow k="Gateway" v={l.gateway ? `${l.gateway}${l.mode === "lan" ? " (this server)" : ""}` : ""} />
+              <DetailRow k="DNS" v={dnsText(l) === "-" ? "" : dnsText(l)} />
+              <DetailRow k="Config file" v={l.configFile} />
+            </DetailList>
+          </DetailSection>
+          {dhcp && l.lease && (
+            <DetailSection title="DHCP lease">
+              <DetailList>
+                <DetailRow k="Server" v={l.lease.server} />
+                <DetailRow k="Renews in" v={l.lease.renewIn >= 0 ? formatDuration(l.lease.renewIn) : ""} kind="num" />
+                <DetailRow k="Expires in" v={l.lease.expiresIn >= 0 ? formatDuration(l.lease.expiresIn) : ""} kind="num" />
+              </DetailList>
+            </DetailSection>
+          )}
+          <DetailSection title="Link">
+            <DetailList>
+              <DetailRow k="Kind" v={KIND_LABEL[l.kind] ?? l.kind} kind="text" />
+              <DetailRow k="MAC" v={l.mac} />
+              <DetailRow k="State" v={l.state} kind="text" />
+              <DetailRow k="Speed" v={l.carrier ? formatSpeed(l.speedMbps) || "Link up" : "No cable"} kind="text" />
+              <DetailRow k="Traffic" v={traffic} kind="num" />
+              <DetailRow k="USB adapter" v={l.usb ? `${l.usb.product} (${l.usb.id})` : ""} kind="text" />
+              <DetailRow k="USB port" v={l.usb?.port} />
+            </DetailList>
+          </DetailSection>
+          <DangerZone
+            testId="iface-danger"
+            actions={leased ? [{ label: "Release lease", aria: `Release the lease on ${l.name}`, icon: UnlinkIcon, onClick: then(() => onDhcp("release")), disabled: locked }] : []}
+          >
+            Gives the address back to the router and asks for a new one; the address may change.
+          </DangerZone>
+        </DetailSheet>
+      )}
+    </article>
   )
 }
 

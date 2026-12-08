@@ -82,9 +82,9 @@ const withLan: GatewayData = {
   policies: [{ name: "laptop", address: "10.42.0.30", enabled: true }],
 }
 
-// menuItem opens the actions menu of a port card and finds one action in it.
+// menuItem opens the side sheet of a port card and finds one action in it.
 async function menuItem(port: string, label: string): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByLabelText(`Actions of ${port}`))
+  fireEvent.click(await screen.findByLabelText(`Show details of ${port}`))
   return screen.findByLabelText(label)
 }
 
@@ -141,13 +141,50 @@ describe("NetworkPage", () => {
     getGateway.mockResolvedValue(withLan)
     setVpnPolicies.mockResolvedValue(withLan)
     render(<NetworkPage />)
-    const row = await screen.findByText("pixel-8").then((el) => el.closest("tr")!)
+    const row = await screen.findByText("pixel-8").then((el) => el.closest("li")!)
     fireEvent.click(within(row).getByRole("switch"))
     await waitFor(() => expect(setVpnPolicies).toHaveBeenCalled())
     expect(setVpnPolicies.mock.calls[0][0]).toEqual([
       { name: "laptop", address: "10.42.0.30", enabled: true },
       { name: "pixel-8", address: "10.42.0.101", enabled: true },
     ])
+  })
+
+  const removalCases = [
+    { given: "pixel-8 seen by DHCP", when: "Remove from the list is confirmed in its sheet", then: "it is forgotten only after the confirmation",
+      device: "pixel-8", button: "Remove pixel-8 from the list", confirm: "Remove", call: () => expect(forgetClient).toHaveBeenCalledWith("10.42.0.101") },
+    { given: "the laptop's VPN rule", when: "Remove the VPN rule is confirmed in its sheet", then: "the rule list is saved without it",
+      device: "laptop", button: "Remove VPN rule for 10.42.0.30", confirm: "Remove rule", call: () => expect(setVpnPolicies).toHaveBeenCalledWith([]) },
+  ]
+  it.each(removalCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ device, button, confirm, call }) => {
+    getGateway.mockResolvedValue(withLan)
+    forgetClient.mockResolvedValue(withLan)
+    setVpnPolicies.mockResolvedValue(withLan)
+    render(<NetworkPage />)
+    fireEvent.click(await screen.findByLabelText(`Show details of ${device}`))
+    fireEvent.click(within(screen.getByTestId("device-danger")).getByLabelText(button))
+    const dialog = await screen.findByRole("dialog")
+    expect(forgetClient).not.toHaveBeenCalled()
+    expect(setVpnPolicies).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByText(confirm))
+    await waitFor(call)
+  })
+
+  const pageCases = [
+    { given: "23 LAN devices", when: "loaded", then: "the first 10 show with a pager", next: false, rows: 10, label: "1-10 of 23" },
+    { given: "23 LAN devices", when: "Next page is pressed twice", then: "the last 3 show", next: true, rows: 3, label: "21-23 of 23" },
+  ]
+  it.each(pageCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ next, rows, label }) => {
+    const clients = Array.from({ length: 23 }, (_, i) => ({ ...withLan.clients[0], ip: `10.42.0.${110 + i}`, hostname: `dev-${i}`, mac: `02:00:00:00:01:${String(i).padStart(2, "0")}` }))
+    getGateway.mockResolvedValue({ ...withLan, clients, policies: [] })
+    render(<NetworkPage />)
+    await screen.findByTestId("devices-pager")
+    if (next) {
+      fireEvent.click(screen.getByLabelText("Next page"))
+      fireEvent.click(screen.getByLabelText("Next page"))
+    }
+    expect(screen.getAllByTestId("client-row")).toHaveLength(rows)
+    expect(screen.getByTestId("devices-pager").textContent).toContain(label)
   })
 
   it("GIVEN a pending change: WHEN Keep is pressed -> THEN it is confirmed and the banner goes", async () => {
@@ -192,6 +229,8 @@ describe("NetworkPage", () => {
     const info = await screen.findByTestId("gluetun-info")
     expect(info.textContent).toContain("via 172.20.0.2 on vpn (br-000000000002)")
     expect(info.textContent).toContain("ready")
+    expect(screen.queryByTestId("post-rules")).toBeNull()
+    fireEvent.click(screen.getByText("Keep the rules across Gluetun restarts"))
     expect(screen.getByTestId("post-rules").textContent).toContain("-o tun0 -j ACCEPT")
   })
 
@@ -217,19 +256,23 @@ describe("NetworkPage", () => {
   }
 
   const portCases = [
-    { given: "netplan's static WAN", then: "its card shows address, mask, gateway, DNS and MAC, and no lease actions", data: base,
+    { given: "netplan's static WAN", then: "its card shows address, gateway and DNS, its sheet mask and MAC, and no lease actions", data: base,
       check: () => {
         const card = screen.getAllByTestId("link-row")[0]
-        for (const t of ["192.168.1.100", "255.255.255.0", "192.168.1.1", "8.8.8.8, 8.8.4.4", "02:00:00:00:00:01", "Static (system)"]) expect(card.textContent).toContain(t)
-        expect(within(card).queryByText("Renew")).toBeNull()
+        for (const t of ["192.168.1.100", "192.168.1.1", "8.8.8.8, 8.8.4.4", "Static (system)"]) expect(card.textContent).toContain(t)
+        fireEvent.click(within(card).getByLabelText("Show details of end1"))
+        const sheet = screen.getByTestId("iface-details")
+        for (const t of ["255.255.255.0", "02:00:00:00:00:01"]) expect(sheet.textContent).toContain(t)
+        expect(within(sheet).queryByLabelText("Renew the lease on end1")).toBeNull()
+        expect(screen.queryByTestId("iface-danger")).toBeNull()
       } },
-    { given: "a WAN on DHCP", then: "the lease and its timers are shown with Renew and Release in its menu", data: dhcpWan,
+    { given: "a WAN on DHCP", then: "the lease and its timers are shown, Renew in its sheet and Release in its danger zone", data: dhcpWan,
       check: () => {
         expect(screen.getByTestId("lease").textContent).toBe("from 192.168.1.1, renews in 11h 59m, expires in 23h 59m")
         expect(screen.getAllByTestId("link-row")[0].textContent).toContain("DHCP (set by Cortex)")
-        fireEvent.click(screen.getByLabelText("Actions of end1"))
-        expect(screen.getByLabelText("Renew the lease on end1")).toBeTruthy()
-        expect(screen.getByLabelText("Release the lease on end1")).toBeTruthy()
+        fireEvent.click(screen.getByLabelText("Show details of end1"))
+        expect(within(screen.getByTestId("iface-actions")).getByLabelText("Renew the lease on end1")).toBeTruthy()
+        expect(within(screen.getByTestId("iface-danger")).getByLabelText("Release the lease on end1")).toBeTruthy()
       } },
     { given: "the LAN served by Cortex's dnsmasq", then: "its card shows this server as gateway and DNS with the upstream it forwards to",
       data: { ...withLan, links: [base.links[0], link({ name: "enx020000000006", kind: "usb-ethernet", role: "lan", mode: "lan", addresses: ["10.42.0.1/24"],
@@ -398,13 +441,18 @@ describe("NetworkPage", () => {
   const deviceCases = [
     { given: "pixel-8 on a DHCP lease", when: "it gets a fixed IP of 10.42.0.20", then: "the reservation list carries it",
       act: async () => {
-        fireEvent.click(await screen.findByRole("button", { name: "Give pixel-8 a fixed IP" }))
+        fireEvent.click(await screen.findByLabelText("Show details of pixel-8"))
+        fireEvent.click(screen.getByRole("button", { name: "Give pixel-8 a fixed IP" }))
         fireEvent.change(screen.getByLabelText("Address"), { target: { value: "10.42.0.20" } })
         fireEvent.click(screen.getByRole("button", { name: "Save" }))
       },
       check: () => expect(setReservations).toHaveBeenCalledWith([{ name: "pixel-8", mac: "02:00:00:00:00:07", ip: "10.42.0.20" }]) },
-    { given: "an old entry for living-room-tv", when: "it is removed", then: "the router forgets that address",
-      act: async () => fireEvent.click(await screen.findByRole("button", { name: "Remove living-room-tv from the list" })),
+    { given: "an old entry for living-room-tv", when: "it is removed and confirmed", then: "the router forgets that address",
+      act: async () => {
+        fireEvent.click(await screen.findByLabelText("Show details of living-room-tv"))
+        fireEvent.click(screen.getByRole("button", { name: "Remove living-room-tv from the list" }))
+        fireEvent.click(within(await screen.findByRole("dialog")).getByText("Remove"))
+      },
       check: () => expect(forgetClient).toHaveBeenCalledWith("10.42.0.102") },
     { given: "duplicate entries", when: "refresh is pressed", then: "the router cleans them up",
       act: async () => fireEvent.click(await screen.findByRole("button", { name: "Refresh and remove duplicate devices" })),
@@ -418,14 +466,15 @@ describe("NetworkPage", () => {
     await waitFor(check)
   })
 
-  it("GIVEN a device with a fixed IP: WHEN its fixed IP is removed -> THEN the list is sent without it and the row has no remove button", async () => {
+  it("GIVEN a device with a fixed IP: WHEN its fixed IP is removed -> THEN the list is sent without it and its sheet has no remove button", async () => {
     const fixed = { ...withLan, lan: { ...withLan.lan!, reservations: [{ name: "pixel-8", mac: "02:00:00:00:00:07", ip: "10.42.0.101" }] },
       clients: withLan.clients.map((c) => (c.ip === "10.42.0.101" ? { ...c, reserved: true } : c)) }
     getGateway.mockResolvedValue(fixed)
     setReservations.mockResolvedValue(withLan)
     render(<NetworkPage />)
-    fireEvent.click(await screen.findByRole("button", { name: "Change the fixed IP of pixel-8" }))
+    fireEvent.click(await screen.findByLabelText("Show details of pixel-8"))
     expect(screen.queryByRole("button", { name: "Remove pixel-8 from the list" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Change the fixed IP of pixel-8" }))
     fireEvent.click(screen.getByRole("button", { name: "Remove fixed IP" }))
     await waitFor(() => expect(setReservations).toHaveBeenCalledWith([]))
   })

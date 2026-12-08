@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useState } from "react"
 
+import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { Panel } from "@/components/atoms/panel"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { FixedIpDialog, LanDialog, VpnDialog, type FixedDevice } from "@/components/organisms/gateway-dialogs"
 import { IfaceDialog, InterfaceCard, MdnsPanel } from "@/components/organisms/interface-cards"
+import { DetailList, DetailRow, DetailSheet } from "@/components/molecules/detail-sheet"
+import { DeviceRow, DeviceSheet, deviceLabel, type ClientRow } from "@/components/molecules/device-row"
 import { HeaderActions } from "@/components/molecules/header-actions"
+import { Pager } from "@/components/molecules/pager"
+import { SectionHead } from "@/components/molecules/section-head"
 import { AutoHealPanel, LanHealth } from "@/components/organisms/lan-health"
 import { NetworkPanel } from "@/components/organisms/network-panel"
 import { Button } from "@/components/ui/button"
@@ -18,7 +24,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useModuleChange } from "@/hooks/modules-context"
 import { useTelemetry } from "@/hooks/telemetry-context"
 import {
@@ -26,7 +31,8 @@ import {
 } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { inSubnet, mdnsUrl, secondsLeft } from "@/lib/gateway"
-import { Icon, AlertIcon, CancelCircleIcon, DeleteIcon, InfoIcon, LoadingIcon, LockIcon, NetworkIcon, PlusIcon, RefreshIcon, ShieldIcon } from "@/lib/icons"
+import { paginate } from "@/lib/health"
+import { Icon, AlertIcon, FileTextIcon, InfoIcon, LoadingIcon, NetworkIcon, PlusIcon, RefreshIcon, ShieldIcon } from "@/lib/icons"
 import { pendingNote } from "@/lib/lease"
 import { toast } from "@/lib/toast"
 import type { GatewayData, NetLink, UsbNicIssue, VpnPolicy } from "@/lib/types"
@@ -35,21 +41,6 @@ import type { GatewayData, NetLink, UsbNicIssue, VpnPolicy } from "@/lib/types"
 function dhcpLabel(engine: string): string {
   return engine === "dnsmasq" ? "dnsmasq" : "built-in"
 }
-
-// ClientRow is one LAN device in the devices table: a seen client, a VPN
-// rule, or both (matched by address).
-interface ClientRow {
-  ip: string
-  name: string
-  mac: string
-  source: string
-  reachable: boolean
-  seen: boolean // a device the router knows (lease, fixed IP or neighbour), not a rule only
-  reserved: boolean
-  pending: string // a fixed IP the device has not taken yet: where it still is
-  policy?: VpnPolicy
-}
-
 
 function clientRows(d: GatewayData, now: Date): ClientRow[] {
   const rows = new Map<string, ClientRow>()
@@ -64,6 +55,48 @@ function clientRows(d: GatewayData, now: Date): ClientRow[] {
   }
   return [...rows.values()].sort((a, b) => a.ip.localeCompare(b.ip, undefined, { numeric: true }))
 }
+
+// lanState is the LAN gateway's state as one word, with its badge tone.
+function lanState(d: GatewayData): { tone: "ok" | "warn" | "idle"; label: string } {
+  if (!d.lan) return { tone: "idle", label: "Off" }
+  if (d.lan.isolated) return { tone: d.forwardRules ? "ok" : "warn", label: "Isolated" }
+  return d.forwardRules ? { tone: "ok", label: "Routing" } : { tone: "warn", label: "Blocked" }
+}
+
+// vpnState is the VPN's state as one phrase, with its badge tone.
+function vpnState(d: GatewayData): { tone: "ok" | "bad" | "idle"; label: string } {
+  const v = d.vpn
+  if (!v.configured) return { tone: "idle", label: "Not set up" }
+  if (!v.enabled) return { tone: "idle", label: "Off" }
+  return v.linkUp ? { tone: "ok", label: "Tunnel up" } : { tone: "bad", label: "Tunnel down" }
+}
+
+// Summary is the page's headline strip: ports with an address, the WAN, and
+// on a router the LAN gateway and the VPN.
+function Summary({ data, devices }: { data: GatewayData; devices: ClientRow[] }) {
+  const online = data.links.filter((l) => l.addresses.length > 0).length
+  const wan = data.links.find((l) => l.name === data.wanIface)
+  const lan = lanState(data)
+  const vpn = vpnState(data)
+  return (
+    <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="network-summary">
+      <FigureStrip>
+        <Figure label="Interfaces" value={`${online} of ${data.links.length}`} sub="with an address" tone={online ? "ok" : "warn"} />
+        <Figure label="WAN" value={data.wanIface || "-"} sub={wan?.addresses[0]?.split("/")[0] ?? "no default route"} tone={data.wanIface ? "ok" : "warn"} />
+        {data.router && (
+          <Figure label="LAN gateway" value={lan.label} tone={lan.tone === "warn" ? "warn" : "ok"}
+            sub={data.lan ? `${devices.filter((r) => r.seen).length} devices on ${data.lan.iface}` : "not set up"} />
+        )}
+        {data.router && (
+          <Figure label="VPN" value={vpn.label} tone={vpn.tone === "bad" ? "bad" : "ok"}
+            sub={`${data.policies.filter((p) => p.enabled).length} devices routed`} />
+        )}
+      </FigureStrip>
+    </div>
+  )
+}
+
+const DEVICE_PAGE = 10
 
 // NetworkPage is the Control Panel network section: the .local name, every
 // port with its live state (editable as DHCP or static, with lease renew and
@@ -82,6 +115,10 @@ export function NetworkPage() {
   const [newIp, setNewIp] = useState("")
   const [fixing, setFixing] = useState<FixedDevice | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  const [page, setPage] = useState(0)
+  const [detail, setDetail] = useState("")
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; go: () => Promise<unknown> } | null>(null)
   const { snapshot } = useTelemetry()
 
   const load = useCallback(async () => {
@@ -147,8 +184,12 @@ export function NetworkPage() {
   const locked = busy || !!pending
   const rate = (iface: string) => snapshot?.net.find((n) => n.iface === iface)
   const vpnOn = data.vpn.configured && data.vpn.enabled
+  const lan = lanState(data)
+  const vpn = vpnState(data)
   const gluetun = data.vpn.backend === "gluetun" ? data.vpn.gluetun : undefined
   const rows = clientRows(data, new Date())
+  const view = paginate(rows, page, DEVICE_PAGE)
+  const open = rows.find((r) => r.ip === detail)
   const byName = data.mdns.installed && data.mdns.active ? mdnsUrl(data.mdns) : ""
   const lease = (l: NetLink, action: "renew" | "release") => {
     if (action === "release") return setRelease(l)
@@ -161,8 +202,18 @@ export function NetworkPage() {
     return savePolicies([...rest, { name: r.policy?.name || r.name, address: r.ip, enabled: on }],
       on ? `${label} now goes through the VPN` : `${label} now uses the WAN`)
   }
-  const forget = (r: ClientRow) =>
-    run(`Could not remove ${r.ip}`, () => forgetClient(r.ip), `${r.name || r.ip} removed; it comes back if it is still on the LAN`)
+  const forget = (r: ClientRow) => setConfirm({
+    title: `Remove ${deviceLabel(r)} from the list?`,
+    body: `Drops ${r.ip} from the LAN devices. It comes back by itself if it is still on the LAN.`,
+    label: "Remove",
+    go: () => run(`Could not remove ${r.ip}`, () => forgetClient(r.ip), `${deviceLabel(r)} removed; it comes back if it is still on the LAN`),
+  })
+  const removeRule = (r: ClientRow) => setConfirm({
+    title: `Remove the VPN rule for ${r.ip}?`,
+    body: `${deviceLabel(r)} sends its internet traffic out of the WAN again.`,
+    label: "Remove rule",
+    go: () => savePolicies(data.policies.filter((p) => p.address !== r.ip), `Rule for ${r.ip} removed`),
+  })
   const clean = async () => {
     const before = data.clients.length
     setBusy(true)
@@ -227,6 +278,8 @@ export function NetworkPage() {
         </Panel>
       ))}
 
+      <Summary data={data} devices={rows} />
+
       {data.router ? (
         <>
           <MdnsPanel mdns={data.mdns} locked={locked}
@@ -247,39 +300,32 @@ export function NetworkPage() {
 
       <NetworkPanel />
 
-      <section className="flex flex-col gap-3" aria-label="Interfaces">
-        <header className="flex items-center gap-2">
-          <Icon icon={NetworkIcon} size={20} className="shrink-0 text-brand" />
-          <h2 className="text-sm font-medium text-foreground">Interfaces</h2>
-          {data.hiddenLinks > 0 && <span className="ml-auto text-xs text-muted-foreground">{data.hiddenLinks} container links hidden</span>}
-        </header>
-        <div className="grid gap-4 md:grid-cols-2">
+      <Panel className="flex flex-col gap-4" aria-label="Interfaces">
+        <SectionHead icon={NetworkIcon} hue="blue" title="Interfaces"
+          sub={data.hiddenLinks > 0 ? `${data.hiddenLinks} container links hidden` : "Every port with its live state"} />
+        <div className="grid gap-3 md:grid-cols-2">
           {data.links.map((l) => (
             <InterfaceCard key={l.name} link={l} rate={rate(l.name)} locked={locked} onEdit={() => setEditing(l)} onDhcp={(a) => lease(l, a)} />
           ))}
         </div>
-      </section>
+      </Panel>
 
       {data.router && <div className="grid gap-4 lg:grid-cols-2">
         <Panel className="flex flex-col gap-3" data-testid="lan-panel">
-          <header className="flex items-center gap-2">
-            <h2 className="text-sm font-medium text-foreground">LAN gateway</h2>
-            <StatusBadge tone={data.lan ? (data.forwardRules ? "ok" : "warn") : "idle"} className="ml-auto">
-              {data.lan ? (data.lan.isolated ? "Isolated" : data.forwardRules ? "Routing" : "Blocked") : "Off"}
-            </StatusBadge>
-          </header>
+          <SectionHead icon={NetworkIcon} hue="green" title="LAN gateway" sub={data.lan ? `${data.lan.iface} - ${data.lan.address}` : "DHCP and NAT on a second port"}>
+            <StatusBadge tone={lan.tone}>{lan.label}</StatusBadge>
+          </SectionHead>
           {data.lan ? (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt className="text-muted-foreground">WAN</dt><dd className="font-mono text-xs font-medium text-foreground">{data.lan.wan || data.wanIface}</dd>
-              <dt className="text-muted-foreground">LAN port</dt><dd className="font-mono text-xs font-medium text-foreground">{data.lan.iface}</dd>
-              <dt className="text-muted-foreground">Router</dt><dd className="font-mono text-xs font-medium text-foreground">{data.lan.address}</dd>
-              <dt className="text-muted-foreground">DHCP</dt>
-              <dd className="font-medium text-foreground">{data.lan.dhcp ? `${data.lan.poolSize} addresses from host ${data.lan.poolOffset} (${dhcpLabel(data.lan.dhcpServer)})` : "off"}</dd>
-              {(data.lan.dhcp || data.lan.localDns) && (<><dt className="text-muted-foreground">DNS</dt>
-                <dd className="font-mono text-xs font-medium text-foreground">{data.lan.localDns ? `${data.lan.address.split("/")[0]} -> ${data.lan.dns.join(", ")}` : data.lan.dns.join(", ")}</dd></>)}
-              <dt className="text-muted-foreground">NAT</dt>
-              <dd className="font-medium text-foreground">{data.lan.isolated ? "off (isolated)" : `out of ${data.lan.wan || data.wanIface}${vpnOn ? " and the VPN" : ""}`}</dd>
-            </dl>
+            <DetailList>
+              <DetailRow k="WAN" v={data.lan.wan || data.wanIface} />
+              <DetailRow k="LAN port" v={data.lan.iface} />
+              <DetailRow k="Router" v={data.lan.address} />
+              <DetailRow k="DHCP" kind="text" v={data.lan.dhcp ? `${data.lan.poolSize} addresses from host ${data.lan.poolOffset} (${dhcpLabel(data.lan.dhcpServer)})` : "off"} />
+              {(data.lan.dhcp || data.lan.localDns) && (
+                <DetailRow k="DNS" v={data.lan.localDns ? `${data.lan.address.split("/")[0]} -> ${data.lan.dns.join(", ")}` : data.lan.dns.join(", ")} />
+              )}
+              <DetailRow k="NAT" kind="text" v={data.lan.isolated ? "off (isolated)" : `out of ${data.lan.wan || data.wanIface}${vpnOn ? " and the VPN" : ""}`} />
+            </DetailList>
           ) : (
             <p className="text-sm text-muted-foreground">
               Turn a second Ethernet port into a LAN: Cortex hands out addresses on it and shares {data.wanIface || "the WAN"} with it through NAT.
@@ -294,31 +340,36 @@ export function NetworkPage() {
         </Panel>
 
         <Panel className="flex flex-col gap-3" data-testid="vpn-panel">
-          <header className="flex items-center gap-2">
-            <Icon icon={ShieldIcon} size={18} className="shrink-0 text-brand" />
-            <h2 className="text-sm font-medium text-foreground">VPN</h2>
-            <StatusBadge className="ml-auto" tone={!vpnOn ? "idle" : data.vpn.linkUp ? "ok" : "bad"}>
-              {!data.vpn.configured ? "Not set up" : !data.vpn.enabled ? "Off" : data.vpn.linkUp ? "Tunnel up" : "Tunnel down"}
-            </StatusBadge>
-          </header>
+          <SectionHead icon={ShieldIcon} hue="purple" title="VPN"
+            sub={!data.vpn.configured ? "Route chosen LAN devices through a tunnel" : gluetun ? `Gluetun - ${gluetun.container}` : `WireGuard - ${data.vpn.endpoint}`}>
+            <StatusBadge tone={vpn.tone}>{vpn.label}</StatusBadge>
+          </SectionHead>
           {data.vpn.configured && gluetun ? (
             <>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm" data-testid="gluetun-info">
-                <dt className="text-muted-foreground">Container</dt>
-                <dd className="font-mono text-xs font-medium text-foreground">{gluetun.container} {gluetun.health && `(${gluetun.health})`}{!gluetun.running && " - stopped"}</dd>
-                <dt className="text-muted-foreground">Route</dt>
-                <dd className="font-mono text-xs font-medium text-foreground">{gluetun.address ? `via ${gluetun.address} on ${gluetun.network} (${gluetun.bridge})` : "no address"}</dd>
-                <dt className="text-muted-foreground">Forwarding</dt>
-                <dd className="font-medium text-foreground">{gluetun.forwardReady ? "ready" : "not ready - Cortex adds its rules within a minute"}</dd>
-                <dt className="text-muted-foreground">Kill switch</dt><dd className="font-medium text-foreground">{data.vpn.killSwitch ? "on" : "off"}</dd>
-              </dl>
+              <div data-testid="gluetun-info">
+                <DetailList>
+                  <DetailRow k="Container" v={`${gluetun.container}${gluetun.health ? ` (${gluetun.health})` : ""}${gluetun.running ? "" : " - stopped"}`} />
+                  <DetailRow k="Route" v={gluetun.address ? `via ${gluetun.address} on ${gluetun.network} (${gluetun.bridge})` : "no address"} />
+                  <DetailRow k="Forwarding" kind="text" v={gluetun.forwardReady ? "ready" : "not ready - Cortex adds its rules within a minute"} />
+                  <DetailRow k="Kill switch" kind="text" v={data.vpn.killSwitch ? "on" : "off"} />
+                </DetailList>
+              </div>
               {gluetun.postRules && (
-                <details className="text-xs text-muted-foreground">
-                  <summary className="cursor-pointer rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">Keep the rules across Gluetun restarts</summary>
-                  <p className="mt-1">Gluetun clears these on every restart and Cortex puts them back within a minute. To have Gluetun apply them itself,
-                    save this as <span className="font-mono">post-rules.txt</span> in a folder mounted at <span className="font-mono">/iptables</span> in the container:</p>
-                  <pre className="mt-1 whitespace-pre-wrap break-all well p-3 font-mono text-2xs" data-testid="post-rules">{gluetun.postRules}</pre>
-                </details>
+                <div>
+                  <Button variant="ghost" size="sm" className="rounded-lg" onClick={() => setRulesOpen(true)}>
+                    <Icon icon={FileTextIcon} size={14} /> Keep the rules across Gluetun restarts
+                  </Button>
+                </div>
+              )}
+              {rulesOpen && gluetun.postRules && (
+                <DetailSheet title="Gluetun post-rules" subtitle={gluetun.container} mark={<GlyphTile icon={ShieldIcon} hue="purple" size="lg" />}
+                  onClose={() => setRulesOpen(false)} testId="post-rules-sheet">
+                  <p className="text-xs text-muted-foreground">
+                    Gluetun clears these on every restart and Cortex puts them back within a minute. To have Gluetun apply them itself,
+                    save this as <span className="font-mono">post-rules.txt</span> in a folder mounted at <span className="font-mono">/iptables</span> in the container:
+                  </p>
+                  <pre className="whitespace-pre-wrap break-all well p-3 font-mono text-2xs" data-testid="post-rules">{gluetun.postRules}</pre>
+                </DetailSheet>
               )}
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor="vpn-quick" className="text-sm text-foreground">Route through Gluetun</label>
@@ -330,13 +381,12 @@ export function NetworkPage() {
             </>
           ) : data.vpn.configured ? (
             <>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                <dt className="text-muted-foreground">Server</dt><dd className="truncate font-mono text-xs font-medium text-foreground">{data.vpn.endpoint}</dd>
-                <dt className="text-muted-foreground">Tunnel</dt><dd className="font-mono text-xs font-medium text-foreground">{data.vpn.address}</dd>
-                <dt className="text-muted-foreground">Kill switch</dt><dd className="font-medium text-foreground">{data.vpn.killSwitch ? "on" : "off"}</dd>
-                {data.vpn.linkUp && (<><dt className="text-muted-foreground">Traffic</dt>
-                  <dd className="num text-xs font-medium text-foreground">down {formatBytes(data.vpn.rxBytes)} - up {formatBytes(data.vpn.txBytes)}</dd></>)}
-              </dl>
+              <DetailList>
+                <DetailRow k="Server" v={data.vpn.endpoint} />
+                <DetailRow k="Tunnel" v={data.vpn.address} />
+                <DetailRow k="Kill switch" kind="text" v={data.vpn.killSwitch ? "on" : "off"} />
+                {data.vpn.linkUp && <DetailRow k="Traffic" kind="num" v={`down ${formatBytes(data.vpn.rxBytes)} - up ${formatBytes(data.vpn.txBytes)}`} />}
+              </DetailList>
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor="vpn-quick" className="text-sm text-foreground">Tunnel on</label>
                 <ToggleSwitch id="vpn-quick" checked={data.vpn.enabled} disabled={locked}
@@ -362,72 +412,25 @@ export function NetworkPage() {
 
       {data.router && data.lan && (
         <Panel className="flex flex-col gap-3" data-testid="clients-panel">
-          <header className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-medium text-foreground">LAN devices</h2>
-            <span className="text-xs text-muted-foreground">
-              {vpnOn ? "Switch a device to send its internet traffic through the VPN." : "Set up and turn on the VPN to route devices through it."}
-            </span>
-            <Button variant="ghost" size="icon-sm" className="ml-auto" disabled={locked} aria-label="Refresh and remove duplicate devices"
+          <SectionHead icon={NetworkIcon} hue="green" title={`LAN devices${rows.length ? ` (${rows.length})` : ""}`}
+            sub={vpnOn ? "Switch a device to send its internet traffic through the VPN" : "Set up and turn on the VPN to route devices through it"}>
+            <Button variant="ghost" size="icon-sm" disabled={locked} aria-label="Refresh and remove duplicate devices"
               title="Refresh: keep one entry per device, its fixed IP first" onClick={() => void clean()}>
               <Icon icon={RefreshIcon} size={14} />
             </Button>
-          </header>
+          </SectionHead>
           {rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">No device on {data.lan.iface} yet.</p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Device</TableHead>
-                  <TableHead className="hidden sm:table-cell">MAC</TableHead>
-                  <TableHead className="text-right">Fixed IP</TableHead>
-                  <TableHead className="text-right">Via VPN</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((r) => (
-                  <TableRow key={r.ip} data-testid="client-row">
-                    <TableCell className="w-full max-w-0 min-w-28">
-                      <p className="truncate text-sm font-medium text-foreground">{r.name || "unnamed device"}</p>
-                      <p className="truncate font-mono text-xs text-muted-foreground">
-                        {r.ip} - {r.source}{r.reachable ? ", online" : ""}
-                      </p>
-                      {r.pending && <p className="text-xs text-warning" data-testid="client-pending">{r.pending}</p>}
-                    </TableCell>
-                    <TableCell className="hidden font-mono text-xs sm:table-cell">{r.mac || "-"}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-1">
-                        {r.mac && (
-                          <Button variant={r.reserved ? "default" : "ghost"} size="icon-sm" disabled={locked}
-                            aria-label={r.reserved ? `Change the fixed IP of ${r.name || r.ip}` : `Give ${r.name || r.ip} a fixed IP`}
-                            onClick={() => setFixing({ ip: r.ip, name: r.name, mac: r.mac })}>
-                            <Icon icon={LockIcon} size={14} />
-                          </Button>
-                        )}
-                        {r.seen && !r.reserved && (
-                          <Button variant="ghost" size="icon-sm" disabled={locked} aria-label={`Remove ${r.name || r.ip} from the list`}
-                            onClick={() => void forget(r)}>
-                            <Icon icon={CancelCircleIcon} size={14} />
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-1">
-                        <ToggleSwitch checked={!!r.policy?.enabled} disabled={locked || !data.vpn.configured}
-                          aria-label={`Route ${r.name || r.ip} through the VPN`} onChange={(v) => void togglePolicy(r, v)} />
-                        {r.policy && (
-                          <Button variant="ghost" size="icon-sm" aria-label={`Remove VPN rule for ${r.ip}`} disabled={locked}
-                            onClick={() => void savePolicies(data.policies.filter((p) => p.address !== r.ip), `Rule for ${r.ip} removed`)}>
-                            <Icon icon={DeleteIcon} size={14} />
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
+            <>
+              <ul className="divide-y divide-line well">
+                {view.rows.map((r) => (
+                  <DeviceRow key={r.ip} r={r} locked={locked} vpnReady={data.vpn.configured}
+                    onVpn={(v) => void togglePolicy(r, v)} onOpen={() => setDetail(r.ip)} />
                 ))}
-              </TableBody>
-            </Table>
+              </ul>
+              <Pager view={view} total={rows.length} onPage={setPage} testId="devices-pager" />
+            </>
           )}
           {data.vpn.configured && (
             <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void addRule() }}>
@@ -441,6 +444,28 @@ export function NetworkPage() {
         </Panel>
       )}
 
+      {open && (
+        <DeviceSheet r={open} locked={locked} onClose={() => setDetail("")}
+          onFix={() => setFixing({ ip: open.ip, name: open.name, mac: open.mac })}
+          onForget={() => forget(open)} onRemoveRule={() => removeRule(open)} />
+      )}
+      {confirm && (
+        <Dialog open onOpenChange={(v) => !v && setConfirm(null)}>
+          <DialogContent className="surface rounded-xl sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{confirm.title}</DialogTitle>
+              <DialogDescription>{confirm.body}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setConfirm(null)} className="rounded-lg">Cancel</Button>
+              <Button variant="destructive" className="rounded-lg" disabled={busy}
+                onClick={async () => { const c = confirm; setConfirm(null); await c.go() }}>
+                {confirm.label}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
       {fixing && <FixedIpDialog data={data} device={fixing} onOpenChange={(v) => !v && setFixing(null)} onSaved={(d) => { setData(d); setNow(Date.now()) }} />}
       {dialog === "lan" && <LanDialog data={data} onOpenChange={(v) => !v && setDialog(null)} onSaved={setData} />}
       {dialog === "vpn" && <VpnDialog data={data} onOpenChange={(v) => !v && setDialog(null)} onSaved={setData} />}

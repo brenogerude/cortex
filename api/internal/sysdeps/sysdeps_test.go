@@ -293,7 +293,7 @@ func TestPlacement(t *testing.T) {
 			want:    map[string]string{"btrfs-progs": "storage required", "samba": "storage required", "openseachest": "storage optional", "iptables": "leftover optional", "smartmontools": "core required"}},
 		{given: "the master running the network module", then: "Docker is an optional network dependency, storage leftover",
 			modules: []string{"network"},
-			want:    map[string]string{"docker": "network optional", "iptables": "network required", "usb-modeswitch": "network required", "samba": "leftover optional"}},
+			want:    map[string]string{"docker": "network optional", "iptables": "network required", "usb-modeswitch": "network optional", "samba": "leftover optional"}},
 		{given: "dnsmasq removed with its config left on a core-only node", then: "it is leftover, to purge",
 			modules: []string{"none"}, config: []string{"dnsmasq-base"},
 			want: map[string]string{"dnsmasq": "leftover optional"}},

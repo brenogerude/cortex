@@ -2,13 +2,12 @@ import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 
-export type FigureTone = "ok" | "warn" | "bad" | "muted"
+export type FigureTone = "ok" | "warn" | "bad"
 
 const TONE: Record<FigureTone, string> = {
   ok: "text-foreground",
   warn: "text-warning",
   bad: "text-danger",
-  muted: "text-muted-foreground",
 }
 
 // Figure is one headline number of an item: a small label over the value in a

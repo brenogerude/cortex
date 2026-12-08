@@ -52,13 +52,13 @@ function Fleet({ disks }: { disks: DiskEntry[] }) {
           label="Hottest"
           value={hotC ? formatTemp(hotC) : "-"}
           sub={hot?.alias}
-          tone={!hotC ? "muted" : hotC >= 60 ? "bad" : hotC >= 50 ? "warn" : "ok"}
+          tone={!hotC ? "ok" : hotC >= 60 ? "bad" : hotC >= 50 ? "warn" : "ok"}
         />
         <Figure
           label="SMART clean"
           value={known.length ? `${passed.length} / ${known.length}` : "-"}
           sub={known.length < attached.length ? `${attached.length - known.length} not readable` : "no warnings"}
-          tone={!known.length ? "muted" : passed.length < known.length ? "warn" : "ok"}
+          tone={!known.length ? "ok" : passed.length < known.length ? "warn" : "ok"}
         />
       </FigureStrip>
     </div>

@@ -70,7 +70,7 @@ function age(h: number): string {
 // (data at risk now), any reallocated sector is a warning (the disk is using
 // its spares), heat by drive class.
 function tempTone(c: number, nvme: boolean): FigureTone {
-  if (!c) return "muted"
+  if (!c) return "ok"
   const [warn, bad] = nvme ? [65, 75] : [50, 60]
   return c >= bad ? "bad" : c >= warn ? "warn" : "ok"
 }
@@ -94,7 +94,7 @@ function SmartFigures({ disk }: { disk: DiskEntry }) {
           <Figure
             label="Wear"
             value={h.percentUsed != null ? `${h.percentUsed}%` : "-"}
-            tone={h.percentUsed == null ? "muted" : h.percentUsed >= 90 ? "bad" : h.percentUsed >= 70 ? "warn" : "ok"}
+            tone={h.percentUsed == null ? "ok" : h.percentUsed >= 90 ? "bad" : h.percentUsed >= 70 ? "warn" : "ok"}
             testId="disk-stat"
           />
         </>
@@ -108,7 +108,6 @@ function SmartFigures({ disk }: { disk: DiskEntry }) {
         label="Power-on"
         value={h.powerOnHours ? age(h.powerOnHours) : "-"}
         sub={h.powerOnHours ? `${h.powerOnHours.toLocaleString("en-US")} h` : undefined}
-        tone={h.powerOnHours ? "ok" : "muted"}
         testId="disk-stat"
       />
     </FigureStrip>

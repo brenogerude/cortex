@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { SmbStatus } from "@/lib/types"
@@ -55,18 +55,21 @@ describe("SmbPanel", () => {
       absent: ["Start smbd", "Stop nmbd", "Disable at boot nmbd"],
     },
   ]
-  it.each(renderCases)("GIVEN $given: WHEN rendered -> THEN each daemon card offers its own controls", ({ st, present, absent }) => {
-    render(<SmbPanel st={st} onStatus={noop} onRefresh={noop} refreshing={false} />)
+  it.each(renderCases)("GIVEN $given: WHEN each daemon's details open -> THEN its sheet offers its own controls, Stop in the danger zone", async ({ st, present, absent }) => {
     for (const d of ["smbd", "nmbd"]) {
-      fireEvent.click(screen.getByLabelText(`Actions of ${d}`))
+      render(<SmbPanel st={st} onStatus={noop} onRefresh={noop} refreshing={false} />)
+      expect(screen.queryByLabelText(`Actions of ${d}`)).toBeNull()
+      fireEvent.click(screen.getByLabelText(`Show details of ${d}`))
+      await screen.findByTestId(`daemon-details-${d}`)
       for (const name of present.filter((n) => n.endsWith(d))) expect(screen.getByRole("button", { name })).toBeDefined()
       for (const name of absent.filter((n) => n.endsWith(d))) expect(screen.queryByRole("button", { name })).toBeNull()
-      fireEvent.click(screen.getByLabelText(`Actions of ${d}`))
+      const danger = screen.queryByTestId(`daemon-danger-${d}`)
+      if (present.includes(`Stop ${d}`)) expect(within(danger!).getByLabelText(`Stop ${d}`)).toBeDefined()
+      else expect(danger).toBeNull()
+      expect(screen.getByTestId("smb-shares").textContent).toContain("Shares2")
+      expect(screen.getByLabelText("Workgroup").getAttribute("placeholder")).toBe("WORKGROUP")
+      cleanup()
     }
-    expect(screen.getByTestId("daemon-smbd")).toBeDefined()
-    expect(screen.getByTestId("daemon-nmbd")).toBeDefined()
-    expect(screen.getByTestId("smb-shares").textContent).toContain("2 shares")
-    expect(screen.getByLabelText("Workgroup").getAttribute("placeholder")).toBe("WORKGROUP")
   })
 
   it("GIVEN samba is not installed: WHEN rendered -> THEN no controls, only a notice", () => {
@@ -86,8 +89,8 @@ describe("SmbPanel", () => {
   ]
   it.each(actionCases)("GIVEN $given: WHEN $when -> THEN only $unit gets $action", async ({ st, click, confirm, unit, action }) => {
     render(<SmbPanel st={st} onStatus={noop} onRefresh={noop} refreshing={false} />)
-    fireEvent.click(screen.getByLabelText(`Actions of ${unit}`))
-    fireEvent.click(screen.getByRole("button", { name: click }))
+    fireEvent.click(screen.getByLabelText(`Show details of ${unit}`))
+    fireEvent.click(await screen.findByRole("button", { name: click }))
     if (confirm) {
       expect(smbService).not.toHaveBeenCalled()
       fireEvent.click(screen.getAllByRole("button", { name: confirm }).at(-1)!)
@@ -96,11 +99,11 @@ describe("SmbPanel", () => {
     expect(smbService).toHaveBeenCalledTimes(1)
   })
 
-  it("GIVEN running daemons: WHEN Stop smbd is cancelled -> THEN nothing is requested", () => {
+  it("GIVEN running daemons: WHEN Stop smbd is cancelled -> THEN nothing is requested", async () => {
     render(<SmbPanel st={status()} onStatus={noop} onRefresh={noop} refreshing={false} />)
-    fireEvent.click(screen.getByLabelText("Actions of smbd"))
-    fireEvent.click(screen.getByRole("button", { name: "Stop smbd" }))
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    fireEvent.click(screen.getByLabelText("Show details of smbd"))
+    fireEvent.click(await screen.findByRole("button", { name: "Stop smbd" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
     expect(smbService).not.toHaveBeenCalled()
   })
 

@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useState } from "react"
 
+import { Chip } from "@/components/atoms/chip"
+import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { NativeSelect } from "@/components/atoms/native-select"
+import { Panel } from "@/components/atoms/panel"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import type { Tone } from "@/components/atoms/status-dot"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
-import { ActionsMenu, type MenuAction } from "@/components/molecules/actions-menu"
+import { DangerZone, DetailList, DetailRow, DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { SettingRow } from "@/components/molecules/setting-row"
 import { Button } from "@/components/ui/button"
@@ -18,7 +22,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { getSmb, setSmbGlobal, SmbError, smbService, type SmbAction, type SmbDaemon } from "@/lib/api"
-import { Icon, LoadingIcon, PlayIcon, PowerIcon, RefreshIcon, RestartIcon, StopIcon } from "@/lib/icons"
+import { ChevronRightIcon, ClockIcon, Icon, LoadingIcon, NetworkIcon, PlayIcon, PowerIcon, RefreshIcon, RestartIcon, ServerStackIcon, StopIcon, type IconGlyph } from "@/lib/icons"
 import { toast } from "@/lib/toast"
 import type { SmbGlobal, SmbStatus, SmbUnit } from "@/lib/types"
 
@@ -36,7 +40,13 @@ const ENCRYPTION = [
   { value: "required", label: "Required" },
 ]
 
-// What each daemon does, shown on its card.
+// The one-line name of each daemon, under its name on the card.
+const TITLE: Record<SmbDaemon, string> = {
+  smbd: "File server",
+  nmbd: "NetBIOS name service",
+}
+
+// What each daemon does, shown in its sheet.
 const ROLE: Record<SmbDaemon, string> = {
   smbd: "File server: serves the shares. Stopping it disconnects every client.",
   nmbd: "NetBIOS name service: lets older Windows clients find the server by name. Shares keep working without it.",
@@ -84,6 +94,29 @@ function unitTone(u: SmbUnit): Tone {
   return u.active === "inactive" ? "idle" : "warn"
 }
 
+// label names a select value the way its options do, falling back to the
+// raw smb.conf value.
+function label(list: { value: string; label: string }[], v: string): string {
+  return list.find((o) => o.value === v)?.label ?? (v === "default" ? "Default" : v)
+}
+
+// Summary is the one-line read of the service: is it serving, how many
+// shares, and the two settings that decide which clients get in.
+function Summary({ st }: { st: SmbStatus }) {
+  const proto = st.global.minProtocol || st.defaults.minProtocol
+  const enc = st.global.encryption || st.defaults.encryption
+  return (
+    <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="smb-summary">
+      <FigureStrip>
+        <Figure label="Service" value={st.running ? "Online" : "Offline"} sub={st.enabled ? "smbd on at boot" : "smbd off at boot"} tone={st.running ? "ok" : "bad"} />
+        <Figure testId="smb-shares" label="Shares" value={String(st.shares.length)} sub="managed in Shared Folders" />
+        <Figure label="Min protocol" value={label(PROTOCOLS, proto)} sub={st.global.minProtocol ? "set in smb.conf" : "Samba default"} />
+        <Figure label="Encryption" value={label(ENCRYPTION, enc)} sub={st.global.guestAccess ? "guests mapped" : "no guest mapping"} tone={enc === "required" ? "ok" : undefined} />
+      </FigureStrip>
+    </div>
+  )
+}
+
 // SmbSettings is the live Samba service: daemon state and controls, then the
 // [global] settings of smb.conf. Shares are listed read-only; they are
 // managed under Shared Folders.
@@ -109,7 +142,7 @@ export function SmbSettings() {
 
   if (!st) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+      <Panel className="flex flex-col items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
         {loadError ? (
           <>
             <p className="max-w-full text-center text-danger">Could not read the SMB service: {loadError}</p>
@@ -118,7 +151,7 @@ export function SmbSettings() {
         ) : (
           <Icon icon={LoadingIcon} size={22} className="animate-spin" />
         )}
-      </div>
+      </Panel>
     )
   }
   return <SmbPanel st={st} onStatus={setSt} onRefresh={load} refreshing={loading} />
@@ -159,7 +192,7 @@ export function SmbPanel({
 
   if (!st.installed) {
     return (
-      <div className="flex flex-col gap-2 py-6 text-sm" data-testid="smb-not-installed">
+      <Panel className="flex flex-col gap-2 text-sm" data-testid="smb-not-installed">
         <div><StatusBadge tone="bad">Not installed</StatusBadge></div>
         <p className="text-muted-foreground">
           Samba (smbd) is not installed on this host. Install the samba package, then refresh.
@@ -167,45 +200,44 @@ export function SmbPanel({
         <div>
           <Button variant="outline" size="sm" onClick={onRefresh}>Refresh</Button>
         </div>
-      </div>
+      </Panel>
     )
   }
 
   const confirm = confirming ? CONFIRM[confirming.unit][confirming.action] : undefined
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3" aria-label="Service">
-        <HeaderActions>
-          <Button variant="ghost" className="rounded-lg" onClick={onRefresh} disabled={refreshing} aria-label="Refresh SMB status">
-            <Icon icon={RefreshIcon} size={15} className={refreshing ? "animate-spin" : undefined} />
-            <span className="hidden sm:inline">Refresh</span>
-          </Button>
-        </HeaderActions>
-        <header className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-medium text-foreground">Samba daemons</h3>
+    <div className="flex flex-col gap-4">
+      <HeaderActions>
+        <Button variant="ghost" className="rounded-lg" onClick={onRefresh} disabled={refreshing} aria-label="Refresh SMB status">
+          <Icon icon={RefreshIcon} size={15} className={refreshing ? "animate-spin" : undefined} />
+          <span className="hidden sm:inline">Refresh</span>
+        </Button>
+      </HeaderActions>
+      <Panel className="flex flex-col gap-4" aria-label="Service">
+        <header className="flex items-center gap-2.5">
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-sm leading-5 font-medium text-foreground">Samba</h2>
+            <p className="micro truncate">{st.configPath}</p>
+          </div>
           <StatusBadge tone={st.running ? "ok" : "bad"} pulse={st.running}>
             {st.running ? "Shares online" : "Shares offline"}
           </StatusBadge>
         </header>
+        <Summary st={st} />
         <div className="grid gap-3 sm:grid-cols-2">
           {st.units.map((u) => (
             <DaemonCard key={u.name} unit={u} busy={busy} onAction={ask} />
           ))}
         </div>
-      </section>
+      </Panel>
 
-      {st.error ? (
-        <p className="text-sm text-danger" role="alert">{st.error}</p>
-      ) : (
-        <GlobalForm key={JSON.stringify(st.global)} st={st} onStatus={onStatus} />
-      )}
-
-      <section className="flex flex-col gap-1 border-t border-line pt-3 text-xs text-muted-foreground" aria-label="Shares">
-        <p data-testid="smb-shares">
-          {st.shares.length} share{st.shares.length === 1 ? "" : "s"} defined in {st.configPath}
-          {st.shares.length > 0 ? `: ${st.shares.join(", ")}` : ""}.
-        </p>
-      </section>
+      <Panel>
+        {st.error ? (
+          <p className="text-sm text-danger" role="alert">{st.error}</p>
+        ) : (
+          <GlobalForm key={JSON.stringify(st.global)} st={st} onStatus={onStatus} />
+        )}
+      </Panel>
 
       {confirming && confirm && (
         <Dialog open onOpenChange={(v) => !v && setConfirming(null)}>
@@ -227,9 +259,9 @@ export function SmbPanel({
   )
 }
 
-// DaemonCard is one Samba daemon: its systemd state and its own controls in
-// its menu. Actions are labeled with the daemon name so smbd and nmbd never
-// mix.
+// DaemonCard is one Samba daemon: its mark, role and systemd state on the
+// card; its record and controls in a side sheet, with Stop alone at the
+// bottom. Actions are labeled with the daemon name so smbd and nmbd never mix.
 function DaemonCard({
   unit: u,
   busy,
@@ -239,31 +271,74 @@ function DaemonCard({
   busy: string | null
   onAction: (unit: SmbDaemon, action: SmbAction) => void
 }) {
+  const [open, setOpen] = useState(false)
   const name = u.name as SmbDaemon
   const loaded = u.load === "loaded"
   const running = u.active === "active"
   const enabled = u.unitFile === "enabled"
-  const act = (action: SmbAction, idle: string, icon: MenuAction["icon"], tone?: MenuAction["tone"]): MenuAction => ({
-    label: idle, aria: `${idle} ${name}`, icon: busy === `${name}:${action}` ? LoadingIcon : icon, spin: busy === `${name}:${action}`,
-    disabled: !!busy, run: () => onAction(name, action), tone,
-  })
-  const actions: MenuAction[] = !loaded ? [] : [
-    ...(running ? [act("restart", "Restart", RestartIcon), act("stop", "Stop", StopIcon, "danger")] : [act("start", "Start", PlayIcon)]),
-    enabled ? act("disable", "Disable at boot", PowerIcon) : act("enable", "Enable at boot", PowerIcon),
-  ]
-
+  const tone = unitTone(u)
+  const label = !loaded ? "Not installed" : running ? "Running" : u.active === "failed" ? "Failed" : u.active === "inactive" ? "Stopped" : u.active
+  const mark = (
+    <GlyphTile icon={name === "smbd" ? ServerStackIcon : NetworkIcon} hue={tone === "ok" ? "green" : tone === "bad" ? "orange" : "ink"} size="lg" className={tone === "idle" ? "opacity-50" : undefined} />
+  )
+  const go = (action: SmbAction) => () => {
+    setOpen(false)
+    onAction(name, action)
+  }
+  const btn = (action: SmbAction, text: string, icon: IconGlyph) => (
+    <Button key={action} variant="outline" size="sm" className="rounded-lg" disabled={!!busy} onClick={go(action)} aria-label={`${text} ${name}`}>
+      <Icon icon={busy === `${name}:${action}` ? LoadingIcon : icon} size={14} className={busy === `${name}:${action}` ? "animate-spin" : undefined} /> {text}
+    </Button>
+  )
   return (
-    <article className="flex flex-col gap-2 well p-3" data-testid={`daemon-${name}`}>
-      <header className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-sm font-medium text-foreground">{name}</span>
-        <span className="ml-auto order-last"><ActionsMenu name={name} actions={actions} /></span>
-        <StatusBadge tone={unitTone(u)} pulse={running}>
-          {!loaded ? "Not installed" : `${u.active} (${u.sub})`}
-        </StatusBadge>
-        {loaded && <StatusBadge tone={enabled ? "ok" : "warn"}>{enabled ? "On at boot" : `${u.unitFile || "off"} at boot`}</StatusBadge>}
+    <article className="flex flex-col gap-3 well p-4" data-testid={`daemon-${name}`}>
+      <header className="flex items-start gap-3">
+        {mark}
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-mono text-[15px] leading-5 font-semibold text-foreground">{name}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{TITLE[name] ?? ""}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <StatusBadge tone={tone} pulse={running} className="mr-1">{label}</StatusBadge>
+          <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${name}`} title="State and controls">
+            <Icon icon={ChevronRightIcon} size={14} />
+          </Button>
+        </div>
       </header>
-      <p className="text-xs text-muted-foreground">{ROLE[name] ?? ""}</p>
-      {running && u.since && <p className="text-xs text-muted-foreground">Active since <span className="num">{u.since}</span></p>}
+      {loaded && (
+        <div className="flex flex-wrap gap-1.5" data-testid={`daemon-chips-${name}`}>
+          <Chip icon={PowerIcon} tone={enabled ? "ok" : "warn"}>{enabled ? "On at boot" : `${u.unitFile || "off"} at boot`}</Chip>
+          {running && u.since && <Chip icon={ClockIcon}>since {u.since}</Chip>}
+        </div>
+      )}
+
+      {open && (
+        <DetailSheet title={name} subtitle={TITLE[name]} mark={mark} badge={<StatusBadge tone={tone} pulse={running}>{label}</StatusBadge>} onClose={() => setOpen(false)} testId={`daemon-details-${name}`}>
+          {loaded && (
+            <div className="flex flex-wrap gap-2" data-testid={`daemon-actions-${name}`}>
+              {running ? btn("restart", "Restart", RestartIcon) : btn("start", "Start", PlayIcon)}
+              {enabled ? btn("disable", "Disable at boot", PowerIcon) : btn("enable", "Enable at boot", PowerIcon)}
+            </div>
+          )}
+          <DetailSection title="Role">
+            <p className="well px-3.5 py-3 text-xs text-muted-foreground">{ROLE[name] ?? ""}</p>
+          </DetailSection>
+          <DetailSection title="systemd unit">
+            <DetailList>
+              <DetailRow k="Load" v={u.load} />
+              <DetailRow k="Active" v={u.active} />
+              <DetailRow k="Sub state" v={u.sub} />
+              <DetailRow k="At boot" v={u.unitFile || "off"} />
+              <DetailRow k="Since" v={u.since} kind="text" />
+            </DetailList>
+          </DetailSection>
+          {loaded && running && (
+            <DangerZone actions={[{ label: `Stop ${name}`, aria: `Stop ${name}`, icon: StopIcon, onClick: go("stop") }]} testId={`daemon-danger-${name}`}>
+              {name === "smbd" ? "Stopping smbd disconnects every client and takes every share offline until it starts again." : "Stopping nmbd hides the server from older Windows clients browsing by name. Shares keep working."}
+            </DangerZone>
+          )}
+        </DetailSheet>
+      )}
     </article>
   )
 }

@@ -60,6 +60,22 @@ describe("ResourcesCard", () => {
     expect(screen.getByTestId(testid).textContent).toContain(text)
   })
 
+  const accelCases = [
+    { given: "a machine with a GPU, NPU and video engine", when: "GPU is picked", tab: "GPU", text: "800 MHz" },
+    { given: "a machine with a GPU, NPU and video engine", when: "NPU is picked", tab: "NPU", text: "Core 2" },
+    { given: "a machine with a GPU, NPU and video engine", when: "Video engine is picked", tab: "Video engine", text: "decoding x1" },
+  ]
+  it.each(accelCases)("GIVEN $given: WHEN $when -> THEN the detail shows $text", async ({ tab, text }) => {
+    streams.frames.local = frame({
+      gpu: { pct: 12, cores: [], freqMHz: 800, tempC: 40 },
+      npu: { pct: 30, cores: [10, 20, 60], freqMHz: 1000, tempC: 41 },
+      vpu: { engines: [], decoding: 1, encoding: 0, processing: 0, decodeTasksPerSec: 0 },
+    })
+    render(<ResourcesCard instances={[master]} />)
+    fireEvent.click(await screen.findByRole("tab", { name: new RegExp(`^${tab}`) }))
+    expect(screen.getByTestId("metric-detail").textContent).toContain(text)
+  })
+
   it("GIVEN a machine up for 19h 34m: WHEN shown -> THEN its uptime sits by the title", async () => {
     streams.frames.local = frame({ uptimeSec: 19 * 3600 + 34 * 60 })
     render(<ResourcesCard instances={[master]} />)

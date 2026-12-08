@@ -3,6 +3,8 @@
 // lucide-react directly.
 import {
   Archive,
+  ListFilter,
+  X,
   Info,
   Unlink,
   Pause,
@@ -158,3 +160,5 @@ export const PlayIcon = Play
 export const StopIcon = Square
 export const RestartIcon = RotateCcw
 export const FileTextIcon = FileText
+export const FilterIcon = ListFilter
+export const CloseIcon = X

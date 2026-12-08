@@ -38,6 +38,7 @@ export function AccelPanel({
   testId,
   vpu,
   vpuHistory,
+  bare,
 }: {
   title: string
   icon: IconGlyph
@@ -50,15 +51,17 @@ export function AccelPanel({
   // there, not on the GPU, so the GPU load stays low while it works).
   vpu?: Vpu | null
   vpuHistory?: number[]
+  // bare drops the card and the title, for a panel shown inside another card.
+  bare?: boolean
 }) {
-  const vpuPeak = Math.max(0, ...(vpuHistory ?? []))
+  const Box = bare ? "div" : Panel
   return (
-    <Panel className="flex flex-col gap-3" data-testid={testId}>
+    <Box className="flex flex-col gap-3" data-testid={testId}>
       {/* Nothing in the header breaks mid-label: when the panel is narrow
           the readouts move to their own line as a group. */}
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Icon icon={icon} size={20} className="shrink-0 text-brand" />
-        <h2 className="whitespace-nowrap text-sm font-medium text-foreground">{title}</h2>
+        {!bare && <Icon icon={icon} size={20} className="shrink-0 text-brand" />}
+        {!bare && <h2 className="whitespace-nowrap text-sm font-medium text-foreground">{title}</h2>}
         {(accel || vpu) && (
           <div className="ml-auto flex items-center gap-3 whitespace-nowrap">
             {vpuBusy(vpu) && (
@@ -95,27 +98,35 @@ export function AccelPanel({
       ) : (
         <p className="text-sm text-muted-foreground">{missing}</p>
       )}
-      {vpu && (
-        <div className="flex flex-col gap-2 border-t border-line pt-3" data-testid={`${testId}-vpu`}>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-            <h3 className="whitespace-nowrap text-sm font-medium text-foreground">Video engine (VPU)</h3>
-            <span className="text-xs text-muted-foreground" data-testid={`${testId}-vpu-line`}>{vpuLine(vpu)}</span>
-          </div>
-          {/* Bars scale to the window peak; the scale is stated in words
-              below rather than as labels on the bars. */}
-          {vpuPeak > 0 && (
-            <>
-              <BarGraph data={vpuHistory ?? []} max={vpuPeak} rows={3} />
-              <p className="text-2xs num text-muted-foreground" data-testid={`${testId}-vpu-peak`}>
-                Scale 0 to {Math.round(vpuPeak)} decode tasks/s (the peak in this window)
-              </p>
-            </>
-          )}
-          <p className="text-2xs text-muted-foreground">
-            Hardware decode and encode (Jellyfin RKMPP, for example) run here, not on the GPU. The kernel gives no busy percent for it: the graph is decode tasks per second.
+      {vpu && <VpuSection vpu={vpu} vpuHistory={vpuHistory} testId={testId} divided />}
+    </Box>
+  )
+}
+
+// VpuSection is the video engine's readout: what it is doing, its decode
+// task rate over the window, and why that is the measure. Under the GPU
+// panel (divided) or on its own.
+export function VpuSection({ vpu, vpuHistory, testId, divided }: { vpu: Vpu; vpuHistory?: number[]; testId: string; divided?: boolean }) {
+  const vpuPeak = Math.max(0, ...(vpuHistory ?? []))
+  return (
+    <div className={divided ? "flex flex-col gap-2 border-t border-line pt-3" : "flex flex-col gap-2"} data-testid={`${testId}-vpu`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+        <h3 className="whitespace-nowrap text-sm font-medium text-foreground">Video engine (VPU)</h3>
+        <span className="text-xs text-muted-foreground" data-testid={`${testId}-vpu-line`}>{vpuLine(vpu)}</span>
+      </div>
+      {/* Bars scale to the window peak; the scale is stated in words
+          below rather than as labels on the bars. */}
+      {vpuPeak > 0 && (
+        <>
+          <BarGraph data={vpuHistory ?? []} max={vpuPeak} rows={3} />
+          <p className="text-2xs num text-muted-foreground" data-testid={`${testId}-vpu-peak`}>
+            Scale 0 to {Math.round(vpuPeak)} decode tasks/s (the peak in this window)
           </p>
-        </div>
+        </>
       )}
-    </Panel>
+      <p className="text-2xs text-muted-foreground">
+        Hardware decode and encode (Jellyfin RKMPP, for example) run here, not on the GPU. The kernel gives no busy percent for it: the graph is decode tasks per second.
+      </p>
+    </div>
   )
 }

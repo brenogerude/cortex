@@ -90,14 +90,22 @@ describe("SystemHealthPage stream lifecycle", () => {
 
 describe("SystemHealthPage status", () => {
   const testCases = [
-    { given: "everything below the limits", over: {}, then: "Healthy" },
-    { given: "CPU in the warning band", over: { status: "warning", cpuStatus: "warning", cpuPct: 80 }, then: "Warning" },
-    { given: "memory at the unhealthy limit", over: { status: "critical", memStatus: "critical", memPct: 100 }, then: "Unhealthy" },
+    { given: "everything below the limits", over: {}, cpu: "brand", mem: "purple" },
+    { given: "CPU in the warning band", over: { status: "warning", cpuStatus: "warning", cpuPct: 80 }, cpu: "warn", mem: "purple" },
+    { given: "memory at the unhealthy limit", over: { status: "critical", memStatus: "critical", memPct: 100 }, cpu: "brand", mem: "bad" },
   ] as const
-  it.each(testCases)("GIVEN $given: WHEN a frame arrives -> THEN the page reads $then", ({ over, then }) => {
+  it.each(testCases)("GIVEN $given: WHEN a frame arrives -> THEN the CPU row reads $cpu and memory $mem", ({ over, cpu, mem }) => {
     const { es } = mount()
     act(() => es.emit(frame(over)))
-    expect(screen.getByTestId("health-status").textContent).toContain(then)
+    expect(screen.getByRole("tab", { name: /^CPU [0-9]/ }).getAttribute("data-tone")).toBe(cpu)
+    expect(screen.getByRole("tab", { name: /^Memory/ }).getAttribute("data-tone")).toBe(mem)
+    expect(screen.queryByTestId("health-status")).toBeNull()
+  })
+
+  it("GIVEN a page: WHEN Thresholds is pressed -> THEN the thresholds dialog opens", () => {
+    mount()
+    fireEvent.click(screen.getByRole("button", { name: "Thresholds" }))
+    expect(screen.getByTestId("thresholds-dialog")).toBeTruthy()
   })
 
   it("GIVEN the System Health view: WHEN rendered -> THEN no network or storage readouts", () => {
@@ -108,78 +116,82 @@ describe("SystemHealthPage status", () => {
 })
 
 describe("SystemHealthPage accelerators", () => {
+  const accel = {
+    gpu: { pct: 37, cores: [], freqMHz: 1000, tempC: 37 },
+    npu: { pct: 40, cores: [12, 9, 99], freqMHz: 1000, tempC: 38 },
+  }
   const testCases = [
-    {
-      given: "a GPU and a 3-core NPU",
-      over: {
-        gpu: { pct: 37, cores: [], freqMHz: 1000, tempC: 37 },
-        npu: { pct: 40, cores: [12, 9, 99], freqMHz: 1000, tempC: 38 },
-      },
-      gpu: "37%",
-      npu: "40%",
-      npuCores: 3,
-    },
-    { given: "a host with no accelerator counters", over: {}, gpu: null, npu: null, npuCores: 0 },
+    { given: "a GPU", over: accel, tab: "GPU", testid: "gpu-panel-pct", text: "37%", cores: 0 },
+    { given: "a 3-core NPU", over: accel, tab: "NPU", testid: "npu-panel-pct", text: "40%", cores: 3 },
   ]
-  it.each(testCases)("GIVEN $given: WHEN frames arrive -> THEN GPU $gpu and NPU $npu", ({ over, gpu, npu, npuCores }) => {
+  it.each(testCases)("GIVEN $given: WHEN its tab is picked -> THEN it reads $text", ({ over, tab, testid, text, cores }) => {
     const { es } = mount()
     act(() => es.emit(frame(over)))
-    act(() => es.emit(frame(over)))
-    const gpuPanel = screen.getByTestId("gpu-panel")
-    const npuPanel = screen.getByTestId("npu-panel")
-    if (gpu) {
-      expect(screen.getByTestId("gpu-panel-pct").textContent).toBe(gpu)
-      expect(screen.getByTestId("npu-panel-pct").textContent).toBe(npu)
-      expect(npuPanel.textContent).toContain("1000 MHz")
-      const coreLabels = [...npuPanel.querySelectorAll("span")].filter((e) => /^Core \d$/.test(e.textContent ?? ""))
-      expect(coreLabels).toHaveLength(npuCores)
-    } else {
-      expect(gpuPanel.textContent).toContain("no GPU load counter")
-      expect(npuPanel.textContent).toContain("No NPU load counter")
-    }
+    fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${tab}`) }))
+    expect(screen.getByTestId(testid).textContent).toBe(text)
+    const detail = screen.getByTestId("metric-detail")
+    expect(detail.textContent).toContain("1000 MHz")
+    const coreLabels = [...detail.querySelectorAll("span")].filter((e) => /^Core \d$/.test(e.textContent ?? ""))
+    expect(coreLabels).toHaveLength(cores)
+  })
+
+  it("GIVEN a host with no accelerator counters: WHEN rendered -> THEN no GPU, NPU or video engine tab", () => {
+    mount()
+    expect(screen.queryByRole("tab", { name: /^(GPU|NPU|Video engine)/ })).toBeNull()
   })
 })
 
 describe("SystemHealthPage video engine", () => {
   const vpu = { engines: ["rkvdec-core0", "rkvenc-core0"], decoding: 0, encoding: 0, processing: 0, decodeTasksPerSec: 0 }
   const testCases = [
-    { given: "an RKMPP transcode", over: { gpu: { pct: 0, cores: [], freqMHz: 1000, tempC: 45 }, vpu: { ...vpu, decoding: 1, encoding: 1, decodeTasksPerSec: 386.4 } },
-      title: "GPU and video engine", line: "decoding x1, encoding x1 - 386 decode tasks/s", busy: true },
-    { given: "an idle video engine", over: { gpu: { pct: 0, cores: [], freqMHz: 1000, tempC: 45 }, vpu },
-      title: "GPU and video engine", line: "idle", busy: false },
-    { given: "a video engine but no GPU counter", over: { vpu: { ...vpu, decoding: 2 } },
-      title: "GPU and video engine", line: "decoding x2", busy: true },
-    { given: "a host without a video engine", over: { gpu: { pct: 5, cores: [], freqMHz: 1000, tempC: 45 } },
-      title: "GPU", line: null, busy: false },
+    { given: "an RKMPP transcode", over: { vpu: { ...vpu, decoding: 1, encoding: 1, decodeTasksPerSec: 386.4 } },
+      row: "2 sessions", line: "decoding x1, encoding x1 - 386 decode tasks/s" },
+    { given: "an idle video engine", over: { vpu }, row: "Idle", line: "idle" },
   ]
-  it.each(testCases)("GIVEN $given: WHEN frames arrive -> THEN the panel reads $title, $line", ({ over, title, line, busy }) => {
+  it.each(testCases)("GIVEN $given: WHEN its tab is picked -> THEN the row reads $row and the detail $line", ({ over, row, line }) => {
     const { es } = mount()
     act(() => es.emit(frame(over)))
     act(() => es.emit(frame(over)))
-    const panel = screen.getByTestId("gpu-panel")
-    expect(panel.querySelector("h2")?.textContent).toBe(title)
-    if (line === null) expect(screen.queryByTestId("gpu-panel-vpu")).toBeNull()
-    else expect(screen.getByTestId("gpu-panel-vpu-line").textContent).toBe(line)
-    expect(screen.queryByTestId("gpu-panel-vpu-busy") !== null).toBe(busy)
-    const peak = screen.queryByTestId("gpu-panel-vpu-peak")
-    if (over.vpu && over.vpu.decodeTasksPerSec > 0) expect(peak?.textContent).toContain(`0 to ${Math.round(over.vpu.decodeTasksPerSec)} decode tasks/s`)
+    const tab = screen.getByRole("tab", { name: /^Video engine/ })
+    expect(tab.textContent).toContain(row)
+    fireEvent.click(tab)
+    expect(screen.getByTestId("vpu-panel-vpu-line").textContent).toBe(line)
+    const peak = screen.queryByTestId("vpu-panel-vpu-peak")
+    if (over.vpu.decodeTasksPerSec > 0) expect(peak?.textContent).toContain(`0 to ${Math.round(over.vpu.decodeTasksPerSec)} decode tasks/s`)
     else expect(peak).toBeNull()
   })
 })
 
 describe("ProcessPanel", () => {
-  it("GIVEN three processes: WHEN searched by name -> THEN only matches remain", () => {
+  it("GIVEN three processes: WHEN searched by name in the filters -> THEN only matches remain, shown as a chip", () => {
     mount()
+    fireEvent.click(screen.getByRole("button", { name: /Filters/ }))
     fireEvent.change(screen.getByLabelText("Search by PID or name"), { target: { value: "mbd" } })
     expect(screen.getAllByTestId("process-row")).toHaveLength(2)
     expect(screen.getByTestId("process-count").textContent).toBe("2 of 3")
+    expect(screen.getByTestId("filter-count").textContent).toBe("1")
+    fireEvent.click(screen.getByLabelText('Clear "mbd"'))
+    expect(screen.getAllByTestId("process-row")).toHaveLength(3)
+  })
+
+  const many = Array.from({ length: 40 }, (_, i) => ({ pid: 100 + i, name: `w${i}`, cpuPct: 40 - i, memPct: 0.1, rssBytes: 0, kernel: false }))
+  const pageCases = [
+    { given: "40 processes", when: "first shown", next: 0, page: "1 / 3", range: "1-15 of 40", first: "100" },
+    { given: "40 processes", when: "Next page is pressed twice", next: 2, page: "3 / 3", range: "31-40 of 40", first: "130" },
+  ]
+  it.each(pageCases)("GIVEN $given: WHEN $when -> THEN page $page shows $range", ({ next, page, range, first }) => {
+    const { es } = mount()
+    act(() => es.emit(frame({ processes: many })))
+    for (let i = 0; i < next; i++) fireEvent.click(screen.getByLabelText("Next page"))
+    expect(screen.getByTestId("process-page").textContent).toBe(page)
+    expect(screen.getByTestId("process-pager").textContent).toContain(range)
+    expect(screen.getAllByTestId("process-row")[0].textContent).toContain(first)
   })
 
   it("GIVEN a kernel thread: WHEN listed -> THEN its stop action is disabled", () => {
     mount()
     expect((screen.getByLabelText("Stop kworker/0:2 (15)") as HTMLButtonElement).disabled).toBe(true)
   })
-
   const killCases = [
     { given: "a stoppable process", status: 200, body: { pid: 412, name: "smbd", signal: "KILL" }, error: null },
     { given: "a protected process", status: 403, body: { error: "smbd (pid 412) cannot be stopped here" }, error: "cannot be stopped here" },

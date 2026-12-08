@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { filterProcesses, NO_FILTER, pushWindow, type ProcFilter } from "./health"
+import { activeFilters, filterProcesses, NO_FILTER, paginate, pushWindow, type ProcFilter } from "./health"
 import type { ProcInfo } from "./types"
 
 describe("pushWindow", () => {
@@ -29,8 +29,36 @@ describe("filterProcesses", () => {
     { given: "a minimum CPU", filter: { minCpu: 2 }, then: [412, 902] },
     { given: "a minimum memory and memory sort", filter: { minMem: 0.4, sort: "mem" }, then: [412, 902, 41] },
     { given: "filters nothing matches", filter: { query: "nginx" }, then: [] },
+    { given: "a name sort", filter: { sort: "name" }, then: [902, 41, 412, 1322] },
+    { given: "a PID sort", filter: { sort: "pid" }, then: [41, 412, 902, 1322] },
   ]
   it.each(testCases)("GIVEN $given: WHEN filtered -> THEN matching rows in order", ({ filter, then }) => {
     expect(filterProcesses(procs, { ...NO_FILTER, ...filter }).map((x) => x.pid)).toEqual(then)
+  })
+})
+
+describe("activeFilters", () => {
+  const testCases: { given: string; filter: Partial<ProcFilter>; then: number }[] = [
+    { given: "no filter", filter: {}, then: 0 },
+    { given: "only a sort", filter: { sort: "mem" }, then: 0 },
+    { given: "a blank search", filter: { query: "  " }, then: 0 },
+    { given: "search and both floors", filter: { query: "smb", minCpu: 1, minMem: 2 }, then: 3 },
+  ]
+  it.each(testCases)("GIVEN $given: WHEN counted -> THEN $then", ({ filter, then }) => {
+    expect(activeFilters({ ...NO_FILTER, ...filter })).toBe(then)
+  })
+})
+
+describe("paginate", () => {
+  const rows = Array.from({ length: 23 }, (_, i) => i)
+  const testCases = [
+    { given: "23 rows", when: "page 0 of 10", page: 0, then: { page: 0, pages: 3, from: 1, to: 10, first: 0 } },
+    { given: "23 rows", when: "the last page", page: 2, then: { page: 2, pages: 3, from: 21, to: 23, first: 20 } },
+    { given: "23 rows", when: "a page past the end", page: 9, then: { page: 2, pages: 3, from: 21, to: 23, first: 20 } },
+    { given: "no rows", when: "page 0", page: 0, then: { page: 0, pages: 1, from: 0, to: 0, first: undefined } },
+  ]
+  it.each(testCases)("GIVEN $given: WHEN $when -> THEN the page is clamped and counted", ({ page, then }) => {
+    const r = paginate(page === 0 && then.pages === 1 ? [] : rows, page, 10)
+    expect({ page: r.page, pages: r.pages, from: r.from, to: r.to, first: r.rows[0] }).toEqual(then)
   })
 })

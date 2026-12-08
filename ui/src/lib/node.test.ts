@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { NodeInfo, NodeSummary } from "@/lib/types"
 
-import { groupHosts, hostTitle, instances, storageInstance, navEntry, type NavEntry, nodeTitle, pickHost, resolveSection, sectionHosts, sectionPlace, type SectionPlace } from "./node"
+import { groupHosts, hostTitle, instances, storageInstance, navEntry, type NavEntry, nodeTitle, pickHost, resolveSection, routeHost, sectionHosts, sectionPlace, type SectionPlace } from "./node"
 
 const local = (name: string) => ({ name, location: "local", available: true })
 const master: NodeInfo = { role: "master", hostname: "nas", capabilities: [local("network"), local("storage")], baseline: ["disks"] }
@@ -143,6 +143,23 @@ describe("pickHost", () => {
   ]
   it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", ({ candidates, stored, section, want }) => {
     expect(pickHost(candidates, stored, section)).toBe(want)
+  })
+})
+
+describe("routeHost", () => {
+  const hosts = groupHosts(all)
+  const nodeOnly = groupHosts([router])
+  const testCases = [
+    { given: "no host list yet", when: "?instance=router is read", then: "nothing picked, the URL kept", candidates: [], param: "router", want: { key: null, param: "router" } },
+    { given: "the master and gateways", when: "no instance is named", then: "this instance, no parameter", candidates: hosts, param: null, want: { key: "local", param: null } },
+    { given: "the master and gateways", when: "?instance=router is read", then: "the router host", candidates: hosts, param: "router", want: { key: "192.168.1.2", param: "router" } },
+    { given: "the master and gateways", when: "the router is named by its key", then: "the router, renamed in the URL", candidates: hosts, param: "192.168.1.2", want: { key: "192.168.1.2", param: "router" } },
+    { given: "the master and gateways", when: "?instance=nas names this instance", then: "this instance, the parameter dropped", candidates: hosts, param: "nas", want: { key: "local", param: null } },
+    { given: "the master and gateways", when: "an unknown instance is named", then: "this instance, the parameter dropped", candidates: hosts, param: "gone", want: { key: "local", param: null } },
+    { given: "a section only a node serves", when: "no instance is named", then: "the node, named in the URL", candidates: nodeOnly, param: null, want: { key: "192.168.1.2", param: "router" } },
+  ]
+  it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", ({ candidates, param, want }) => {
+    expect(routeHost(candidates, param, "network")).toEqual(want)
   })
 })
 

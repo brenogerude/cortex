@@ -243,6 +243,31 @@ export function pickHost(candidates: Host[], stored: string | null, section = ""
   return (candidates.find((h) => h.self) ?? candidates[0]).key
 }
 
+// instanceParam is how a host is named in the URL (?instance=): the name
+// its dashboard card shows, so a link can be built from either.
+export function instanceParam(h: Host): string {
+  return h.hostname || h.members[0]?.name || h.key
+}
+
+// Routed is the host a section shows and the ?instance= value its URL must
+// carry (null: none, this instance's host).
+export type Routed = { key: string | null; param: string | null }
+
+// routeHost reads a section's host from the URL. No parameter shows this
+// instance's host; a parameter naming a host (by its URL name or key) shows
+// that one. When neither fills the section (this host does not serve it,
+// or the name is unknown) the section's default host is shown and named in
+// the URL, so a link to a node's page always says which node it is.
+export function routeHost(hosts: Host[], param: string | null, section: string): Routed {
+  if (hosts.length === 0) return { key: null, param }
+  const named = param ? hosts.find((h) => instanceParam(h) === param || h.key === param) : undefined
+  const chosen =
+    named ??
+    (param === null ? hosts.find((h) => h.self) : undefined) ??
+    hosts.find((h) => h.key === pickHost(hosts, null, section))!
+  return { key: chosen.key, param: chosen.self ? null : instanceParam(chosen) }
+}
+
 // nodeTitle is how one process reads (topology, lists): the master by its
 // host name, a daemon by its unit, a node by the name it was linked under.
 export function nodeTitle(n: NodeSummary): string {

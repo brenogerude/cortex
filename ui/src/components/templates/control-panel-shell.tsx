@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom"
+import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router-dom"
 import {
   Icon,
   ArrowLeftIcon,
@@ -23,7 +23,7 @@ import { NodeSelector } from "@/components/molecules/node-selector"
 import { setTargetNode } from "@/lib/api"
 import { ModuleRequired } from "@/components/molecules/module-required"
 import { SECTIONS } from "@/lib/sections"
-import { MODULES, navEntry, type NavEntry, pickHost, resolveSection, SECTION_CAPABILITY, sectionHosts, sectionPlace } from "@/lib/node"
+import { instanceParam, MODULES, navEntry, type NavEntry, resolveSection, routeHost, SECTION_CAPABILITY, SECTION_SCOPE, sectionHosts, sectionPlace } from "@/lib/node"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { cn } from "@/lib/utils"
 import type { NodeInfo, NodeSummary, State } from "@/lib/types"
@@ -218,24 +218,15 @@ function loadCollapsed(): boolean {
   }
 }
 
-// PICKS_KEY keeps each section's node pick across reloads (a convenience:
-// without storage every section starts on the master's own node).
-const PICKS_KEY = "cortex.nodePicks"
+// INSTANCE is the query parameter naming the host a section shows.
+const INSTANCE = "instance"
 
-function loadPicks(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem(PICKS_KEY) ?? "{}") as Record<string, string>
-  } catch {
-    return {}
-  }
-}
-
-function savePicks(p: Record<string, string>) {
-  try {
-    localStorage.setItem(PICKS_KEY, JSON.stringify(p))
-  } catch {
-    // private window or blocked storage: the pick lasts this visit only
-  }
+// withInstance sets or drops ?instance= and keeps every other parameter.
+function withInstance(p: URLSearchParams, value: string | null): URLSearchParams {
+  const next = new URLSearchParams(p)
+  if (value) next.set(INSTANCE, value)
+  else next.delete(INSTANCE)
+  return next
 }
 
 // ControlPanelShell is the settings surface inside the shared top bar. The
@@ -277,15 +268,27 @@ export function ControlPanelShell({
   const current = section?.label ?? "Control Panel"
   const place = section ? sectionPlace(node, section.to) : "local"
 
-  // The content-level node selector: which host this section shows. The
+  // The content-level node selector: which host this section shows, named
+  // in the URL as ?instance= (absent: this instance; see routeHost). The
   // navigation stays the same; only the content switches machine. On the
   // host, the section's daemon answers while it runs; else the host's own
   // baseline fills in (Network) or the page says the daemon is stopped.
-  const { nodes } = useNodes()
-  const [picks, setPicks] = useState(loadPicks)
+  const { nodes, loaded } = useNodes()
+  const [params, setParams] = useSearchParams()
+  const param = params.get(INSTANCE)
   const sectionKey = section?.to ?? ""
   const hosts = sectionHosts(nodes, sectionKey)
-  const hostKey = pickHost(hosts, picks[sectionKey] ?? null, sectionKey)
+  const routed = routeHost(hosts, param, sectionKey)
+  const hostKey = routed.key
+  // The URL always says which host is shown: an unknown or missing name is
+  // replaced by the host the section falls back to (in place, no new entry).
+  useEffect(() => {
+    if (hosts.length === 0 || routed.param === param) return
+    setParams((p) => withInstance(p, routed.param), { replace: true })
+  }, [hosts.length, routed.param, param, setParams])
+  // A host-scoped section waits for the first node list, so a link naming a
+  // node never mounts its page against this instance first.
+  const waiting = Boolean(SECTION_SCOPE[sectionKey]) && !loaded
   const host = hosts.find((h) => h.key === hostKey) ?? null
   const resolved = host ? resolveSection(host, sectionKey) : { target: null, degraded: false, stopped: "" }
   const target = resolved.target
@@ -309,10 +312,9 @@ export function ControlPanelShell({
     setReloadKey((k) => k + 1)
   }
   const pick = (key: string) => {
-    if (!section) return
-    const next = { ...picks, [section.to]: key }
-    setPicks(next)
-    savePicks(next)
+    const h = hosts.find((x) => x.key === key)
+    if (!h) return
+    setParams((p) => withInstance(p, h.self ? null : instanceParam(h)))
   }
   const latency = (h: { key: string }) => {
     if (!host || h.key !== host.key || !target) return null
@@ -326,7 +328,7 @@ export function ControlPanelShell({
   // node tabs' folder.
   const body = (
     <>
-        {hosts.length === 0 && (place === "unlinked" || place === "absent" || place === "stopped") ? (
+        {waiting ? null : hosts.length === 0 && (place === "unlinked" || place === "absent" || place === "stopped") ? (
           place !== "absent" && MODULES[SECTION_CAPABILITY[sectionKey] ?? ""] ? (
             <ModuleRequired module={SECTION_CAPABILITY[sectionKey]} feature={current} reason={place === "stopped" ? "stopped" : "missing"} />
           ) : (

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { NodeInfo, NodeSummary, ResourceSnapshot } from "@/lib/types"
@@ -15,6 +15,11 @@ import { ControlPanelShell } from "./control-panel-shell"
 
 const local = (name: string) => ({ name, location: "local", available: true })
 const remote = (name: string, available: boolean, nodes: string[]) => ({ name, location: "remote", available, nodes, node: nodes[0] })
+
+// Search shows the URL's query, so a test can read ?instance=.
+function Search() {
+  return <output data-testid="search">{useLocation().search}</output>
+}
 
 function renderAt(path: string, snapshot: ResourceSnapshot | null = null) {
   render(
@@ -33,6 +38,7 @@ function renderAt(path: string, snapshot: ResourceSnapshot | null = null) {
         </Route>
       </Routes>
       <GlobalPalette />
+      <Search />
     </MemoryRouter>
     </TelemetryProvider>,
   )
@@ -172,7 +178,28 @@ describe("ControlPanelShell node selector", () => {
     fireEvent.click(within(await screen.findByTestId("node-options")).getByText("router (Gateway Node)"))
     await waitFor(() => expect(api.setTargetNode).toHaveBeenLastCalledWith("gw"))
     await waitFor(() => expect(api.getNodeState).toHaveBeenCalledWith("gw"))
-    expect(JSON.parse(localStorage.getItem("cortex.nodePicks") ?? "{}")).toEqual({ network: "192.168.1.2" })
+    expect(screen.getByTestId("search").textContent).toBe("?instance=router")
+  })
+
+  const urlCases = [
+    { given: "two hosts", when: "Network opens with no instance", then: "this instance, the URL left bare",
+      path: "/control-panel/network", nodes: [self, networkd, storaged, router], target: "networkd", never: "gw", search: "" },
+    { given: "two hosts", when: "Network opens with ?instance=router", then: "the router is shown at once and kept in the URL",
+      path: "/control-panel/network?instance=router", nodes: [self, networkd, storaged, router], target: "gw", never: "networkd", search: "?instance=router" },
+    { given: "two hosts", when: "?instance= names this instance", then: "this instance, the parameter dropped",
+      path: "/control-panel/network?instance=nas", nodes: [self, networkd, storaged, router], target: "networkd", never: "gw", search: "" },
+    { given: "storage only on the router", when: "Storage opens with no instance", then: "the router is shown and named in the URL",
+      path: "/control-panel/storage", nodes: [self, networkd, { ...router, capabilities: ["storage"] }], target: "gw", never: "local", search: "?instance=router" },
+  ]
+  it.each(urlCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ path, nodes, target, never, search }) => {
+    api.getNode.mockResolvedValue(master(true, true))
+    api.getNodes.mockResolvedValue({ nodes })
+    renderAt(path)
+    await screen.findByTestId("node-selector")
+    await waitFor(() => expect(screen.getByTestId("search").textContent).toBe(search))
+    await waitFor(() => expect(api.setTargetNode).toHaveBeenLastCalledWith(target))
+    // The page never mounts against another host first.
+    expect(api.setTargetNode).not.toHaveBeenCalledWith(never)
   })
 })
 

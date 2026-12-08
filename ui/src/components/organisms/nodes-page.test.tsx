@@ -27,8 +27,11 @@ const page = () =>
     </MemoryRouter>,
   )
 
-// openActions opens a card's kebab menu; its actions render in a portal.
-const openActions = (card: HTMLElement) => fireEvent.click(within(card).getByRole("button", { name: /^Actions of / }))
+// openActions opens an instance's side sheet (the first chevron of its card;
+// its services have their own); the sheet renders in a portal.
+const openActions = (card: HTMLElement) => fireEvent.click(within(card).getAllByRole("button", { name: /^Show details of / })[0])
+// closeSheet closes the open side sheet.
+const closeSheet = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -193,8 +196,8 @@ describe("NodesPage", () => {
     api.getNodes.mockResolvedValue({ nodes: [self, ...nodes] })
     page()
     const card = await screen.findByTestId("host-10.42.0.2")
-    // An update waiting shows as a dot on the menu, not as text.
-    expect(within(card).queryByRole("img", { name: "Update available" }) !== null).toBe(dot)
+    // An update waiting shows as a chip on the card.
+    expect(within(card).queryByTestId("update-flag") !== null).toBe(dot)
     openActions(card)
     const button = screen.queryByRole("button", { name: "Update pi" }) as HTMLButtonElement | null
     expect(button !== null).toBe(shown)
@@ -251,7 +254,8 @@ describe("NodesPage", () => {
     api.getNodes.mockResolvedValue({ nodes: [self, networkd, { ...storaged, removable: true }] })
     api.removeService.mockResolvedValue({ agents: [] })
     page()
-    fireEvent.click(await screen.findByRole("button", { name: "Remove storaged" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Show details of storaged" }))
+    fireEvent.click(screen.getByRole("button", { name: "Remove storaged" }))
     const dialog = screen.getByRole("dialog")
     expect(within(dialog).getByText(/no longer starts at boot/)).toBeTruthy()
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }))
@@ -264,9 +268,13 @@ describe("NodesPage", () => {
     api.addService.mockResolvedValue({ agents: [] })
     page()
     const card = await screen.findByTestId("host-10.42.0.2")
-    expect(within(card).getByRole("button", { name: "Remove pi-storage" })).toBeTruthy()
-    expect(within(card).queryByRole("button", { name: "Remove pi" })).toBeNull() // the core goes only with the instance
-    fireEvent.click(within(card).getByRole("button", { name: "Add network to nas" }))
+    fireEvent.click(within(card).getByRole("button", { name: "Show details of pi-storage" }))
+    expect(screen.getByRole("button", { name: "Remove pi-storage" })).toBeTruthy()
+    closeSheet()
+    expect(within(card).queryByRole("button", { name: "Show details of pi" })).toBeNull() // the core goes only with the instance
+    openActions(card)
+    expect(screen.queryByRole("button", { name: "Remove pi" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Add network to nas" }))
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add" }))
     await waitFor(() => expect(api.addService).toHaveBeenCalledWith("pi", "network"))
   })
@@ -345,8 +353,14 @@ describe("NodesPage", () => {
     expect(screen.getByRole("button", { name: "Restart opi5" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Shut down opi5" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^(Rename|Refresh specs|Manage|Update|Unlink)/ })).toBeNull()
-    expect(screen.getAllByRole("button", { name: /^Actions of / })).toHaveLength(1)
+    expect(screen.queryByRole("link", { name: /Services > Cortex/ })).toBeNull()
+    closeSheet()
     if (!master) return
+    // The master's sheet holds its record, no action.
+    openActions(screen.getByTestId("host-master:10.42.0.1"))
+    expect(screen.queryByTestId("instance-actions")).toBeNull()
+    expect(screen.queryByTestId("instance-danger")).toBeNull()
+    closeSheet()
     const boss = screen.getByTestId("host-master:10.42.0.1")
     expect(within(boss).getByRole("img", { name: "Master" })).toBeTruthy()
     expect(within(boss).getByRole("img", { name: beat })).toBeTruthy()
@@ -451,8 +465,26 @@ describe("NodesPage", () => {
     api.getNodes.mockResolvedValue({ nodes: [self, ...joinedPi(undefined, false)] })
     page()
     const card = await screen.findByTestId("host-10.42.0.2")
-    expect(within(card).queryByRole("button", { name: /^Remove / })).toBeNull()
-    expect(within(card).queryByRole("button", { name: /^Add / })).toBeNull()
+    openActions(card)
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull()
+    closeSheet()
+    fireEvent.click(within(card).getByRole("button", { name: "Show details of pi-storage" }))
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull()
+  })
+
+  const summaryCases = [
+    { given: "the master with one module down", when: "loaded", then: "one machine online, the module not answering",
+      nodes: () => [self, networkd, storaged], online: "1 / 1", services: "1 not answering", updates: "0" },
+    { given: "a joined instance behind and offline", when: "loaded", then: "one machine not answering, one update waiting",
+      nodes: () => [self, ...joinedPi("abc", true, "offline")], online: "1 / 2", services: "1 not answering", updates: "1" },
+  ]
+  it.each(summaryCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ nodes, online, services, updates }) => {
+    api.getNodes.mockResolvedValue({ nodes: nodes() })
+    page()
+    await screen.findByTestId("host-local")
+    expect(screen.getByTestId("nodes-online").textContent).toContain(online)
+    expect(screen.getByTestId("nodes-services").textContent).toContain(services)
+    expect(screen.getByTestId("nodes-updates").textContent).toContain(updates)
   })
 
   const syncCases = [

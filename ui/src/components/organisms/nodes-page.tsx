@@ -1,243 +1,21 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
-import { Panel } from "@/components/atoms/panel"
-import { GlyphTile, type TileHue } from "@/components/atoms/glyph-tile"
-import { StatusBadge } from "@/components/atoms/status-badge"
-import type { Tone } from "@/components/atoms/status-dot"
+import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { InstanceCard, SERVICE, instanceName, instanceTone, serviceKind } from "@/components/molecules/instance-item"
 import { FormField } from "@/components/molecules/form-field"
 import { Button } from "@/components/ui/button"
-import { ActionsMenu, type MenuAction } from "@/components/molecules/actions-menu"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { agentTone, joinedModules, joinError, joinPorts, linkError } from "@/lib/agents"
+import { joinedModules, joinError, joinPorts, linkError } from "@/lib/agents"
 import { addService, createJoin, getAgents, getMembership, getSyncStatus, linkAgent, powerInstance, removeService, renameNode, refreshSpecs, restoreDataset, unlinkNode, updateNode, type PowerAction } from "@/lib/api"
 import { copyText } from "@/lib/clipboard"
 import { POLL_MS, useNodes } from "@/hooks/use-nodes"
 import { useNode } from "@/hooks/use-node"
-import { advanceRun, elapsed, startRun, type UpdateRun } from "@/lib/update-run"
-import { clip, formatBytes, formatUptime, relativeTime } from "@/lib/format"
-import { cn } from "@/lib/utils"
-import { AppsIcon, CheckIcon, ChipIcon, ClockIcon, CopyIcon, CpuIcon, DeleteIcon, EditIcon, GpuIcon, HardDriveIcon, HeartbeatIcon, AlertIcon, Icon, LoadingIcon, MasterIcon, NetworkIcon, NpuIcon, PlayIcon, PlusIcon, PowerIcon, RefreshIcon, RestartIcon, ServerStackIcon, UpdateIcon, SettingsIcon, type IconGlyph } from "@/lib/icons"
-import { groupHosts, hostRole, hostState, type Host } from "@/lib/node"
-import type { AgentLinkRequest, AgentsData, DatasetSync, HostSpecs, JoinRequest, JoinTicket, NodeSummary, NodeSync, SyncStatus } from "@/lib/types"
+import { advanceRun, startRun, type UpdateRun } from "@/lib/update-run"
+import { AlertIcon, CheckIcon, CopyIcon, Icon, PlusIcon } from "@/lib/icons"
+import { groupHosts, type Host } from "@/lib/node"
+import type { AgentLinkRequest, AgentsData, DatasetSync, JoinRequest, JoinTicket, NodeSummary, NodeSync, SyncStatus } from "@/lib/types"
 
-// SPEC_MAX is the most characters a spec shows in its half of the card.
-const SPEC_MAX = 28
-
-// SpecRow is one fact of a machine on one line: a value longer than SPEC_MAX
-// is clipped and shown whole on hover (only then: a value that fits has no
-// tooltip). A fact the machine does not have keeps its place, invisible, so
-// every instance card has the same height.
-function SpecRow({ icon, label, value }: { icon: IconGlyph; label: string; value: string }) {
-  const shown = clip(value, SPEC_MAX)
-  const cut = shown !== value
-  return (
-    <div className={cn("flex min-w-0 items-start gap-2", !value && "invisible")} aria-hidden={!value || undefined}
-      data-testid={`spec-${label.toLowerCase()}`}>
-      <Icon icon={icon} size={13} className="mt-px shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <dt className="text-2xs text-muted-foreground">{label}</dt>
-        {cut ? (
-          <Tooltip>
-            <TooltipTrigger render={<dd className="truncate text-xs text-foreground" />}>{shown}</TooltipTrigger>
-            <TooltipContent>{value}</TooltipContent>
-          </Tooltip>
-        ) : (
-          <dd className="truncate text-xs text-foreground">{shown || "-"}</dd>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// SpecsGrid is what a machine is, as the machine itself reported it: OS,
-// kernel, CPU, memory, board and accelerators, two per row in fixed slots.
-function SpecsGrid({ specs }: { specs?: HostSpecs }) {
-  if (!specs) {
-    return <p className="well p-3 text-xs text-muted-foreground">Specs not reported yet: this instance runs an older Cortex.</p>
-  }
-  const cpu = specs.cpu ? `${specs.cpu}${specs.cores > 0 ? `, ${specs.cores} threads` : ""}` : ""
-  return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 well p-3" aria-label="Specs">
-      <SpecRow icon={AppsIcon} label="System" value={specs.os} />
-      <SpecRow icon={SettingsIcon} label="Kernel" value={[specs.kernel, specs.arch].filter(Boolean).join(" . ")} />
-      <SpecRow icon={CpuIcon} label="CPU" value={cpu} />
-      <SpecRow icon={ChipIcon} label="Memory" value={specs.memBytes > 0 ? formatBytes(specs.memBytes) : ""} />
-      <SpecRow icon={ServerStackIcon} label="Board" value={specs.board} />
-      <SpecRow icon={GpuIcon} label="GPU" value={specs.gpu} />
-      <SpecRow icon={NpuIcon} label="NPU" value={specs.npu} />
-      <SpecRow icon={PlayIcon} label="VPU" value={specs.vpu} />
-    </dl>
-  )
-}
-
-// HEART is a heartbeat's color: the heart itself, its soft halo and the
-// wave that spreads from it, as StatusDot does for a service.
-const HEART: Record<Tone, { icon: string; halo: string; wave: string }> = {
-  ok: { icon: "text-success", halo: "bg-success/12", wave: "bg-success/25" },
-  warn: { icon: "text-warning", halo: "bg-warning/12", wave: "bg-warning/25" },
-  bad: { icon: "text-danger", halo: "bg-danger/12", wave: "bg-danger/25" },
-  idle: { icon: "text-muted-foreground", halo: "bg-muted", wave: "" },
-  live: { icon: "text-brand", halo: "bg-brand/12", wave: "bg-brand/25" },
-}
-
-// BEAT is how fast a heart beats: brisk when every part answers, slower when
-// a service does not, and a slow, heavy beat when the machine is down, like
-// a monitor warning that things are bad.
-const BEAT: Partial<Record<Tone, string>> = { ok: "1s", warn: "1.8s", bad: "3s", live: "1s" }
-
-// Heartbeat is an instance's state as a beating heart on a soft halo of its
-// color, a wave spreading from it at the pace of BEAT.
-function Heartbeat({ tone, label }: { tone: Tone; label: string }) {
-  const c = HEART[tone]
-  const beat = BEAT[tone]
-  return (
-    <span role="img" aria-label={label} title={label} data-beat={beat ?? "none"}
-      className={cn("relative inline-grid size-5 shrink-0 place-items-center rounded-full", c.halo)}>
-      {beat && (
-        <span aria-hidden="true" className={cn("absolute inset-1 animate-ping rounded-full", c.wave)} style={{ animationDuration: beat }} />
-      )}
-      <span className={cn("relative inline-flex", beat && "animate-pulse")} style={beat ? { animationDuration: beat } : undefined}>
-        <Icon icon={HeartbeatIcon} size={12} className={c.icon} />
-      </span>
-    </span>
-  )
-}
-
-// Facts is a line of short facts split by small dots.
-function Facts({ items, className }: { items: ReactNode[]; className?: string }) {
-  const shown = items.filter((i) => i !== false && i !== "" && i !== null && i !== undefined)
-  if (shown.length === 0) return null
-  return (
-    <p className={cn("flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground", className)}>
-      {shown.map((it, i) => (
-        <Fragment key={i}>
-          {i > 0 && <span aria-hidden="true" className="size-[3px] rounded-full bg-muted-foreground/50" />}
-          <span>{it}</span>
-        </Fragment>
-      ))}
-    </p>
-  )
-}
-
-// SERVICE describes each kind of Cortex service an instance runs: its core
-// (the master's own, or a joined node's) and one per module.
-const SERVICE: Record<string, { label: string; icon: IconGlyph; hue: TileHue }> = {
-  core: { label: "Core", icon: ServerStackIcon, hue: "ink" },
-  network: { label: "Network", icon: NetworkIcon, hue: "blue" },
-  storage: { label: "Storage", icon: HardDriveIcon, hue: "green" },
-}
-
-// serviceKind is what one process of an instance is: its core when it serves
-// no module, else its (first) module.
-function serviceKind(m: NodeSummary): string {
-  const c = m.capabilities[0]
-  return m.self || !c || !(c in SERVICE) ? "core" : c
-}
-
-// serviceUnit is the systemd unit a service runs as on its machine.
-function serviceUnit(m: NodeSummary): string {
-  if (m.self) return "cortex-core"
-  if (m.daemon) return m.daemon
-  if (m.simulated) return `simulated (${m.name})`
-  return `cortex-agent-${m.name}`
-}
-
-// splitAddress cuts a host:port address in two ("" for a missing part).
-function splitAddress(address?: string): { host: string; port: string } {
-  const i = address?.lastIndexOf(":") ?? -1
-  if (!address || i < 0) return { host: address ?? "", port: "" }
-  return { host: address.slice(0, i), port: address.slice(i + 1) }
-}
-
-// outOfSync lists the datasets of a service that differ from the master's
-// copy of them.
-function outOfSync(sync?: NodeSync): DatasetSync[] {
-  return sync && !sync.error ? sync.datasets.filter((d) => d.state !== "in-sync") : []
-}
-
-// SyncFlag says whether a service's config matches the master's copy, with
-// Restore when it does not. Nothing when the service has no config to copy.
-function SyncFlag({ name, sync, onRestore }: { name: string; sync?: NodeSync; onRestore: (ds: DatasetSync[]) => void }) {
-  if (!sync || (!sync.error && sync.datasets.length === 0)) return null
-  const off = outOfSync(sync)
-  return (
-    <span className="inline-flex items-center gap-1.5" data-testid={`sync-${sync.node}`} title={sync.error ? `not checked: ${sync.error}` : undefined}>
-      <StatusBadge tone={sync.error ? "idle" : off.length > 0 ? "warn" : "ok"}>
-        {sync.error ? "Sync unknown" : off.length > 0 ? "Out of sync" : "In sync"}
-      </StatusBadge>
-      {off.length > 0 && (
-        <Button size="sm" variant="outline" className="h-6 rounded-lg px-2 text-2xs" aria-label={`Restore ${name}`} onClick={() => onRestore(off)}>
-          Restore
-        </Button>
-      )}
-    </span>
-  )
-}
-
-// ServiceTile is one module an instance serves: what it is, the unit it
-// runs as, where it is reached ("local": its core's unix socket, else its
-// port), gRPC round trip and uptime, whether it answers and whether its
-// config matches the master's copy.
-function ServiceTile({ m, sync, onRestore, onRemove }: { m: NodeSummary; sync?: NodeSync; onRestore: (node: string, ds: DatasetSync[]) => void; onRemove: (m: NodeSummary) => void }) {
-  const st = agentTone(m)
-  const kind = SERVICE[serviceKind(m)]
-  const { port } = splitAddress(m.address)
-  const facts = [
-    <span key="unit" className="font-mono">{serviceUnit(m)}</span>,
-    m.address === "local" ? "local" : port && `port ${port}`,
-    m.state === "online" && !m.self && `${m.latencyMs} ms`,
-    m.state === "online" && m.uptimeSec > 0 && `up ${formatUptime(m.uptimeSec)}`,
-    m.state !== "online" && m.lastSeen && `last seen ${relativeTime(m.lastSeen)}`,
-  ]
-  return (
-    <li className="flex flex-col gap-2 well p-3" data-testid={`daemon-${m.name}`}>
-      <div className="flex items-center gap-3">
-        <GlyphTile icon={kind.icon} hue={kind.hue} />
-        <div className="min-w-0 flex-1">
-          <span className="text-sm font-medium text-foreground">{kind.label}</span>
-          <Facts items={facts} className="text-2xs" />
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-          <SyncFlag name={m.name} sync={sync} onRestore={(ds) => onRestore(m.name, ds)} />
-          <StatusBadge tone={st.tone} pulse={st.pulse}>{st.label}</StatusBadge>
-          {m.removable && (
-            <Button size="sm" variant="ghost" className="h-7 rounded-lg px-2 text-danger hover:text-danger" aria-label={`Remove ${m.name}`} onClick={() => onRemove(m)}>
-              <Icon icon={DeleteIcon} size={13} />
-            </Button>
-          )}
-        </div>
-      </div>
-      {m.error && m.state !== "online" && <p className="break-all text-2xs text-danger" role="alert">{m.error}</p>}
-    </li>
-  )
-}
-
-// instanceTile is the mark of an instance: the same server glyph for every
-// one, black for the master and green for a node, whatever modules it serves.
-function instanceTile(isMaster: boolean): { icon: IconGlyph; hue: TileHue } {
-  return { icon: ServerStackIcon, hue: isMaster ? "ink" : "green" }
-}
-
-// instanceName is the name an instance is unlinked by ("" for the master's).
-function instanceName(h: Host): string {
-  return h.members.find((m) => m.node)?.node ?? ""
-}
-
-// instanceTone is an instance's pulse: its core decides online or offline;
-// a service of it that does not answer makes it degraded.
-function instanceTone(h: Host): { tone: Tone; pulse: boolean; label: string } {
-  const state = hostState(h)
-  if (state !== "online") return agentTone({ state })
-  if (h.members.some((m) => !m.self && m.state !== "online")) return { tone: "warn", pulse: false, label: "Degraded" }
-  return { tone: "ok", pulse: true, label: "Online" }
-}
-
-// InstanceCard is one machine running Cortex: who it is, what it is (its
-// specs) and the modules it serves on top of the core every instance runs.
-// An instance is linked and unlinked as a whole; the master's own services
-// are started and stopped in Services > Cortex.
 // PowerDialog confirms restarting or shutting down an instance's machine,
 // saying what goes with it: this page when it is the instance serving it,
 // the cluster when it is the master.
@@ -272,143 +50,6 @@ function PowerDialog({ target, busy, onNode, hostLabel, onCancel, onConfirm }: {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
-}
-
-function InstanceCard({ h, readOnly, run, onDismissRun, onUnlink, onUpdate, onRename, onRefreshSpecs, onPower, onRemove, onAdd, sync, onRestore }: {
-  h: Host
-  // readOnly: the page of a node's own web UI, where the master's card and
-  // its own are shown, never changed (the master runs the cluster).
-  readOnly?: boolean
-  run?: UpdateRun
-  onDismissRun: (node: string) => void
-  onRename: (h: Host) => void
-  onRefreshSpecs: (h: Host) => void
-  onPower: (h: Host, action: PowerAction) => void
-  onUnlink: (h: Host) => void
-  onUpdate: (h: Host) => void
-  onRemove: (h: Host, m: NodeSummary) => void
-  onAdd: (h: Host, module: string) => void
-  sync: SyncStatus | null
-  onRestore: (node: string, ds: DatasetSync[]) => void
-}) {
-  const core = h.members.find((m) => m.self) ?? h.members.find((m) => !m.daemon && m.capabilities.length === 0) ?? h.members[0]
-  const node = instanceName(h)
-  const role = hostRole(h)
-  const st = instanceTone(h)
-  const name = h.hostname || node || core?.name || h.key
-  // The address the machine is reached at: the one the browser used for the
-  // master, the one the master dials for a node.
-  const addr = h.self ? window.location.hostname : splitAddress(core?.address).host
-  const up = core && core.state === "online" ? core.hostUptimeSec ?? 0 : 0
-  const services = h.members.filter((m) => serviceKind(m) !== "core")
-  const specs = core?.specs ?? h.members.find((m) => m.specs)?.specs
-  const joined = h.members.some((m) => m.uninstall)
-  const outdated = h.members.some((m) => m.updateAvailable)
-  const tooOld = joined && !core?.build
-  const running = run?.phase === "installing" || run?.phase === "restarting"
-  const addable = readOnly ? [] : core?.addable ?? []
-  const offline = st.label === "Offline"
-  const isMaster = h.members.some((m) => m.role === "master")
-  const tile = instanceTile(isMaster)
-  // Every action on the machine, in its kebab menu. Update shows only when
-  // there is something to install (or a run to follow); a too-old core shows
-  // it off, with how to recover.
-  const actions: MenuAction[] = []
-  if (h.self || joined) {
-    actions.push({ label: "Rename", aria: `Rename ${name}`, icon: EditIcon, run: () => onRename(h),
-      disabled: tooOld || offline,
-      title: tooOld ? "This instance runs a Cortex too old to rename itself: update it first." : offline ? "Offline." : undefined })
-  }
-  if (h.self || joined) {
-    actions.push({ label: "Refresh specs", aria: `Refresh specs of ${name}`, icon: RefreshIcon, run: () => onRefreshSpecs(h),
-      disabled: tooOld || offline,
-      title: "Specs are read once and kept; read them again after a kernel or hardware change." })
-  }
-  if (h.self) {
-    actions.push({ label: "Manage", aria: "Manage in Services > Cortex", icon: SettingsIcon, to: "/control-panel/services?filter=cortex" })
-  }
-  // The machine itself, restarted or shut down: the one serving this page
-  // always (a node's own UI included), another only through the master.
-  const power: MenuAction[] = []
-  if (h.self || (joined && !readOnly)) {
-    const off = !h.self && (tooOld || offline)
-    const why = tooOld ? "This instance runs a Cortex too old for this: update it first." : "Offline."
-    power.push({ label: "Restart", aria: `Restart ${name}`, icon: RestartIcon, run: () => onPower(h, "reboot"),
-      disabled: off, title: off ? why : undefined })
-    power.push({ label: "Shut down", aria: `Shut down ${name}`, icon: PowerIcon, run: () => onPower(h, "poweroff"),
-      tone: "danger", disabled: off, title: off ? why : undefined })
-  }
-  if (!h.self && node && joined && (outdated || running || tooOld)) {
-    actions.push({ label: running ? "Updating" : "Update", aria: `Update ${node}`, icon: running ? LoadingIcon : UpdateIcon, spin: running,
-      run: () => onUpdate(h), tone: "warn", disabled: tooOld || running || offline,
-      title: tooOld ? "This instance runs a Cortex too old to update itself: unlink it and join it again once." : offline ? "Offline: it updates once it answers again." : undefined })
-  }
-  if (readOnly) actions.length = 0
-  actions.push(...power)
-  if (!h.self && node && !readOnly) {
-    actions.push({ label: "Unlink", aria: `Unlink ${node}`, icon: DeleteIcon, run: () => onUnlink(h), tone: "danger" })
-  }
-  return (
-    <Panel className="flex flex-col gap-4" data-testid={`host-${h.key}`}>
-      <header className="flex items-start gap-3">
-        <span className="relative shrink-0" title={role}>
-          <GlyphTile icon={tile.icon} hue={tile.hue} size="lg" />
-          {isMaster && (
-            <span className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-amber-400 text-amber-950 ring-2 ring-background"
-              aria-label="Master" role="img">
-              <Icon icon={MasterIcon} size={11} />
-            </span>
-          )}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <h3 className="truncate text-base font-medium text-foreground">{name}</h3>
-            {/* The instance serving this page is up by definition: only the
-                others show a heartbeat. */}
-            {!h.self && <Heartbeat tone={st.tone} label={st.label} />}
-          </div>
-          <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
-            {addr && <span className="whitespace-nowrap font-mono" data-testid="instance-address">{addr}</span>}
-            {up > 0 && (
-              <span className="flex items-center gap-1 whitespace-nowrap num" title={`Machine up for ${formatUptime(up)}`} data-testid="instance-uptime">
-                <Icon icon={ClockIcon} size={12} />
-                {formatUptime(up)}
-              </span>
-            )}
-          </div>
-        </div>
-        <ActionsMenu name={name} actions={actions} flag={outdated && !running ? "Update available" : undefined} />
-      </header>
-      {run && <UpdateProgress run={run} onDismiss={() => onDismissRun(run.node)} />}
-      <SpecsGrid specs={specs} />
-      {/* A node knows its own services, not the master's. */}
-      {!(readOnly && !h.self) && <section aria-label={`Services on ${name}`} className="flex flex-col gap-2">
-        <h4 className="flex items-center gap-2 text-2xs font-medium text-muted-foreground">
-          Services
-          <span className="rounded-md bg-muted px-1.5 py-0.5 text-2xs font-medium num text-foreground" aria-label={`${services.length} services`}>{services.length}</span>
-          {addable.length > 0 && (
-            <span className="ml-auto flex gap-1">
-              {addable.map((mod) => (
-                <Button key={mod} size="sm" variant="outline" className="h-6 rounded-lg px-2 text-2xs" aria-label={`Add ${mod} to ${name}`} onClick={() => onAdd(h, mod)}>
-                  <Icon icon={PlusIcon} size={12} />
-                  {SERVICE[mod]?.label ?? mod}
-                </Button>
-              ))}
-            </span>
-          )}
-        </h4>
-        {services.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No modules: this instance runs the core only.</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {services.map((m) => (
-              <ServiceTile key={m.name} m={m} sync={sync?.nodes.find((n) => n.node === m.name)} onRestore={onRestore} onRemove={(x) => onRemove(h, x)} />
-            ))}
-          </ul>
-        )}
-      </section>}
-    </Panel>
   )
 }
 
@@ -488,57 +129,6 @@ export function JoinSteps({ ticket, onJoined }: { ticket: JoinTicket; onJoined: 
   )
 }
 
-// UPDATE_STEPS are the steps of an update the card shows, in order.
-const UPDATE_STEPS: { phase: UpdateRun["phase"]; label: (r: UpdateRun) => string }[] = [
-  { phase: "installing", label: (r) => r.programs.length > 0 ? `Programs downloaded and checked (${r.programs.join(", ")})` : "Downloading and checking the programs" },
-  { phase: "restarting", label: (r) => `Restarting ${r.node}'s services` },
-  { phase: "done", label: () => "Back online on the new build" },
-]
-
-// UpdateProgress follows one update inside its card: each step pending,
-// running or done, the time it took, and the reason when it failed.
-function UpdateProgress({ run, onDismiss }: { run: UpdateRun; onDismiss: () => void }) {
-  const [now, setNow] = useState(() => Date.now())
-  const live = run.phase === "installing" || run.phase === "restarting"
-  useEffect(() => {
-    if (!live) return
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [live])
-  const at = UPDATE_STEPS.findIndex((x) => x.phase === run.phase)
-  // A failure stops at the step that was running.
-  const failedAt = run.phase === "failed" ? (run.programs.length > 0 ? 1 : 0) : -1
-  return (
-    <section aria-label="Update progress" role="status"
-      className={cn("flex flex-col gap-2 rounded-lg p-3 text-xs ring-1",
-        run.phase === "failed" ? "bg-danger/5 ring-danger/25" : run.phase === "done" ? "bg-success/5 ring-success/25" : "bg-muted/40 ring-line")}>
-      <div className="flex items-center gap-2 font-medium text-foreground">
-        {run.phase === "done" ? "Updated" : run.phase === "failed" ? "Update failed" : "Updating"}
-        <span className="num text-muted-foreground" data-testid="update-elapsed">{elapsed(run, now)}</span>
-        {!live && (
-          <Button size="sm" variant="ghost" className="ml-auto h-6 rounded-lg px-2 text-2xs" onClick={onDismiss}>Dismiss</Button>
-        )}
-      </div>
-      <ol className="flex flex-col gap-1.5">
-        {UPDATE_STEPS.map((step, i) => {
-          const state = failedAt >= 0
-            ? (i < failedAt ? "done" : i === failedAt ? "failed" : "pending")
-            : run.phase === "done" || i < at ? "done" : i === at ? "running" : "pending"
-          return (
-            <li key={step.phase} className={cn("flex items-center gap-2", state === "pending" && "text-muted-foreground")} data-state={state}>
-              {state === "running" && <Icon icon={LoadingIcon} size={13} className="animate-spin text-brand" />}
-              {state === "done" && <Icon icon={CheckIcon} size={13} className="text-success" />}
-              {state === "failed" && <Icon icon={AlertIcon} size={13} className="text-danger" />}
-              {state === "pending" && <span className="mx-1 size-[5px] rounded-full bg-muted-foreground/40" />}
-              {step.label(run)}
-            </li>
-          )
-        })}
-      </ol>
-      {run.error && <p className="text-danger" role="alert">{run.error}</p>}
-    </section>
-  )
-}
 
 // HOSTNAME is a valid machine name: lowercase letters, digits and dashes, up
 // to 63 (the API checks it again).
@@ -794,6 +384,15 @@ export function NodesPage() {
     }
   }
 
+  // The summary: machines, how many answer, the modules they serve and how
+  // many instances wait for an update.
+  const masters = hosts.filter((h) => h.members.some((m) => m.role === "master")).length
+  const online = hosts.filter((h) => h.self || instanceTone(h).label !== "Offline").length
+  const modules = hosts.flatMap((h) => h.members.filter((m) => serviceKind(m) !== "core"))
+  const down = modules.filter((m) => m.state !== "online").length
+  const drift = sync ? sync.nodes.filter((n) => !n.error && n.datasets.some((d) => d.state !== "in-sync")).length : 0
+  const behind = hosts.filter((h) => h.members.some((m) => m.updateAvailable)).length
+
   const uninstall = unlinking?.members.find((m) => m.uninstall)?.uninstall ?? ""
   const doUnlink = async () => {
     if (!unlinking) return
@@ -911,6 +510,17 @@ export function NodesPage() {
             </Button>
           </>
         )}
+      </div>
+      <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="nodes-summary">
+        <FigureStrip>
+          <Figure label="Instances" value={hosts.length} sub={`${masters} master, ${hosts.length - masters} node${hosts.length - masters === 1 ? "" : "s"}`} />
+          <Figure label="Online" value={`${online} / ${hosts.length}`} sub={online === hosts.length ? "every machine answers" : `${hosts.length - online} not answering`}
+            tone={online === hosts.length ? "ok" : "bad"} testId="nodes-online" />
+          <Figure label="Services" value={modules.length} sub={down > 0 ? `${down} not answering` : drift > 0 ? `${drift} out of sync` : "all answering"}
+            tone={down > 0 ? "bad" : drift > 0 ? "warn" : "ok"} testId="nodes-services" />
+          <Figure label="Updates" value={behind} sub={behind > 0 ? "behind the master's build" : "all on the master's build"}
+            tone={behind > 0 ? "warn" : "ok"} testId="nodes-updates" />
+        </FigureStrip>
       </div>
       {error && <p className="text-sm text-danger" role="alert">{error}</p>}
       {notice && <p className="text-sm text-muted-foreground" role="status">{notice}</p>}

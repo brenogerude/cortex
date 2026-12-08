@@ -349,9 +349,6 @@ export async function setSataCap(id: string, req: { limit: string; confirm: stri
 export async function setBridgeMode(id: string, mode: "auto" | "usb-storage"): Promise<DisksData> {
   return disksCall("PUT", `/api/usb-bridges/${encodeURIComponent(id)}`, { mode })
 }
-export async function renameBay(no: number, label: string): Promise<DisksData> {
-  return disksCall("PATCH", `/api/bays/${no}`, { label })
-}
 export async function locateDisk(id: string): Promise<number> {
   const res = await send("POST", `/api/disks/${encodeURIComponent(id)}/locate`)
   if (res.status === 409) throw new Error("Locate is already running for this disk")

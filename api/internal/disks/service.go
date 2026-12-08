@@ -188,11 +188,6 @@ func (s *Service) Update(id string, p Patch) (types.DisksData, error) {
 	return s.commit(s.reg.Update(id, p))
 }
 
-// RenameBay relabels a bay.
-func (s *Service) RenameBay(no int, label string) (types.DisksData, error) {
-	return s.commit(s.reg.RenameBay(no, label))
-}
-
 // Forget drops a detached disk from the registry.
 func (s *Service) Forget(id string) (types.DisksData, error) {
 	s.ensureObserved()

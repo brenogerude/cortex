@@ -107,7 +107,11 @@ func TestUpdateValidation(t *testing.T) {
 				t.Fatalf("alias = %q", d.Alias)
 			}
 		}},
-		{name: "alias taken (case-insensitive)", patch: Patch{Alias: ptr("disk 2")}, wantErr: "invalid"},
+		{name: "alias shared with another disk", patch: Patch{Alias: ptr("Disk 2")}, check: func(t *testing.T, d types.DiskEntry) {
+			if d.Alias != "Disk 2" {
+				t.Fatalf("alias = %q", d.Alias)
+			}
+		}},
 		{name: "empty alias", patch: Patch{Alias: ptr(" ")}, wantErr: "invalid"},
 		{name: "control char", patch: Patch{Alias: ptr("a\x01b")}, wantErr: "invalid"},
 		{name: "tags cleaned and sorted", patch: Patch{Tags: ptr([]string{"Backup", "primary", "backup", ""})}, check: func(t *testing.T, d types.DiskEntry) {
@@ -190,9 +194,6 @@ func TestBayErrors(t *testing.T) {
 	r.Observe(nil, t0.Add(time.Minute))
 	if _, err := r.Update(id, Patch{BayNo: ptr(1)}); !errors.Is(err, ErrNotPresent) {
 		t.Fatalf("detached: want ErrNotPresent, got %v", err)
-	}
-	if _, err := r.RenameBay(9, "x"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("rename unknown bay: want ErrNotFound, got %v", err)
 	}
 }
 

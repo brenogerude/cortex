@@ -507,11 +507,10 @@ func (r *Registry) Update(id string, p Patch) (types.DisksData, error) {
 		if err := checkText("alias", a, 1, 40, false); err != nil {
 			return types.DisksData{}, err
 		}
-		for ident, other := range r.disks {
-			if ident != rec.Identity && strings.EqualFold(other.Alias, a) {
-				return types.DisksData{}, invalid("alias %q is already used", a)
-			}
-		}
+		// Names need not be unique: identical drives may share a model name.
+		// The record is keyed by the disk's identity (WWN or serial), never by
+		// its name, and every place that must tell two disks apart shows the
+		// device next to the name.
 		next.Alias = a
 	}
 	if p.Notes != nil {
@@ -584,22 +583,6 @@ func (r *Registry) bindBayLocked(id string, no int) error {
 	}
 	r.bays[no] = &bay{No: no, Label: label, ByPath: l.ByPath}
 	return nil
-}
-
-// RenameBay sets a bay's label.
-func (r *Registry) RenameBay(no int, label string) (types.DisksData, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	b, ok := r.bays[no]
-	if !ok {
-		return types.DisksData{}, ErrNotFound
-	}
-	label = strings.TrimSpace(label)
-	if err := checkText("label", label, 1, 40, false); err != nil {
-		return types.DisksData{}, err
-	}
-	b.Label = label
-	return r.viewLocked(r.countsLocked()), nil
 }
 
 // Forget removes a disk that is no longer attached from the registry.

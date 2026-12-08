@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { DiskItem } from "@/components/molecules/disk-item"
-import { BayMap } from "@/components/organisms/bay-map"
 import { DiskPowerDialog } from "@/components/organisms/disk-power-dialog"
 import type { DiskEntry, DiskPowerRequest, DiskPowerResult } from "@/lib/types"
 
@@ -52,12 +51,14 @@ describe("DiskItem power button", () => {
     const off = vi.fn()
     const wake = vi.fn()
     render(<DiskItem disk={d} onPowerOff={off} onWake={wake} />)
+    fireEvent.click(screen.getByLabelText("Show details of Backup"))
     fireEvent.click(screen.getByLabelText(label))
     expect((fires === "off" ? off : wake).mock.calls.length).toBe(1)
   })
 
   it("GIVEN an SSD: WHEN rendered -> THEN there is no power button", () => {
     render(<DiskItem disk={disk({ rotational: false }, { supported: false })} onPowerOff={() => {}} onWake={() => {}} />)
+    fireEvent.click(screen.getByLabelText("Show details of Backup"))
     expect(screen.queryByLabelText("Spin down Backup")).toBeNull()
   })
 })
@@ -100,22 +101,4 @@ describe("DiskPowerDialog pool guard", () => {
       }
     },
   )
-})
-
-describe("BayMap batch power", () => {
-  const bays = [
-    { no: 1, label: "Bay 1", byPath: "p1", diskId: "a" },
-    { no: 2, label: "Bay 2", byPath: "p2", diskId: "b" },
-  ]
-  const testCases = [
-    { given: "all bay disks spinning", disks: [disk(), disk({ id: "b" })], off: true, wake: false },
-    { given: "all bay disks asleep", disks: [disk({}, { state: "standby" }), disk({ id: "b" }, { state: "sleeping" })], off: false, wake: true },
-    { given: "a mix", disks: [disk(), disk({ id: "b" }, { state: "standby" })], off: true, wake: true },
-  ]
-  it.each(testCases)("GIVEN $given: WHEN rendered -> THEN power off=$off, wake=$wake", ({ disks, off, wake }) => {
-    render(<BayMap bays={bays} disks={disks} onPowerOff={() => {}} onWake={() => {}} />)
-    expect(!!screen.queryByRole("button", { name: /Power off all bays/ })).toBe(off)
-    expect(!!screen.queryByRole("button", { name: /Wake all bays/ })).toBe(wake)
-    expect(screen.getAllByTestId("power-indicator")).toHaveLength(2)
-  })
 })

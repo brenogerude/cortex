@@ -94,20 +94,20 @@ export function DiskEditDialog({
             <Input id="disk-alias" value={alias} maxLength={40} onChange={(e) => setAlias(e.target.value)} className="rounded-lg" />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="disk-bay">Bay number</Label>
+            <Label htmlFor="disk-bay">Bay slot</Label>
             <Input
               id="disk-bay"
               type="number"
               min={1}
               max={64}
-              placeholder={canBind ? "not in a bay" : "attach the disk to set its bay"}
+              placeholder={canBind ? "not in the bay" : "attach the disk to set its slot"}
               disabled={!canBind}
               value={bay}
               onChange={(e) => setBay(e.target.value)}
               className="rounded-lg"
             />
             <p className="text-xs text-muted-foreground">
-              The bay is tied to the port this disk is plugged into, so a replacement disk in the same slot keeps the bay.
+              The slot is tied to the port this disk is plugged into, so a replacement disk in the same slot keeps it.
             </p>
           </div>
           <fieldset className="flex flex-col gap-2" data-testid="power-policy">

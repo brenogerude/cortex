@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -17,7 +16,6 @@ import (
 // DiskService is the disk registry's write path, implemented by disks.Service.
 type DiskService interface {
 	Update(id string, p disks.Patch) (types.DisksData, error)
-	RenameBay(no int, label string) (types.DisksData, error)
 	Forget(id string) (types.DisksData, error)
 	Locate(id string) error
 	Power(ctx context.Context, ids []string, r types.DiskPowerRequest) (types.DiskPowerResult, error)
@@ -42,7 +40,6 @@ func registerDisks(api *gin.RouterGroup, h *handlers) {
 	api.POST("/disks/:id/locate", h.locateDisk)
 	api.POST("/disks/:id/power", h.powerDisk)
 	api.POST("/bays/power", h.powerBays)
-	api.PATCH("/bays/:no", h.renameBay)
 	api.PUT("/usb-bridges/:id", h.setBridgeMode)
 	api.POST("/disks/:id/sata-speed", h.setSataCap)
 	api.POST("/kernel-events/seen", func(c *gin.Context) {
@@ -98,19 +95,6 @@ func (h *handlers) locateDisk(c *gin.Context) {
 	default:
 		respondDisks(c, types.DisksData{}, err)
 	}
-}
-
-func (h *handlers) renameBay(c *gin.Context) {
-	no, err := strconv.Atoi(c.Param("no"))
-	var body struct {
-		Label string `json:"label"`
-	}
-	if err != nil || c.ShouldBindJSON(&body) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
-		return
-	}
-	v, err := h.disks.RenameBay(no, body.Label)
-	respondDisks(c, v, err)
 }
 
 func (h *handlers) powerDisk(c *gin.Context) {

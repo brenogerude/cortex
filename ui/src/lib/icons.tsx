@@ -14,7 +14,6 @@ import {
   Power,
   ArrowDown,
   ArrowLeft,
-  ArrowRight,
   ArrowUp,
   Brain,
   CalendarClock,
@@ -104,7 +103,6 @@ export const ChevronRightIcon = ChevronRight
 export const AlertCircleIcon = CircleAlert
 export const ArrowDownIcon = ArrowDown
 export const ArrowLeftIcon = ArrowLeft
-export const ArrowRightIcon = ArrowRight
 export const ArrowUpIcon = ArrowUp
 export const CancelCircleIcon = CircleX
 export const CopyIcon = Copy

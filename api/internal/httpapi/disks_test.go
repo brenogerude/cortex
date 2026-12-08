@@ -18,9 +18,8 @@ type fakeDisks struct{ err error }
 func (f fakeDisks) Update(string, disks.Patch) (types.DisksData, error) {
 	return types.DisksData{}, f.err
 }
-func (f fakeDisks) RenameBay(int, string) (types.DisksData, error) { return types.DisksData{}, f.err }
-func (f fakeDisks) Forget(string) (types.DisksData, error)         { return types.DisksData{}, f.err }
-func (f fakeDisks) Locate(string) error                            { return f.err }
+func (f fakeDisks) Forget(string) (types.DisksData, error) { return types.DisksData{}, f.err }
+func (f fakeDisks) Locate(string) error                    { return f.err }
 func (f fakeDisks) Power(context.Context, []string, types.DiskPowerRequest) (types.DiskPowerResult, error) {
 	return types.DiskPowerResult{Confirm: "PROBOX"}, f.err
 }
@@ -65,7 +64,6 @@ func TestDiskRoutesErrorMapping(t *testing.T) {
 		{"power on SSD", disks.InvalidError{Msg: "not a spinning disk"}, "POST", "/api/disks/abc/power", map[string]any{"action": "standby"}, 400},
 		{"power internal error hidden", errFake("boom"), "POST", "/api/bays/power", map[string]any{"action": "standby"}, 500},
 		{"bays power ok", nil, "POST", "/api/bays/power", map[string]any{"action": "wake"}, 200},
-		{"rename bay bad number", nil, "PATCH", "/api/bays/x", map[string]any{"label": "a"}, 400},
 		{"forget", nil, "DELETE", "/api/disks/abc", nil, 200},
 		{"forget attached disk refused", disks.InvalidError{Msg: "an attached disk cannot be forgotten"}, "DELETE", "/api/disks/abc", nil, 400},
 		{"forget unknown disk", disks.ErrNotFound, "DELETE", "/api/disks/abc", nil, 404},

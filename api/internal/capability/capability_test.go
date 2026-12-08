@@ -118,7 +118,6 @@ func TestKindAndServes(t *testing.T) {
 		{"a joined core", "the master adds a module", "internal: it serves it", nil, nil, "/api/node/modules/opi5-network", Internal, true},
 		{"any node", "a path merely starting with node", "not internal", nil, nil, "/api/nodes", MasterOnly, false},
 		{"a joined core with no module", "the master restarts it", "internal: it serves it", nil, nil, "/api/power", Internal, true},
-		{"a node with disks and no storage module", "a bay is renamed", "its disks baseline serves it", []string{"network"}, []string{"disks"}, "/api/bays/2", Baseline, true},
 		{"a node with disks", "all bays are powered", "its disks baseline serves it", nil, []string{"disks"}, "/api/bays/power", Baseline, true},
 		{"an agent", "the agents list is asked", "master only", []string{"network", "storage"}, []string{"disks"}, "/api/agents", MasterOnly, false},
 		{"an agent", "the event stream is asked", "master only", []string{"network"}, nil, "/api/events", MasterOnly, false},

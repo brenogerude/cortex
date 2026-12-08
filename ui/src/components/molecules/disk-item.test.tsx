@@ -1,7 +1,6 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import { BayMap } from "@/components/organisms/bay-map"
 import type { DiskEntry } from "@/lib/types"
 
 import { DiskItem } from "./disk-item"
@@ -82,7 +81,7 @@ describe("DiskItem power line", () => {
 describe("DiskItem", () => {
   const testCases = [
     { given: "an attached disk", d: disk(), expectText: "38\u00B0C" },
-    { given: "an attached disk in a bay", d: disk(), expectText: "Bay 2" },
+    { given: "an attached disk in a bay", d: disk(), expectText: "Bay - Slot 2" },
     { given: "a detached disk", d: disk({ present: false, device: "" }), expectText: "Missing" },
   ]
   it.each(testCases)("GIVEN $given: WHEN rendered -> THEN shows $expectText", ({ d, expectText }) => {
@@ -96,6 +95,7 @@ describe("DiskItem", () => {
     { given: "a detached disk with a forget handler", d: disk({ present: false, device: "" }), onForget: true, forget: true },
   ])("GIVEN $given: WHEN rendered -> THEN offers edit, forget shown = $forget", ({ d, onForget, forget }) => {
     render(<DiskItem disk={d} onEdit={() => {}} onRename={async () => {}} onForget={onForget ? () => {} : undefined} />)
+    if (d.present) fireEvent.click(screen.getByRole("button", { name: "Show details of Parity" }))
     expect(screen.getByRole("button", { name: "Edit Parity" })).toBeDefined()
     expect(screen.queryByRole("button", { name: "Forget Parity" }) !== null).toBe(forget)
     expect(screen.queryByRole("button", { name: /delete|remove/i })).toBeNull()
@@ -116,13 +116,38 @@ describe("DiskItem", () => {
   })
 })
 
-describe("BayMap", () => {
+describe("DiskItem actions", () => {
   it.each([
-    { given: "an occupied bay", diskId: "abc123" },
-    { given: "an empty bay", diskId: "" },
-  ])("GIVEN $given: WHEN rendered -> THEN has rename and no remove button", ({ diskId }) => {
-    render(<BayMap bays={[{ no: 2, label: "Bay 2", byPath: "usb-0:1", diskId }]} disks={[disk()]} />)
-    expect(screen.getByRole("button", { name: "Rename Bay 2" })).toBeDefined()
-    expect(screen.queryByRole("button", { name: /remove|delete/i })).toBeNull()
+    { given: "an attached disk", d: disk(), onCard: false },
+    { given: "a detached disk", d: disk({ present: false, device: "" }), onCard: true },
+  ])("GIVEN $given: WHEN rendered -> THEN edit on the card = $onCard and no power or locate on the card", ({ d, onCard }) => {
+    render(<DiskItem disk={d} onEdit={() => {}} onLocate={() => {}} onPowerOff={() => {}} />)
+    expect(screen.queryByRole("button", { name: "Edit Parity" }) !== null).toBe(onCard)
+    expect(screen.queryByRole("button", { name: "Locate Parity" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Spin down Parity" })).toBeNull()
+  })
+
+  it("GIVEN an attached disk: WHEN its details open -> THEN edit, blink and spin down sit in the sheet", () => {
+    render(<DiskItem disk={disk()} onEdit={() => {}} onLocate={() => {}} onPowerOff={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Show details of Parity" }))
+    const bar = screen.getByTestId("disk-actions")
+    expect(bar.textContent).toContain("Edit")
+    expect(bar.textContent).toContain("Blink LED")
+    expect(bar.textContent).toContain("Spin down")
+  })
+})
+
+describe("DiskItem details sheet", () => {
+  it.each([
+    { given: "an attached disk", d: disk(), expectText: "X1Y2", button: true },
+    { given: "a detached disk", d: disk({ present: false, device: "" }), expectText: "", button: false },
+  ])("GIVEN $given: WHEN the details button is clicked -> THEN the sheet shows the serial ($button)", ({ d, expectText, button }) => {
+    render(<DiskItem disk={d} />)
+    const open = screen.queryByRole("button", { name: "Show details of Parity" })
+    expect(open !== null).toBe(button)
+    if (!open) return
+    expect(screen.queryByTestId("disk-details")).toBeNull()
+    fireEvent.click(open)
+    expect(screen.getByTestId("disk-details").textContent).toContain(expectText)
   })
 })

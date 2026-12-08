@@ -29,9 +29,9 @@ import { cn } from "@/lib/utils"
 import type { NodeInfo, NodeSummary, State } from "@/lib/types"
 
 
-// WIDE sections are tables and canvases: they take the full content width
-// instead of the centered column that keeps cards and forms readable.
-const WIDE = new Set(["services", "firewall", "topology"])
+// WIDE sections are canvases: they take the full content width instead of
+// the centered column every other section uses, tables included.
+const WIDE = new Set(["topology"])
 
 // SectionNav is the list of sections, shared by the desktop rail and the
 // mobile drawer. onNavigate closes the drawer after a pick. collapsed (the

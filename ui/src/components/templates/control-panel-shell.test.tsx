@@ -27,6 +27,8 @@ function renderAt(path: string, snapshot: ResourceSnapshot | null = null) {
           <Route path="backup" element={<p>backup page</p>} />
           <Route path="storage" element={<p>storage page</p>} />
           <Route path="firewall" element={<p>firewall page</p>} />
+          <Route path="services" element={<p>services page</p>} />
+          <Route path="topology" element={<p>topology page</p>} />
           <Route path="scheduler" element={<HeaderActions><button type="button">Add job</button></HeaderActions>} />
         </Route>
       </Routes>
@@ -182,8 +184,12 @@ describe("ControlPanelShell layout", () => {
       path: "/control-panel/disks", stored: null, click: true, collapsed: true, wide: false },
     { given: "a stored collapsed rail", when: "the expand button is pressed", then: "the sidebar expands and the choice is stored",
       path: "/control-panel/disks", stored: "collapsed", click: true, collapsed: false, wide: false },
-    { given: "a stored collapsed rail", when: "Firewall is open", then: "the rail stays collapsed, the wide section spans the width",
-      path: "/control-panel/firewall", stored: "collapsed", click: false, collapsed: true, wide: true },
+    { given: "a stored collapsed rail", when: "Topology is open", then: "the rail stays collapsed, the canvas spans the width",
+      path: "/control-panel/topology", stored: "collapsed", click: false, collapsed: true, wide: true },
+    { given: "no stored choice", when: "Firewall is open", then: "its tables stay in the centered column",
+      path: "/control-panel/firewall", stored: null, click: false, collapsed: false, wide: false },
+    { given: "no stored choice", when: "Services is open", then: "its table stays in the centered column",
+      path: "/control-panel/services", stored: null, click: false, collapsed: false, wide: false },
   ]
   it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ path, stored, click, collapsed, wide }) => {
     if (stored) localStorage.setItem("cortex.sidebar", stored)

@@ -34,6 +34,9 @@ type AgentInfo struct {
 	// HostUptimeSec is how long the machine has been up (/proc/uptime), as
 	// opposed to UptimeSec, this process's. 0: not reported (older Cortex).
 	HostUptimeSec int64 `json:"hostUptimeSec,omitempty"`
+	// CPUTempC is the CPU (or SoC) temperature in degrees C at the last
+	// sample. 0: not reported (no sensor, or an older Cortex).
+	CPUTempC int `json:"cpuTempC,omitempty"`
 	// Net is each interface's traffic rate at the last poll.
 	Net []NetIface `json:"net,omitempty"`
 	// Specs is what the agent's machine is, as it reported it (nil until it
@@ -47,15 +50,15 @@ type AgentInfo struct {
 // HostSpecs is what a machine is, read by that machine itself (lib/host):
 // empty strings for what it does not have or could not tell.
 type HostSpecs struct {
-	OS       string `json:"os"`     // PRETTY_NAME of /etc/os-release
-	Kernel   string `json:"kernel"` // kernel release
-	Arch     string `json:"arch"`   // uname -m
-	Board    string `json:"board"`  // device-tree model, else the DMI product
+	OS     string `json:"os"`     // PRETTY_NAME of /etc/os-release
+	Kernel string `json:"kernel"` // kernel release
+	Arch   string `json:"arch"`   // uname -m
+	Board  string `json:"board"`  // device-tree model, else the DMI product
 	// Form is the machine's shape: "board" (a device-tree single-board
 	// computer), else from the DMI chassis type "desktop", "laptop" or
 	// "server"; "" when the host says nothing.
-	Form string `json:"form"`
-	CPU      string `json:"cpu"`    // model name, or the SoC and its core clusters
+	Form     string `json:"form"`
+	CPU      string `json:"cpu"` // model name, or the SoC and its core clusters
 	Cores    int    `json:"cores"`
 	MemBytes int64  `json:"memBytes"`
 	// GPU, NPU and VPU name each accelerator with its kernel driver.

@@ -107,6 +107,7 @@ func (s *Server) Status(context.Context, *rpc.StatusRequest) (*rpc.StatusReply, 
 	if s.Telemetry != nil {
 		t := s.Telemetry()
 		r.CPUPct, r.MemUsedBytes, r.MemTotalBytes = t.Cpu.OverallPct, t.Mem.UsedBytes, t.Mem.TotalBytes
+		r.CPUTempC = t.CpuTempC
 		for _, n := range t.Net {
 			r.Net = append(r.Net, rpc.NetRate{Iface: n.Iface, RxBps: n.RxBps, TxBps: n.TxBps})
 		}

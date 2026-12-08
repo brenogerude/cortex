@@ -579,7 +579,7 @@ func (s *Service) pollOne(ctx context.Context, name string) {
 		l.info.State, l.info.Error = "online", ""
 		l.info.LastSeen = s.d.Now().UTC().Format(time.RFC3339)
 		l.info.CPUPct, l.info.MemUsedBytes, l.info.MemTotalBytes, l.info.UptimeSec = st.CPUPct, st.MemUsedBytes, st.MemTotalBytes, st.UptimeSec
-		l.info.HostUptimeSec = st.HostUptimeSec
+		l.info.HostUptimeSec, l.info.CPUTempC = st.HostUptimeSec, st.CPUTempC
 		l.info.LatencyMs = int((rtt + 500*time.Microsecond) / time.Millisecond)
 		l.info.Net = nil
 		for _, n := range st.Net {
@@ -736,7 +736,7 @@ func (s *Service) Nodes() types.NodesData {
 		i := l.info
 		self.Address, self.State, self.LatencyMs, self.LastSeen, self.Error = i.Address, i.State, i.LatencyMs, i.LastSeen, i.Error
 		self.CPUPct, self.MemUsedBytes, self.MemTotalBytes, self.UptimeSec = i.CPUPct, i.MemUsedBytes, i.MemTotalBytes, i.UptimeSec
-		self.HostUptimeSec = i.HostUptimeSec
+		self.HostUptimeSec, self.CPUTempC = i.HostUptimeSec, i.CPUTempC
 		self.Specs = i.Specs
 		if i.Net != nil {
 			self.Net = i.Net
@@ -802,7 +802,7 @@ func (s *Service) Nodes() types.NodesData {
 			UpdateAvailable: program[a.Name] != "" && s.updateAvailable(program[a.Name], a.Specs, a.Build),
 			Address:         a.Address, Capabilities: a.Capabilities, Baseline: b, Simulated: a.Simulated, State: a.State,
 			LatencyMs: a.LatencyMs, LastSeen: a.LastSeen, Error: a.Error, CPUPct: a.CPUPct,
-			MemUsedBytes: a.MemUsedBytes, MemTotalBytes: a.MemTotalBytes, UptimeSec: a.UptimeSec, HostUptimeSec: a.HostUptimeSec, Net: net, Specs: a.Specs})
+			MemUsedBytes: a.MemUsedBytes, MemTotalBytes: a.MemTotalBytes, UptimeSec: a.UptimeSec, HostUptimeSec: a.HostUptimeSec, CPUTempC: a.CPUTempC, Net: net, Specs: a.Specs})
 	}
 	return out
 }

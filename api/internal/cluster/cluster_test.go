@@ -62,7 +62,7 @@ func (p *inProcess) Start(_ context.Context, a Agent, _ string) error {
 	p.servers[a.Name] = serveLocal(p.t, a.Socket, &agentsrv.Server{Name: a.Name, Hostname: "testhost", Self: spec, Handler: h, Started: time.Now(),
 		Telemetry: func() types.ResourceSnapshot {
 			var s types.ResourceSnapshot
-			s.Cpu.OverallPct, s.Mem.UsedBytes, s.Mem.TotalBytes = 12, 100, 400
+			s.Cpu.OverallPct, s.Mem.UsedBytes, s.Mem.TotalBytes, s.CpuTempC = 12, 100, 400, 47
 			return s
 		}})
 	return nil
@@ -162,8 +162,13 @@ func TestLinkPollAndForward(t *testing.T) {
 		t.Fatal(err)
 	}
 	info := waitOnline(t, s, "gw")
-	if info.CPUPct != 12 || info.MemTotalBytes != 400 || info.Hostname != "testhost" || info.Version == "" || !info.Simulated {
+	if info.CPUPct != 12 || info.MemTotalBytes != 400 || info.CPUTempC != 47 || info.Hostname != "testhost" || info.Version == "" || !info.Simulated {
 		t.Fatalf("status = %+v", info)
+	}
+	for _, n := range s.Nodes().Nodes {
+		if n.Name == "gw" && n.CPUTempC != 47 {
+			t.Fatalf("summary temperature = %d, want 47", n.CPUTempC)
+		}
 	}
 	if a, on := reg.Remote(node.Network); a != "gw" || !on {
 		t.Fatalf("network binding = %q %v", a, on)

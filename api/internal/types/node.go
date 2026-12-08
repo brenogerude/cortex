@@ -63,6 +63,9 @@ type NodeSummary struct {
 	// HostUptimeSec is how long the machine has been up (/proc/uptime), as
 	// opposed to UptimeSec, this process's. 0: not reported (older Cortex).
 	HostUptimeSec int64 `json:"hostUptimeSec,omitempty"`
+	// CPUTempC is the CPU (or SoC) temperature in degrees C at the last
+	// sample. 0: not reported (no sensor, or an older Cortex).
+	CPUTempC int `json:"cpuTempC,omitempty"`
 	// Net is each interface's traffic rate at the last poll.
 	Net []NetIface `json:"net"`
 	// Specs is what the machine is (see HostSpecs); nil until reported.

@@ -53,6 +53,11 @@ export interface AgentInfo {
    */
   hostUptimeSec?: number /* int64 */;
   /**
+   * CPUTempC is the CPU (or SoC) temperature in degrees C at the last
+   * sample. 0: not reported (no sensor, or an older Cortex).
+   */
+  cpuTempC?: number /* int */;
+  /**
    * Net is each interface's traffic rate at the last poll.
    */
   net?: NetIface[];
@@ -1610,6 +1615,11 @@ export interface NodeSummary {
    * opposed to UptimeSec, this process's. 0: not reported (older Cortex).
    */
   hostUptimeSec?: number /* int64 */;
+  /**
+   * CPUTempC is the CPU (or SoC) temperature in degrees C at the last
+   * sample. 0: not reported (no sensor, or an older Cortex).
+   */
+  cpuTempC?: number /* int */;
   /**
    * Net is each interface's traffic rate at the last poll.
    */

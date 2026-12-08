@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { HeaderActions } from "@/components/molecules/header-actions"
+import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { Panel } from "@/components/atoms/panel"
+import { DepRow, DepSheet } from "@/components/molecules/dep-item"
+import { HeaderActions } from "@/components/molecules/header-actions"
+import { Pager } from "@/components/molecules/pager"
+import { SectionHead } from "@/components/molecules/section-head"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -12,10 +17,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { DepsError, dismissDepsJob, getDeps, installDeps, uninstallDeps } from "@/lib/api"
-import { ACTION_LABEL, aptPreview, depState, GROUPS, jobRunning, packageFor, summarize, usedBy, type DepsAction } from "@/lib/deps"
-import { CancelCircleIcon, DeleteIcon, Icon, LoadingIcon, PackageIcon, RefreshIcon, RestartIcon } from "@/lib/icons"
+import { ACTION_LABEL, aptPreview, GROUPS, jobRunning, packageFor, summarize, type DepsAction } from "@/lib/deps"
+import { paginate } from "@/lib/health"
+import { CancelCircleIcon, DeleteIcon, Icon, LoadingIcon, PackageIcon, RefreshIcon, type IconGlyph } from "@/lib/icons"
+import type { TileHue } from "@/components/atoms/glyph-tile"
 import { toast } from "@/lib/toast"
 import type { Dependency, DepsData, DepsJob } from "@/lib/types"
 
@@ -25,6 +31,16 @@ type Ask = { items: Dependency[]; action: DepsAction }
 // read it backs off to POLL_MAX_MS and keeps trying.
 const POLL_MS = 1000
 const POLL_MAX_MS = 5000
+const PAGE = 10
+
+// GROUP_LOOK is each block's tile.
+const GROUP_LOOK: Record<string, { icon: IconGlyph; hue: TileHue }> = {
+  core: { icon: PackageIcon, hue: "blue" },
+  network: { icon: PackageIcon, hue: "green" },
+  storage: { icon: PackageIcon, hue: "purple" },
+  containers: { icon: PackageIcon, hue: "pink" },
+  leftover: { icon: DeleteIcon, hue: "orange" },
+}
 
 // JobPanel shows the running or last apt job with its output, kept scrolled
 // to the newest line while it runs. A finished job can be dismissed; lost
@@ -43,15 +59,18 @@ function JobPanel({ job, lost, dismissing, onDismiss }: {
   const label = job.state === "running" ? "Running" : job.state === "ok" ? "Done" : "Failed"
   return (
     <Panel className="flex flex-col gap-3" data-testid="job-panel">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-medium text-foreground">
-          {ACTION_LABEL[job.action as DepsAction] ?? "Install"}{" "}
-          <span className="font-mono">{job.packages.join(" ")}</span>
-        </h2>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <GlyphTile icon={job.action === "uninstall" ? DeleteIcon : PackageIcon} hue={job.state === "running" ? "blue" : job.state === "ok" ? "green" : "orange"} />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-sm leading-5 font-medium text-foreground">
+            {ACTION_LABEL[job.action as DepsAction] ?? "Install"}{" "}
+            <span className="font-mono">{job.packages.join(" ")}</span>
+          </h2>
+          <p className="micro num truncate">
+            {job.finished ? `Finished ${new Date(job.finished).toLocaleTimeString()}` : `Started ${new Date(job.started).toLocaleTimeString()}`}
+          </p>
+        </div>
         <StatusBadge tone={tone} pulse={job.state === "running"}>{label}</StatusBadge>
-        <span className="ml-auto num text-xs text-muted-foreground">
-          {job.finished ? `Finished ${new Date(job.finished).toLocaleTimeString()}` : `Started ${new Date(job.started).toLocaleTimeString()}`}
-        </span>
         {job.state !== "running" && (
           <Button size="sm" variant="ghost" className="rounded-lg" disabled={dismissing} onClick={onDismiss}>
             <Icon icon={CancelCircleIcon} size={14} />
@@ -85,6 +104,8 @@ export function DependenciesPage() {
   const [lost, setLost] = useState(false)
   const [dismissing, setDismissing] = useState(false)
   const lastJob = useRef<string>("")
+  const [pages, setPages] = useState<Record<string, number>>({})
+  const [detail, setDetail] = useState("")
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -173,22 +194,28 @@ export function DependenciesPage() {
 
   const items = data?.items ?? []
   const sum = summarize(items)
+  const open = items.find((d) => d.id === detail)
 
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        <p className="hidden text-xs text-muted-foreground lg:block" data-testid="deps-summary">
-        {data
-          ? `${sum.installed} of ${sum.total} installed${sum.requiredMissing ? `, ${sum.requiredMissing} required missing` : ", nothing required is missing"}` +
-          `${sum.leftover ? `, ${sum.leftover} left over` : ""}.` +
-          (data.system ? ` ${data.system}, ${data.arch}.` : "")
-          : ""}
-        </p>
         <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh dependencies">
           <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
           <span className="hidden sm:inline">Refresh</span>
         </Button>
       </HeaderActions>
+
+      {data && (
+        <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="deps-summary">
+          <FigureStrip>
+            <Figure label="Installed" value={`${sum.installed} of ${sum.total}`} sub="packages Cortex uses here" />
+            <Figure label="Required missing" value={String(sum.requiredMissing)} sub={sum.requiredMissing ? "install to run every feature" : "nothing required is missing"}
+              tone={sum.requiredMissing ? "bad" : "ok"} />
+            <Figure label="Left over" value={String(sum.leftover)} sub="installed, used by nothing here" tone={sum.leftover ? "warn" : "ok"} />
+            <Figure label="System" value={data.arch || "-"} sub={data.system || "unknown"} />
+          </FigureStrip>
+        </div>
+      )}
 
       {data?.job && (
         <JobPanel job={data.job} lost={lost} dismissing={dismissing} onDismiss={() => void dismiss(data.job!.id)} />
@@ -208,13 +235,10 @@ export function DependenciesPage() {
           // The block's bulk action: install what is missing, or purge every
           // leftover. One click, then the confirm dialog names them all.
           const bulk = leftover ? rows.filter((d) => d.canUninstall) : rows.filter((d) => d.canInstall)
+          const view = paginate(rows, pages[g.key] ?? 0, PAGE)
           return (
-            <Panel key={g.key} className="p-2" data-testid={`group-${g.key}`}>
-              <div className="flex flex-wrap items-start gap-2 px-2 pb-1 pt-2">
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-sm font-medium text-foreground">{g.label}</h2>
-                  <p className="text-xs text-muted-foreground">{g.hint}</p>
-                </div>
+            <Panel key={g.key} className="flex flex-col gap-4" data-testid={`group-${g.key}`}>
+              <SectionHead icon={GROUP_LOOK[g.key]?.icon ?? PackageIcon} hue={GROUP_LOOK[g.key]?.hue ?? "blue"} title={g.label} sub={g.hint}>
                 {bulk.length > 1 && (
                   <Button size="sm" variant={leftover ? "outline" : "secondary"} className={leftover ? "rounded-lg text-danger hover:text-danger" : "rounded-lg"}
                     disabled={running} onClick={() => setAsk({ items: bulk, action: leftover ? "uninstall" : "install" })}>
@@ -222,72 +246,17 @@ export function DependenciesPage() {
                     {leftover ? `Uninstall all (${bulk.length})` : `Install missing (${bulk.length})`}
                   </Button>
                 )}
-              </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Package</TableHead>
-                    <TableHead className="hidden sm:table-cell">State</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((d) => {
-                    const st = depState(d)
-                    return (
-                      <TableRow key={d.id} data-testid="dep-row">
-                        <TableCell className="w-full max-w-0 min-w-32 whitespace-normal align-top">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-medium text-foreground">{d.name}</span>
-                            <StatusBadge tone={st.tone} className="sm:hidden">{st.label}</StatusBadge>
-                            {!leftover && (d.required
-                              ? <span className="rounded-md bg-brand/10 px-1.5 py-0.5 text-2xs font-medium text-brand">Required</span>
-                              : <span className="rounded-md bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">Optional</span>)}
-                            <span className="font-mono text-2xs text-muted-foreground">
-                              {d.state === "installed" ? `${d.package} ${d.version}` : packageFor(d)}
-                            </span>
-                          </div>
-                          {leftover && <p className="text-xs text-foreground" data-testid="used-by">{usedBy(d)}</p>}
-                          <p className="text-xs text-muted-foreground">{d.role}</p>
-                          {d.note && <p className="mt-0.5 text-xs text-muted-foreground">{d.note}</p>}
-                          <p className="mt-0.5 font-mono text-2xs text-muted-foreground">
-                            {d.binaryPath ? d.binaryPath : `${d.binary}: not found`}
-                          </p>
-                        </TableCell>
-                        <TableCell className="hidden align-top sm:table-cell">
-                          <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-                        </TableCell>
-                        <TableCell className="align-top">
-                          <div className="flex justify-end gap-1">
-                            {d.canInstall && (
-                              <Button size="sm" variant="secondary" className="rounded-lg" disabled={running}
-                                onClick={() => setAsk({ items: [d], action: "install" })}>
-                                {d.state === "broken" ? "Repair" : "Install"}
-                              </Button>
-                            )}
-                            {d.canReinstall && !leftover && (
-                              <Button size="icon-sm" variant="ghost" aria-label={`Reinstall ${d.name}`} title="Reinstall" disabled={running}
-                                onClick={() => setAsk({ items: [d], action: "reinstall" })}>
-                                <Icon icon={RestartIcon} size={14} />
-                              </Button>
-                            )}
-                            {d.canUninstall && (
-                              <Button size="icon-sm" variant="ghost" className="text-danger hover:text-danger" aria-label={`Uninstall ${d.name}`}
-                                title="Uninstall (purge)" disabled={running} onClick={() => setAsk({ items: [d], action: "uninstall" })}>
-                                <Icon icon={DeleteIcon} size={14} />
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
+              </SectionHead>
+              <ul className="divide-y divide-line well">
+                {view.rows.map((d) => <DepRow key={d.id} d={d} leftover={leftover} onOpen={() => setDetail(d.id)} />)}
+              </ul>
+              <Pager view={view} total={rows.length} onPage={(p) => setPages({ ...pages, [g.key]: p })} testId={`pager-${g.key}`} />
             </Panel>
           )
         })
       )}
+
+      {open && <DepSheet d={open} busy={running} onClose={() => setDetail("")} onAction={(action) => setAsk({ items: [open], action })} />}
 
       {ask && (
         <Dialog open onOpenChange={(v) => !v && setAsk(null)}>

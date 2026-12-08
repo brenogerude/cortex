@@ -57,9 +57,12 @@ describe("DependenciesPage", () => {
       check: () => {
         expect(blocks()).toEqual(["group-core", "group-network", "group-leftover"])
         expect(screen.getAllByTestId("dep-row")).toHaveLength(6)
-        expect(screen.getByTestId("deps-summary").textContent).toBe("1 of 4 installed, 1 required missing, 2 left over. Ubuntu 24.04.5 LTS, arm64.")
-        expect(within(screen.getByTestId("group-core")).getByText("Repair")).toBeTruthy()
+        const sum = screen.getByTestId("deps-summary").textContent
+        for (const t of ["Installed1 of 4", "Required missing1", "Left over2", "arm64Ubuntu 24.04.5 LTS"]) expect(sum).toContain(t)
         expect(screen.getByText("Installs dnsmasq-base")).toBeTruthy()
+        fireEvent.click(screen.getByLabelText("Show details of hdparm"))
+        expect(within(screen.getByTestId("dep-actions")).getByText("Repair")).toBeTruthy()
+        fireEvent.click(screen.getByLabelText("Show details of iproute2"))
         expect(screen.getByLabelText("Reinstall iproute2")).toBeTruthy()
         expect(screen.queryByLabelText("Uninstall iproute2")).toBeNull()
         expect(screen.queryByRole("checkbox")).toBeNull()
@@ -71,8 +74,9 @@ describe("DependenciesPage", () => {
           "Used by the Storage module, not run here.", "Used by the Network and Containers modules, not run here."])
         expect(within(left).queryByText("Required")).toBeNull()
         expect(within(left).queryByText("Optional")).toBeNull()
-        expect(within(left).getByLabelText("Uninstall Docker")).toBeTruthy()
-        expect(within(left).queryByRole("button", { name: "Install" })).toBeNull()
+        fireEvent.click(within(left).getByLabelText("Show details of Docker"))
+        expect(within(screen.getByTestId("dep-danger")).getByLabelText("Uninstall Docker")).toBeTruthy()
+        expect(screen.queryByTestId("dep-actions")).toBeNull()
       } },
     { given: "a running job", when: "loaded", then: "its log shows and every action is off", data: running,
       check: () => {
@@ -90,21 +94,22 @@ describe("DependenciesPage", () => {
 
   const actionCases = [
     { given: "two missing network packages", when: "Install missing is confirmed", then: "both ids go out as an install after the apt command shows",
-      click: "Install missing (2)", confirm: "Install", shows: "apt-get install -y --no-install-recommends dnsmasq-base bridge-utils",
+      open: "", click: "Install missing (2)", confirm: "Install", shows: "apt-get install -y --no-install-recommends dnsmasq-base bridge-utils",
       call: () => expect(installDeps).toHaveBeenCalledWith(["dnsmasq", "bridge-utils"], false) },
     { given: "Samba left over", when: "its uninstall is confirmed", then: "it is purged",
-      click: "Uninstall Samba", confirm: "Uninstall", shows: "apt-get purge -y --auto-remove samba",
+      open: "Show details of Samba", click: "Uninstall Samba", confirm: "Uninstall", shows: "apt-get purge -y --auto-remove samba",
       call: () => expect(uninstallDeps).toHaveBeenCalledWith(["samba"]) },
     { given: "two leftovers", when: "Uninstall all is confirmed", then: "both are purged in one job",
-      click: "Uninstall all (2)", confirm: "Uninstall", shows: "apt-get purge -y --auto-remove samba docker-ce",
+      open: "", click: "Uninstall all (2)", confirm: "Uninstall", shows: "apt-get purge -y --auto-remove samba docker-ce",
       call: () => expect(uninstallDeps).toHaveBeenCalledWith(["samba", "docker"]) },
   ]
-  it.each(actionCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ click, confirm, shows, call }) => {
+  it.each(actionCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ open, click, confirm, shows, call }) => {
     getDeps.mockResolvedValue(base)
     installDeps.mockResolvedValue(running)
     uninstallDeps.mockResolvedValue({ ...running, job: { ...running.job!, action: "uninstall" } })
     render(<DependenciesPage />)
     await screen.findAllByTestId("dep-row")
+    if (open) fireEvent.click(screen.getByLabelText(open))
     fireEvent.click(screen.queryByLabelText(click) ?? screen.getByText(click))
     const dialog = await screen.findByTestId("deps-confirm")
     expect(dialog.textContent).toContain(shows)
@@ -117,7 +122,8 @@ describe("DependenciesPage", () => {
     getDeps.mockResolvedValue(base)
     installDeps.mockResolvedValue(running)
     render(<DependenciesPage />)
-    fireEvent.click(await screen.findByLabelText("Reinstall iproute2"))
+    fireEvent.click(await screen.findByLabelText("Show details of iproute2"))
+    fireEvent.click(screen.getByLabelText("Reinstall iproute2"))
     const dialog = await screen.findByTestId("deps-confirm")
     expect(dialog.textContent).toContain("--reinstall iproute2")
     fireEvent.click(within(dialog).getByRole("button", { name: "Reinstall" }))
@@ -137,7 +143,7 @@ describe("DependenciesPage", () => {
     expect(await screen.findByText("Running")).toBeTruthy()
     expect(await screen.findByText("Done", {}, { timeout: 3000 })).toBeTruthy()
     const calls = getDeps.mock.calls.length
-    const row = screen.getByText("dnsmasq").closest("tr")!
+    const row = screen.getByText("dnsmasq").closest("li")!
     expect(within(row).getAllByText("Installed").length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
     await waitFor(() => expect(screen.queryByTestId("job-panel")).toBeNull())

@@ -411,7 +411,7 @@ export function DiskItem({
             {disk.linkErrors.lastRiseAt && <>, last rise {relativeTime(disk.linkErrors.lastRiseAt)}</>}. Writes to this disk can fail.
           </span>
           {onResetLink && (
-            <button type="button" className="rounded-lg border border-current px-2 py-0.5 font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50" onClick={onResetLink}>
+            <button type="button" className="rounded-lg border border-current px-2 py-0.5 font-medium outline-none transition-colors hover:bg-current/10 focus-visible:ring-3 focus-visible:ring-ring/50" onClick={onResetLink}>
               Link fixed, reset
             </button>
           )}

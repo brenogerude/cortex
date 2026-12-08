@@ -36,7 +36,7 @@ function SpecRow({ icon, label, value }: { icon: IconGlyph; label: string; value
         <dt className="text-2xs text-muted-foreground">{label}</dt>
         {cut ? (
           <Tooltip>
-            <TooltipTrigger render={<dd className="truncate text-xs text-foreground" />}>{shown}</TooltipTrigger>
+            <TooltipTrigger render={<dd className="cursor-help truncate text-xs text-foreground underline decoration-muted-foreground/50 decoration-dotted underline-offset-2" />}>{shown}</TooltipTrigger>
             <TooltipContent>{value}</TooltipContent>
           </Tooltip>
         ) : (

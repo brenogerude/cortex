@@ -115,7 +115,7 @@ export function ShareDialog({
             {fixable && (
               <p className="rounded-lg border border-warning/25 bg-warning/5 px-3 py-2.5 text-xs text-warning" role="alert" data-testid="path-fix">
                 {share.path} {share.pathProblem}. A folder with the same name is on a mounted pool:{" "}
-                <button type="button" className="rounded-md font-mono underline outline-none focus-visible:ring-3 focus-visible:ring-ring/50" onClick={() => set("path", share.suggested)}>
+                <button type="button" className="rounded-md font-mono underline outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50" onClick={() => set("path", share.suggested)}>
                   use {share.suggested}
                 </button>
               </p>

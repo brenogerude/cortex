@@ -76,7 +76,7 @@ export function PoolExpandDialog({ fs, open, onOpenChange }: { fs: Filesystem; o
 
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-1.5 text-sm font-medium text-foreground">What should the new disk do?</legend>
-              <label className={cn("flex cursor-pointer gap-2.5 rounded-lg border p-3", mode === "extend" ? "border-ring bg-muted/40" : "border-input")}>
+              <label className={cn("flex cursor-pointer gap-2.5 rounded-lg border p-3", mode === "extend" ? "border-ring bg-muted/40" : "border-input transition-colors hover:bg-muted/40")}>
                 <input type="radio" name="pool-mode" className="mt-1" checked={mode === "extend"} onChange={() => setMode("extend")} aria-label="Extend capacity" />
                 <span>
                   <span className="block text-sm font-medium text-foreground">Extend capacity</span>
@@ -91,6 +91,7 @@ export function PoolExpandDialog({ fs, open, onOpenChange }: { fs: Filesystem; o
                     "flex gap-2.5 rounded-lg border p-3",
                     mode === "convert" ? "border-danger/25 bg-danger/5" : "border-input",
                     canConvert ? "cursor-pointer" : "cursor-not-allowed opacity-50",
+                    canConvert && mode !== "convert" && "transition-colors hover:bg-muted/40",
                   )}
                 >
                   <input

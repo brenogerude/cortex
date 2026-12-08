@@ -254,7 +254,7 @@ export function IfaceDialog({
             <div id="if-mode" role="radiogroup" aria-label="Address mode" className="flex gap-1 well p-1">
               {(["dhcp", "static"] as const).map((m) => (
                 <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => switchMode(m)}
-                  className={`flex-1 rounded-md border px-2 py-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${mode === m ? "border-card-line bg-card font-medium text-foreground shadow-lift-drop" : "border-transparent text-muted-foreground"}`}>
+                  className={`flex-1 rounded-md border px-2 py-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${mode === m ? "border-card-line bg-card font-medium text-foreground shadow-lift-drop" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
                   {m === "dhcp" ? "DHCP (automatic)" : "Static IP"}
                 </button>
               ))}

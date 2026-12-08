@@ -115,7 +115,7 @@ export function KernelEventsPanel({ kernel }: { kernel?: KernelLog }) {
         </ul>
       )}
       {shown.length > SHOWN && (
-        <button type="button" className="self-start rounded-md text-xs font-medium text-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50" onClick={() => setAll(!all)}>
+        <button type="button" className="self-start rounded-md text-xs font-medium text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50" onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show all ${shown.length}`}
         </button>
       )}

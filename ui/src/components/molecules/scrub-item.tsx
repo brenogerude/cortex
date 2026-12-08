@@ -1,15 +1,15 @@
 import { useState } from "react"
 
-import { Chip } from "@/components/atoms/chip"
 import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { MeterBar } from "@/components/atoms/meter-bar"
 import { NativeSelect } from "@/components/atoms/native-select"
 import { StatusBadge } from "@/components/atoms/status-badge"
+import { StatusDot } from "@/components/atoms/status-dot"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
 import { Button } from "@/components/ui/button"
-import { SchedulerIcon, ShieldIcon } from "@/lib/icons"
+import { Icon, SchedulerIcon, ShieldIcon } from "@/lib/icons"
 import { formatBytes, formatDuration, relativeTime } from "@/lib/format"
 import type { ScrubSchedule, ScrubStatus } from "@/lib/types"
 
@@ -25,7 +25,7 @@ function statusText(s: ScrubStatus): string {
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
 
 // ScrubItem is one pool's scrub: status and progress, the last run as three
-// figures, manual start/cancel/resume, and its automatic schedule as a chip
+// figures, manual start/cancel/resume, and its automatic schedule as a button
 // that opens the schedule in a side sheet. usedBytes (the pool's used space) gives
 // the running scrub a progress bar; btrfs reads only allocated data.
 export function ScrubItem({
@@ -92,17 +92,19 @@ export function ScrubItem({
 
       <footer className="flex flex-wrap items-center gap-2">
         {schedule && (
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="outline"
             onClick={() => setEditing(true)}
             aria-label={`Schedule scrub of ${scrub.mount}`}
-            className="rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            title={schedule.enabled && schedule.nextRun ? `Next run ${new Date(schedule.nextRun).toLocaleString()}` : "Set an automatic scrub"}
+            className="rounded-lg"
             data-testid="scrub-schedule-chip"
           >
-            <Chip icon={SchedulerIcon} tone={schedule.enabled ? "ok" : "neutral"} title={schedule.enabled && schedule.nextRun ? `Next run ${new Date(schedule.nextRun).toLocaleString()}` : undefined}>
-              {scheduleText}
-            </Chip>
-          </button>
+            <Icon icon={SchedulerIcon} size={14} />
+            {scheduleText}
+            {schedule.enabled && <StatusDot tone="ok" halo={false} className="size-[5px]" />}
+          </Button>
         )}
         <div className="ml-auto flex gap-1.5">
           {scrub.running ? (

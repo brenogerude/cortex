@@ -42,7 +42,7 @@ export function AppFrame({
       <header className="sticky top-0 z-20 border-b border-line bg-background/80 backdrop-blur-md">
         <div className="flex h-14 w-full items-center gap-2 px-4 sm:gap-4">
           {leading}
-          <Link to="/" aria-label="Dashboard" title="Dashboard" className="flex items-center gap-2 rounded-lg text-lg font-medium tracking-[-0.02em] text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+          <Link to="/" aria-label="Dashboard" title="Dashboard" className="flex items-center gap-2 rounded-lg text-lg font-medium tracking-[-0.02em] text-foreground outline-none transition-opacity hover:opacity-75 focus-visible:ring-3 focus-visible:ring-ring/50">
             <span className="relative">
               <CortexMark size={26} live />
               <RoleBadge role={role} />

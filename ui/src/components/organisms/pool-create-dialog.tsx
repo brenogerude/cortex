@@ -64,7 +64,7 @@ export function DiskChoice({
     <label
       className={cn(
         "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm",
-        checked ? "border-ring bg-muted/40" : "border-input",
+        checked ? "border-ring bg-muted/40" : "border-input transition-colors hover:bg-muted/40",
         !c.eligible && "cursor-not-allowed opacity-50",
       )}
     >
@@ -154,7 +154,7 @@ export function PoolCreateDialog({ open, onOpenChange }: { open: boolean; onOpen
                 {(Object.keys(PROFILES) as Profile[]).map((p) => (
                   <label
                     key={p}
-                    className={cn("flex cursor-pointer flex-col gap-0.5 rounded-lg border p-3", profile === p ? "border-ring bg-muted/40" : "border-input")}
+                    className={cn("flex cursor-pointer flex-col gap-0.5 rounded-lg border p-3", profile === p ? "border-ring bg-muted/40" : "border-input transition-colors hover:bg-muted/40")}
                   >
                     <span className="flex items-center gap-2 text-sm font-medium text-foreground">
                       <input type="radio" name="pool-profile" checked={profile === p} onChange={() => pickProfile(p)} aria-label={PROFILES[p].title} />

@@ -209,7 +209,7 @@ export function DiskEditDialog({
 
 function PolicyOption({ checked, onSelect, title, hint }: { checked: boolean; onSelect: () => void; title: string; hint: string }) {
   return (
-    <label className={cn("flex cursor-pointer gap-2.5 rounded-lg border p-3", checked ? "border-ring bg-muted/40" : "border-input")}>
+    <label className={cn("flex cursor-pointer gap-2.5 rounded-lg border p-3", checked ? "border-ring bg-muted/40" : "border-input transition-colors hover:bg-muted/40")}>
       <input type="radio" name="disk-power" className="mt-1" checked={checked} onChange={onSelect} aria-label={title} />
       <span>
         <span className="block text-sm font-medium text-foreground">{title}</span>

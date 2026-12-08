@@ -247,7 +247,7 @@ export function NetworkPage() {
             <p className="text-sm font-medium text-foreground">Applied: {pending.summary}</p>
             <p className="text-xs text-muted-foreground">
               Reverting in <span className="num">{left}</span>s unless you keep it. If something stopped working, just wait.
-              {byName && <> If this page lost the server, open <a href={byName} className="rounded-md font-mono text-brand outline-none focus-visible:ring-3 focus-visible:ring-ring/50">{byName}</a> to keep it.</>}
+              {byName && <> If this page lost the server, open <a href={byName} className="rounded-md font-mono text-brand underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">{byName}</a> to keep it.</>}
             </p>
           </div>
           <div className="flex gap-2">

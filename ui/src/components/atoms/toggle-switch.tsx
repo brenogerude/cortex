@@ -25,13 +25,13 @@ export function ToggleSwitch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50",
-        checked ? "bg-primary" : "bg-input",
+        "group/switch relative inline-flex h-6 w-11 shrink-0 items-center rounded-full outline-none transition-[background-color,box-shadow] hover:ring-4 hover:ring-ring/15 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 disabled:hover:ring-0",
+        checked ? "bg-primary hover:bg-primary/88" : "bg-input hover:bg-foreground/22",
       )}
     >
       <span
         className={cn(
-          "inline-block size-5 rounded-full bg-background shadow-lift transition-transform",
+          "inline-block size-5 rounded-full bg-background shadow-lift transition-transform group-hover/switch:shadow-lift-drop",
           checked ? "translate-x-5" : "translate-x-0.5",
         )}
       />

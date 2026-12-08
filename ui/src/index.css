@@ -196,6 +196,18 @@
   h1, h2, h3 {
     @apply font-heading tracking-tight;
     }
+  /* Anything that acts on a click shows the hand; anything switched off
+     says so. Tailwind's preflight leaves buttons on the arrow. */
+  button, [role="button"], [role="switch"], [role="tab"], [role="radio"],
+  [role="checkbox"], [role="option"], [role="menuitem"], summary, select,
+  label[for], label:has(input[type="checkbox"], input[type="radio"]),
+  input[type="checkbox"], input[type="radio"],
+  input[type="range"], input[type="file"] {
+    cursor: pointer;
+    }
+  :disabled, [aria-disabled="true"], label:has(input[type="checkbox"]:disabled, input[type="radio"]:disabled) {
+    cursor: not-allowed;
+    }
 }
 
 /* G2 corners: where the browser draws corner-shape, every rounded corner

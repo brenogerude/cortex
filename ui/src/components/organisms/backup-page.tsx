@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react"
 
-import { ActionsMenu } from "@/components/molecules/actions-menu"
+import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { GlyphTile } from "@/components/atoms/glyph-tile"
+import { BackupJobItem, RunRow, runLook, when } from "@/components/molecules/backup-item"
+import { Pager } from "@/components/molecules/pager"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Panel } from "@/components/atoms/panel"
 import { BackupJobDialog } from "@/components/organisms/backup-job-dialog"
@@ -17,16 +20,13 @@ import {
 } from "@/components/ui/dialog"
 import { useModuleChange } from "@/hooks/modules-context"
 import { BackupError, cancelBackupRun, clearBackupHistory, deleteBackupJob, deleteBackupRun, getBackups, pauseBackupRun, resumeBackupRun, runBackupJob } from "@/lib/api"
-import { describeSchedule, pacingSummary, pacingWarnings } from "@/lib/backup"
+import { paginate } from "@/lib/health"
 import { useBackupStream } from "@/hooks/use-backup-stream"
 import {
   Icon,
   AlertIcon,
   BackupIcon,
-  DeleteIcon,
-  EditIcon,
   LoadingIcon,
-  PacingIcon,
   PauseIcon,
   PlayIcon,
   PlusIcon,
@@ -37,17 +37,6 @@ import {
 import { formatNextRun } from "@/lib/scheduler"
 import { toast } from "@/lib/toast"
 import type { BackupData, BackupJob, BackupLogLine, BackupRun, ExternalCopy } from "@/lib/types"
-
-const STATE_STYLE: Record<string, string> = {
-  ok: "text-success",
-  failed: "text-danger",
-  cancelled: "text-warning",
-  running: "text-brand",
-}
-
-function when(iso: string): string {
-  return iso ? new Date(iso).toLocaleString() : ""
-}
 
 const STATUS_LABEL: Record<string, { label: string; tone: string }> = {
   running: { label: "Running", tone: "bg-brand" },
@@ -85,7 +74,7 @@ function LiveRun({
   return (
     <Panel className="flex flex-col gap-3" data-testid="run-progress">
       <div className="flex flex-wrap items-center gap-2">
-        <Icon icon={run?.kind === "restore" ? RestoreIcon : BackupIcon} size={18} className="text-brand" />
+        <GlyphTile icon={run?.kind === "restore" ? RestoreIcon : BackupIcon} hue="blue" size="md" />
         <h2 className="text-sm font-medium text-foreground">
           {run ? `${run.kind === "restore" ? "Restoring from" : "Backing up"} ${run.jobName}` : "Last copy"}
         </h2>
@@ -160,9 +149,37 @@ function ExternalCopies({ copies }: { copies: ExternalCopy[] }) {
   )
 }
 
+// PAGE_SIZE is how many history entries one page shows.
+const PAGE_SIZE = 10
+
+// Summary is the one-line read of the page: what the copier is doing, how
+// the last copy ended, and what runs next.
+function Summary({ data, status, lastRun }: { data: BackupData; status: string; lastRun?: BackupRun }) {
+  const st = STATUS_LABEL[status] ?? STATUS_LABEL.idle
+  const look = lastRun ? runLook(lastRun.state) : null
+  const scheduled = data.jobs.filter((j) => j.enabled && j.schedule.frequency !== "manual").length
+  const next = data.jobs.filter((j) => j.nextRun).sort((a, b) => new Date(a.nextRun).getTime() - new Date(b.nextRun).getTime())[0]
+  return (
+    <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="backup-status">
+      <FigureStrip>
+        <Figure label="Copier" value={st.label} sub="one copy at a time" tone={status === "idle" ? "ok" : "warn"} />
+        <Figure
+          label="Last copy"
+          value={look ? look.label : "-"}
+          sub={lastRun ? `${lastRun.kind} of ${lastRun.jobName}, ${when(lastRun.finished || lastRun.started)}` : "nothing has run yet"}
+          tone={look?.tone === "ok" ? "ok" : look?.tone === "bad" ? "bad" : look?.tone === "warn" ? "warn" : undefined}
+        />
+        <Figure label="Jobs" value={String(data.jobs.length)} sub={`${scheduled} on a schedule`} />
+        <Figure label="Next run" value={next ? formatNextRun(next.nextRun) : "-"} sub={next?.name ?? "nothing scheduled"} />
+      </FigureStrip>
+    </div>
+  )
+}
+
 // BackupPage lists the backup jobs with their schedule, pacing and last run,
 // the run in progress, and the history; jobs can be added, edited, run,
-// restored from and removed. One copy runs at a time.
+// restored from and removed from each job's side sheet. One copy runs at a
+// time.
 export function BackupPage() {
   const [data, setData] = useState<BackupData | null>(null)
   const [error, setError] = useState("")
@@ -173,6 +190,7 @@ export function BackupPage() {
   const [busy, setBusy] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [runPage, setRunPage] = useState(0)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -205,6 +223,7 @@ export function BackupPage() {
     return () => clearInterval(t)
   }, [running])
   const lastRun = data?.runs.find((r) => r.state !== "running")
+  const history = paginate(data?.runs ?? [], runPage, PAGE_SIZE)
   // A run that ends while its cancel question is open takes the question
   // with it, so it never pops up again over the next run.
   useEffect(() => {
@@ -229,7 +248,6 @@ export function BackupPage() {
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        {data && <span className="hidden text-xs text-muted-foreground sm:inline" title="Times are the server's clock">{data.timeZone}</span>}
         <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh backups">
           <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
           <span className="hidden sm:inline">Refresh</span>
@@ -251,16 +269,7 @@ export function BackupPage() {
           {data.roots.length === 0 && (
             <Panel className="text-sm text-warning">No pool or volume is mounted under /mnt, so there is nothing to back up or to back up onto.</Panel>
           )}
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="backup-status">
-            <span className={`size-2 rounded-full ${(STATUS_LABEL[status] ?? STATUS_LABEL.idle).tone}`} />
-            <span className="font-medium text-foreground">{(STATUS_LABEL[status] ?? STATUS_LABEL.idle).label}</span>
-            {!running && lastRun && (
-              <span>
-                {"- last "}{lastRun.kind} of {lastRun.jobName}{" "}
-                <span className={STATE_STYLE[lastRun.state] ?? ""}>{lastRun.state}</span> {when(lastRun.finished || lastRun.started)}
-              </span>
-            )}
-          </div>
+          <Summary data={data} status={status} lastRun={running ? undefined : lastRun} />
           {data.external.length > 0 && <ExternalCopies copies={data.external} />}
           {(running || stream.lines.length > 0) && (
             <LiveRun run={running} status={status} lines={stream.lines} live={stream.live} busy={busy}
@@ -270,100 +279,61 @@ export function BackupPage() {
               onClear={stream.clear} />
           )}
 
-          <Panel className="flex flex-col gap-2 p-2">
-            <h2 className="px-2 pt-2 text-sm font-medium text-foreground">Backup jobs</h2>
-            {data.jobs.length === 0 && (
-              <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+          <Panel className="flex flex-col gap-4">
+            <header className="flex items-center gap-2.5">
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-sm leading-5 font-medium text-foreground">Backup jobs</h2>
+                <p className="micro truncate">one copy runs at a time - times in {data.timeZone}</p>
+              </div>
+            </header>
+            {data.jobs.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
                 No backup jobs yet. A new job starts with the disk and USB protections on.
               </p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {data.jobs.map((j) => (
+                  <BackupJobItem
+                    key={j.id}
+                    j={j}
+                    defaults={data.defaults}
+                    running={running?.jobId === j.id}
+                    anyRunning={!!running}
+                    busy={busy}
+                    onRun={() => void act("Could not start the backup", () => runBackupJob(j.id), `Backup of ${j.name} started`)}
+                    onRestore={() => setRestoring(j)}
+                    onEdit={() => setEditing(j)}
+                    onRemove={() => setDeleting(j)}
+                  />
+                ))}
+              </div>
             )}
-            <ul className="flex flex-col">
-              {data.jobs.map((j) => {
-                const warn = pacingWarnings(j.pacing, data.defaults)
-                const last = j.lastRun
-                const isRunning = running?.jobId === j.id
-                return (
-                  <li key={j.id} className="flex flex-col gap-2 border-t border-line px-2 py-2.5 first:border-t-0 sm:flex-row sm:items-start"
-                    data-testid="backup-job">
-                    <div className="flex min-w-0 flex-1 flex-col gap-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-medium text-foreground">{j.name}</p>
-                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">{j.mode}</span>
-                        {!j.enabled && j.schedule.frequency !== "manual" && (
-                          <span className="rounded-md bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">Schedule off</span>
-                        )}
-                      </div>
-                      <p className="truncate font-mono text-xs text-muted-foreground" title={j.sources.join(", ")}>
-                        {j.sources.join(", ")} {"->"} {j.target}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {describeSchedule(j.schedule)}
-                        {j.nextRun && <> - next {formatNextRun(j.nextRun)}</>}
-                      </p>
-                      <p className={`flex items-center gap-1.5 text-xs ${warn.length ? "text-warning" : "text-muted-foreground"}`}
-                        title={warn.join("\n")} data-testid="job-pacing">
-                        <Icon icon={PacingIcon} size={12} /> {pacingSummary(j.pacing)}
-                        {warn.length > 0 && ` (${warn.length} protection${warn.length === 1 ? "" : "s"} off)`}
-                      </p>
-                      {last && (
-                        <p className="text-xs">
-                          <span className={STATE_STYLE[last.state] ?? ""}>{last.state}</span>
-                          <span className="text-muted-foreground"> - {when(last.finished || last.started)}</span>
-                          {last.error && <span className="text-danger"> - {last.error}</span>}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 justify-end">
-                      <ActionsMenu name={j.name} actions={[
-                        { label: "Run now", aria: `Run ${j.name} now`, icon: isRunning ? LoadingIcon : PlayIcon, spin: isRunning, disabled: busy || !!running,
-                          run: () => void act("Could not start the backup", () => runBackupJob(j.id), `Backup of ${j.name} started`) },
-                        { label: "Restore", aria: `Restore from ${j.name}`, icon: RestoreIcon, disabled: !!running, run: () => setRestoring(j) },
-                        { label: "Edit", aria: `Edit job ${j.name}`, icon: EditIcon, run: () => setEditing(j) },
-                        { label: "Remove", aria: `Remove job ${j.name}`, icon: DeleteIcon, disabled: isRunning, run: () => setDeleting(j), tone: "danger" },
-                      ]} />
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
           </Panel>
 
-          <Panel className="flex flex-col gap-2 p-2">
-            <div className="flex items-center gap-2 px-2 pt-2">
-              <h2 className="flex-1 text-sm font-medium text-foreground">History</h2>
+          <Panel className="flex flex-col gap-4">
+            <header className="flex items-center gap-2.5">
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-sm leading-5 font-medium text-foreground">History</h2>
+                <p className="micro truncate">{data.runs.length} run{data.runs.length === 1 ? "" : "s"}, newest first</p>
+              </div>
               {data.runs.some((r) => r.state !== "running") && (
                 <Button variant="ghost" size="sm" className="rounded-lg text-muted-foreground" disabled={busy}
                   onClick={() => setConfirmClear(true)}>
                   Clear history
                 </Button>
               )}
-            </div>
-            {data.runs.length === 0 && <p className="px-2 py-4 text-center text-sm text-muted-foreground">Nothing has run yet.</p>}
-            <ul className="flex flex-col">
-              {data.runs.map((r) => (
-                <li key={r.id} className="flex items-start gap-1 border-t border-line px-2 py-2.5 first:border-t-0" data-testid="run-row">
-                  <details className="min-w-0 flex-1">
-                    <summary className="flex cursor-pointer flex-wrap items-center gap-2 rounded-lg text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                      <span className={`font-medium ${STATE_STYLE[r.state] ?? ""}`}>{r.state}</span>
-                      <span className="text-foreground">{r.kind} {r.jobName}</span>
-                      <span className="text-muted-foreground">{r.trigger === "schedule" ? "scheduled" : "manual"}, {when(r.started)}</span>
-                      {r.error && <span className="w-full text-danger sm:w-auto">{r.error}</span>}
-                    </summary>
-                    <pre className="mt-2 max-h-48 overflow-auto well p-3 font-mono text-2xs whitespace-pre-wrap text-foreground">
-                      {r.command || "(not started)"}
-                      {r.log.length > 0 ? "\n\n" + r.log.join("\n") : ""}
-                    </pre>
-                  </details>
-                  {r.state !== "running" && (
-                    <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:text-danger" disabled={busy}
-                      aria-label={`Remove ${r.kind} of ${r.jobName} from ${when(r.started)} from the history`}
-                      onClick={() => void act("Could not remove the entry", () => deleteBackupRun(r.id), "Removed from the history")}>
-                      <Icon icon={DeleteIcon} size={14} />
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            </header>
+            {data.runs.length === 0 ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">Nothing has run yet.</p>
+            ) : (
+              <ul className="divide-y divide-line well p-0">
+                {history.rows.map((r) => (
+                  <RunRow key={r.id} r={r} busy={busy}
+                    onRemove={() => void act("Could not remove the entry", () => deleteBackupRun(r.id), "Removed from the history")} />
+                ))}
+              </ul>
+            )}
+            <Pager view={history} total={data.runs.length} onPage={setRunPage} testId="run-pager" />
           </Panel>
         </>
       )}

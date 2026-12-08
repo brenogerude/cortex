@@ -67,7 +67,7 @@ const listing = (path: string, names: string[]): BrowseData => ({
 
 
 async function menuItem(subject: string, label: string) {
-  fireEvent.click(await screen.findByLabelText(`Actions of ${subject}`))
+  fireEvent.click(await screen.findByLabelText(`Show details of ${subject}`))
   return screen.findByLabelText(label)
 }
 
@@ -121,7 +121,8 @@ describe("BackupPage", () => {
     render(<BackupPage />)
     const row = await screen.findByTestId("backup-job")
     expect(row.textContent).toMatch(/Every Sunday at 03:00/)
-    expect(within(row).getByTestId("job-pacing").textContent).toBe(" max 25 MB/s, idle I/O, rest 5 min every 20 min")
+    expect(within(row).getByTestId("job-pacing").textContent).toBe("max 25 MB/s, idle I/O, rest 5 min every 20 min")
+    expect(screen.queryByLabelText(`Actions of ${job.name}`)).toBeNull()
     fireEvent.click(await menuItem(job.name, `Run ${job.name} now`))
     await waitFor(() => expect(runBackupJob).toHaveBeenCalledWith("j1"))
   })
@@ -177,7 +178,7 @@ describe("BackupPage", () => {
     await waitFor(() => expect(stream).not.toBeNull())
     await screen.findByTestId("run-progress")
     act(() => stream!.onDone({ ...runningRun, state: "ok" }))
-    await waitFor(() => expect(screen.getByTestId("backup-status").textContent).toMatch(/Idle\s*- last backup of Photos ok/))
+    await waitFor(() => expect(screen.getByTestId("backup-status").textContent).toMatch(/CopierIdle.*Last copyOKbackup of Photos/))
   })
 
   it("GIVEN a history: WHEN one entry is removed and the rest cleared -> THEN only finished runs offer removal and clearing asks first", async () => {
@@ -188,9 +189,13 @@ describe("BackupPage", () => {
     clearBackupHistory.mockResolvedValue({ ...base, jobs: [job], running: runningRun, status: "running", runs: [runningRun] })
     render(<BackupPage />)
     await waitFor(() => expect(screen.getAllByTestId("run-row")).toHaveLength(3))
-    const removeButtons = screen.getAllByRole("button", { name: /from the history$/ })
-    expect(removeButtons).toHaveLength(2) // the running one has none
-    fireEvent.click(removeButtons[1])
+    fireEvent.click(screen.getAllByRole("button", { name: /^Show details of backup/ })[0])
+    expect(await screen.findByTestId("run-details")).toBeTruthy()
+    expect(screen.queryByTestId("run-danger")).toBeNull() // the running one has none
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByTestId("run-details")).toBeNull())
+    fireEvent.click(screen.getAllByRole("button", { name: /^Show details of backup/ })[2])
+    fireEvent.click(within(await screen.findByTestId("run-danger")).getByRole("button", { name: /from the history$/ }))
     await waitFor(() => expect(deleteBackupRun).toHaveBeenCalledWith("r0"))
     await waitFor(() => expect(screen.getAllByTestId("run-row")).toHaveLength(2))
     fireEvent.click(screen.getByRole("button", { name: "Clear history" }))

@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({ getNode: vi.fn(), getNodes: vi.fn(), getNodeStat
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), ...api }))
 
 import { HeaderActions } from "@/components/molecules/header-actions"
+import { GlobalPalette } from "@/components/organisms/global-palette"
 import { TelemetryProvider } from "@/hooks/use-telemetry"
 
 import { ControlPanelShell } from "./control-panel-shell"
@@ -29,6 +30,7 @@ function renderAt(path: string, snapshot: ResourceSnapshot | null = null) {
           <Route path="scheduler" element={<HeaderActions><button type="button">Add job</button></HeaderActions>} />
         </Route>
       </Routes>
+      <GlobalPalette />
     </MemoryRouter>
     </TelemetryProvider>,
   )
@@ -215,11 +217,17 @@ describe("ControlPanelShell layout", () => {
     expect(screen.getByTestId("master-status").querySelector(`.${tone}`)).not.toBeNull()
   })
 
-  it("GIVEN Firewall open: WHEN it renders -> THEN the bar holds the path and the page card the title", async () => {
+  it("GIVEN a section open: WHEN Cmd-K is pressed -> THEN the global palette opens the picked section", async () => {
     api.getNode.mockResolvedValue(master(true, true))
     api.getNodes.mockResolvedValue({ nodes: [self, networkd, storaged] })
-    renderAt("/control-panel/firewall")
+    renderAt("/control-panel/disks")
+    await waitFor(() => expect(api.getNode).toHaveBeenCalled())
+    expect(screen.queryByTestId("search-trigger")).toBeNull()
+    fireEvent.keyDown(document, { key: "k", metaKey: true })
+    fireEvent.change(await screen.findByPlaceholderText("Search Cortex..."), { target: { value: "fire" } })
+    fireEvent.click(screen.getByRole("button", { name: /Firewall/ }))
     await waitFor(() => expect(screen.getByText("firewall page")).toBeTruthy())
+    // The top bar holds only the path; the title lives in the page card.
     expect(screen.getByTestId("crumbs").textContent).toBe("/Control Panel/Network/Firewall")
     expect(within(screen.getByTestId("page-card")).getByRole("heading", { level: 1 }).textContent).toBe("Firewall")
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)

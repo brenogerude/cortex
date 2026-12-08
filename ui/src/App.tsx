@@ -20,6 +20,7 @@ import { StoragePage } from "@/components/organisms/storage-page"
 import { DisksPage } from "@/components/organisms/disks-page"
 import { SystemHealthPage } from "@/components/organisms/system-health-page"
 import { SecurityPage } from "@/components/organisms/security-page"
+import { GlobalPalette } from "@/components/organisms/global-palette"
 import { TelemetryProvider } from "@/hooks/use-telemetry"
 import { useCortex } from "@/hooks/use-cortex"
 import { ModulesContext } from "@/hooks/modules-context"
@@ -131,6 +132,7 @@ function AuthedApp({ skipAuth }: { skipAuth: boolean }) {
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <GlobalPalette />
     </TelemetryProvider>
     </ModulesContext.Provider>
   )

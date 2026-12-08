@@ -4,6 +4,7 @@ import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { BackupJobItem, RunRow, runLook, when } from "@/components/molecules/backup-item"
 import { Pager } from "@/components/molecules/pager"
+import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Panel } from "@/components/atoms/panel"
 import { BackupJobDialog } from "@/components/organisms/backup-job-dialog"
@@ -248,14 +249,8 @@ export function BackupPage() {
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh backups">
-          <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Button>
-        <Button className="rounded-lg" onClick={() => setEditing("new")} disabled={!data || data.roots.length === 0}>
-          <Icon icon={PlusIcon} size={17} />
-          New job
-        </Button>
+        <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh backups" onClick={load} disabled={loading} spin={loading} />
+        <ActionButton primary icon={PlusIcon} label="New job" onClick={() => setEditing("new")} disabled={!data || data.roots.length === 0} />
       </HeaderActions>
 
       {error && !data ? (
@@ -317,7 +312,7 @@ export function BackupPage() {
                 <p className="micro truncate">{data.runs.length} run{data.runs.length === 1 ? "" : "s"}, newest first</p>
               </div>
               {data.runs.some((r) => r.state !== "running") && (
-                <Button variant="ghost" size="sm" className="rounded-lg text-muted-foreground" disabled={busy}
+                <Button variant="outline" size="sm" className="rounded-lg" disabled={busy}
                   onClick={() => setConfirmClear(true)}>
                   Clear history
                 </Button>
@@ -356,7 +351,7 @@ export function BackupPage() {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" className="rounded-lg" onClick={() => setConfirmCancel(false)}>Keep copying</Button>
+              <Button variant="outline" className="rounded-lg" onClick={() => setConfirmCancel(false)}>Keep copying</Button>
               <Button variant="destructive" className="rounded-lg" disabled={busy}
                 onClick={async () => {
                   if (await act("Could not cancel", cancelBackupRun, "Cancelling...")) setConfirmCancel(false)
@@ -378,7 +373,7 @@ export function BackupPage() {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" className="rounded-lg" onClick={() => setConfirmClear(false)}>Keep it</Button>
+              <Button variant="outline" className="rounded-lg" onClick={() => setConfirmClear(false)}>Keep it</Button>
               <Button variant="destructive" className="rounded-lg" disabled={busy}
                 onClick={async () => {
                   if (await act("Could not clear the history", clearBackupHistory, "History cleared")) setConfirmClear(false)
@@ -400,7 +395,7 @@ export function BackupPage() {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" className="rounded-lg" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button variant="outline" className="rounded-lg" onClick={() => setDeleting(null)}>Cancel</Button>
               <Button variant="destructive" className="rounded-lg" disabled={busy}
                 onClick={async () => {
                   if (await act("Could not remove the job", () => deleteBackupJob(deleting.id), "Job removed")) setDeleting(null)

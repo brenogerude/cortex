@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { InstanceCard, SERVICE, instanceName, instanceTone, serviceKind } from "@/components/molecules/instance-item"
+import { ActionButton } from "@/components/molecules/action-button"
 import { FormField } from "@/components/molecules/form-field"
+import { HeaderActions } from "@/components/molecules/header-actions"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -45,7 +47,7 @@ function PowerDialog({ target, busy, onNode, hostLabel, onCancel, onConfirm }: {
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+          <Button variant="outline" onClick={onCancel}>Cancel</Button>
           <Button variant={reboot ? "default" : "destructive"} disabled={busy} onClick={onConfirm}>{busy ? `${verb}...` : verb}</Button>
         </DialogFooter>
       </DialogContent>
@@ -60,7 +62,7 @@ function CommandBlock({ command, label }: { command: string; label: string }) {
   return (
     <div className="flex items-start gap-2 well p-3">
       <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-xs">{command}</code>
-      <Button type="button" size="sm" variant="ghost" aria-label={`Copy: ${label}`}
+      <Button type="button" size="sm" variant="outline" aria-label={`Copy: ${label}`}
         onClick={async () => setCopied((await copyText(command)) ? "ok" : "fail")}>
         <Icon icon={copied === "ok" ? CheckIcon : CopyIcon} size={14} />
         {copied === "fail" ? "Select and copy" : copied === "ok" ? "Copied" : "Copy"}
@@ -160,7 +162,7 @@ function RenameDialog({ target, busy, onCancel, onRename }: {
           {!valid && name !== "" && <span className="text-xs text-danger" role="alert">Not a valid hostname: no spaces, letters, digits and dashes only.</span>}
         </form>
         <DialogFooter>
-          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+          <Button variant="outline" onClick={onCancel}>Cancel</Button>
           <Button type="submit" form="rename-form" disabled={busy || !valid || next === target?.current.toLowerCase()}>
             {busy ? "Renaming..." : "Rename"}
           </Button>
@@ -263,7 +265,7 @@ function LinkDialog({ open, onOpenChange, onLinked }: { open: boolean; onOpenCha
             <Button variant={joined ? "default" : "ghost"} onClick={() => onOpenChange(false)}>{joined ? "Done" : "Close"}</Button>
           ) : (
             <>
-              <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+              <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
               <Button disabled={busy || invalid !== ""} onClick={() => void submit()}>
                 {where === "join" ? (busy ? "Creating..." : "Create join command") : busy ? "Adding..." : "Add simulated node"}
               </Button>
@@ -493,7 +495,7 @@ export function NodesPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
+      <div>
         {onNode ? (
           <p className="text-sm text-muted-foreground">
             This instance and the master it belongs to. The master adds, updates and unlinks instances: open its own web UI to change them.
@@ -504,10 +506,9 @@ export function NodesPage() {
               Each card is an instance: a machine running Cortex, what it is, and the modules it serves on top of the core every instance runs.
               An instance is added, updated and unlinked as a whole.
             </p>
-            <Button size="sm" className="ml-auto shrink-0 rounded-lg" onClick={() => setLinking(true)}>
-              <Icon icon={PlusIcon} size={14} />
-              Add node
-            </Button>
+            <HeaderActions>
+              <ActionButton primary icon={PlusIcon} label="Add node" onClick={() => setLinking(true)} />
+            </HeaderActions>
           </>
         )}
       </div>
@@ -549,7 +550,7 @@ export function NodesPage() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setRestoring(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setRestoring(null)}>Cancel</Button>
             <Button disabled={busy} onClick={() => void doRestore()}>Restore</Button>
           </DialogFooter>
         </DialogContent>
@@ -565,7 +566,7 @@ export function NodesPage() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setRemoving(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setRemoving(null)}>Cancel</Button>
             <Button variant="destructive" disabled={busy} onClick={() => void doRemove()}>Remove</Button>
           </DialogFooter>
         </DialogContent>
@@ -581,7 +582,7 @@ export function NodesPage() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setAdding(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setAdding(null)}>Cancel</Button>
             <Button disabled={busy} onClick={() => void doAdd()}>{busy ? "Adding..." : "Add"}</Button>
           </DialogFooter>
         </DialogContent>
@@ -597,7 +598,7 @@ export function NodesPage() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setUpdating(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setUpdating(null)}>Cancel</Button>
             <Button disabled={busy} onClick={() => void doUpdate()}>{busy ? "Updating..." : "Update"}</Button>
           </DialogFooter>
         </DialogContent>
@@ -625,7 +626,7 @@ export function NodesPage() {
             </div>
           )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setUnlinking(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setUnlinking(null)}>Cancel</Button>
             <Button variant="destructive" disabled={busy} onClick={() => void doUnlink()}>Unlink</Button>
           </DialogFooter>
         </DialogContent>

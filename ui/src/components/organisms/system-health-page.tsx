@@ -62,7 +62,7 @@ export function SystemHealthPage() {
         aside={
           <div className="flex items-center gap-2">
             {!live && <span className="text-xs text-warning" data-testid="stream-state">Reconnecting...</span>}
-            <Button variant="ghost" size="sm" className="rounded-lg" onClick={() => setEditing(true)}>
+            <Button variant="outline" size="sm" className="rounded-lg" onClick={() => setEditing(true)}>
               <Icon icon={SettingsIcon} size={15} />
               Thresholds
             </Button>

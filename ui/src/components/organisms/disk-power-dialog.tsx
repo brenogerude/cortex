@@ -115,7 +115,7 @@ export function DiskPowerDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} className="rounded-lg">
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-lg">
             Cancel
           </Button>
           <Button variant={held ? "destructive" : "default"} onClick={run} disabled={!ready || running} className="rounded-lg">

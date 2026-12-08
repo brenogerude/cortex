@@ -78,7 +78,7 @@ export function ProcessFilterSheet({ value, onChange, onClose }: { value: ProcFi
         ))}
 
         <div className="mt-auto flex gap-2">
-          <Button variant="ghost" className="flex-1 rounded-lg" onClick={() => onChange(NO_FILTER)}>
+          <Button variant="outline" className="flex-1 rounded-lg" onClick={() => onChange(NO_FILTER)}>
             Reset
           </Button>
           <Button className="flex-1 rounded-lg" onClick={onClose}>

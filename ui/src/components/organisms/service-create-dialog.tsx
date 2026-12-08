@@ -113,7 +113,7 @@ export function ServiceCreateDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" className="rounded-lg" onClick={onClose}>Cancel</Button>
+          <Button variant="outline" className="rounded-lg" onClick={onClose}>Cancel</Button>
           <Button className="rounded-lg" onClick={save} disabled={saving || !sp.name.trim() || !sp.execStart.trim()}>
             {saving ? "Registering..." : "Register"}
           </Button>

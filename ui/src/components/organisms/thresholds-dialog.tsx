@@ -80,7 +80,7 @@ export function ThresholdsDialog({ current, onClose }: { current: HealthThreshol
           </p>
         )}
         <DialogFooter>
-          <Button variant="ghost" className="rounded-lg" onClick={onClose}>
+          <Button variant="outline" className="rounded-lg" onClick={onClose}>
             Cancel
           </Button>
           <Button className="rounded-lg" onClick={save} disabled={busy}>

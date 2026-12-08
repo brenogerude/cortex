@@ -141,7 +141,7 @@ export function AddMountDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} className="rounded-lg">
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-lg">
             Cancel
           </Button>
           <Button onClick={submit} disabled={!valid || saving} className="rounded-lg">

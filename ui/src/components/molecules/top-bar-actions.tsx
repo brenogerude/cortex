@@ -1,12 +1,12 @@
 import { useState } from "react"
 
 import { UtcClock } from "@/components/atoms/utc-clock"
+import { ActionButton } from "@/components/molecules/action-button"
 import { Button } from "@/components/ui/button"
 import { Icon, LogoutIcon, RefreshIcon } from "@/lib/icons"
-import { cn } from "@/lib/utils"
 
 // TopBarActions is the right end of the top bar on every screen: the UTC
-// clock, Refresh and Log out. Refresh keeps its spin visible briefly so the
+// clock, Refresh and Log out, both outlined: neither is a page's main action. Refresh keeps its spin visible briefly so the
 // tap feels answered even when the reload is instant.
 export function TopBarActions({
   onRefresh,
@@ -28,24 +28,16 @@ export function TopBarActions({
   return (
     <>
       <UtcClock />
+      <ActionButton icon={RefreshIcon} label="Refresh" onClick={refresh} disabled={spinning} spin={spinning} />
       <Button
-        variant="default"
-        className="max-sm:size-8 max-sm:px-0 max-sm:pointer-coarse:size-10"
-        aria-label="Refresh"
-        onClick={refresh}
-        disabled={spinning}
-      >
-        <Icon icon={RefreshIcon} size={16} className={cn(spinning && "animate-spin")} />
-        <span className="hidden sm:inline">Refresh</span>
-      </Button>
-      <Button
-        variant="ghost"
+        variant="outline"
         size="icon"
+        className="rounded-lg"
         aria-label={user ? `Log out ${user}` : "Log out"}
         title={user ? `Log out ${user}` : "Log out"}
         onClick={() => void onLogout()}
       >
-        <Icon icon={LogoutIcon} size={18} />
+        <Icon icon={LogoutIcon} size={15} />
       </Button>
     </>
   )

@@ -285,11 +285,11 @@ export function IfaceDialog({
         </div>
         <DialogFooter className="gap-2">
           {l.config && (
-            <Button variant="ghost" className="mr-auto rounded-lg" disabled={saving} onClick={() => save(null)}>
+            <Button variant="outline" className="mr-auto rounded-lg" disabled={saving} onClick={() => save(null)}>
               Use system settings
             </Button>
           )}
-          <Button variant="ghost" className="rounded-lg" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="outline" className="rounded-lg" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button className="rounded-lg" disabled={saving} onClick={() => save(body())}>Apply</Button>
         </DialogFooter>
       </DialogContent>

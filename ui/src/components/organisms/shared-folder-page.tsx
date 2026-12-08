@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Panel } from "@/components/atoms/panel"
 import { ShareItem } from "@/components/molecules/share-item"
@@ -81,14 +82,8 @@ export function SharedFolderPage() {
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh shares">
-          <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Button>
-        <Button className="rounded-lg" onClick={() => setCreating(true)} disabled={!data}>
-          <Icon icon={PlusIcon} size={17} />
-          Create
-        </Button>
+        <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh shares" onClick={load} disabled={loading} spin={loading} />
+        <ActionButton primary icon={PlusIcon} label="Create" onClick={() => setCreating(true)} disabled={!data} />
       </HeaderActions>
 
       {broken.length > 0 && (
@@ -144,7 +139,7 @@ export function SharedFolderPage() {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" onClick={() => setDeleting(null)} className="rounded-lg">Cancel</Button>
+              <Button variant="outline" onClick={() => setDeleting(null)} className="rounded-lg">Cancel</Button>
               <Button variant="destructive" onClick={() => remove(deleting)} className="rounded-lg">Remove share</Button>
             </DialogFooter>
           </DialogContent>

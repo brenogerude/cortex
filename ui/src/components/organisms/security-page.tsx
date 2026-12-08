@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ChangeEvent } from "react"
 import { Chip } from "@/components/atoms/chip"
 import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { Panel } from "@/components/atoms/panel"
+import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Pager } from "@/components/molecules/pager"
 import { SectionHead } from "@/components/molecules/section-head"
@@ -182,15 +183,9 @@ export function SecurityPage({ user, onLogoutAll }: { user?: string | null; onLo
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh security">
-          <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Button>
+        <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh security" onClick={load} disabled={loading} spin={loading} />
         {onLogoutAll && (
-          <Button variant="ghost" className="rounded-lg" onClick={askSignOutAll} aria-label="Sign out everywhere">
-            <Icon icon={LogoutIcon} size={15} />
-            <span className="hidden sm:inline">Sign out everywhere</span>
-          </Button>
+          <ActionButton icon={LogoutIcon} label="Sign out everywhere" onClick={askSignOutAll} />
         )}
       </HeaderActions>
 
@@ -303,7 +298,7 @@ export function SecurityPage({ user, onLogoutAll }: { user?: string | null; onLo
               <DialogDescription>{confirm.body}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" className="rounded-lg" onClick={() => setConfirm(null)}>Cancel</Button>
+              <Button variant="outline" className="rounded-lg" onClick={() => setConfirm(null)}>Cancel</Button>
               <Button variant="destructive" className="rounded-lg" disabled={busy}
                 onClick={() => void run(`Could not ${confirm.action.toLowerCase()}`, confirm.run)}>
                 {confirm.action}

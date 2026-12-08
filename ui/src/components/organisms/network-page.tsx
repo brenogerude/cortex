@@ -9,6 +9,7 @@ import { FixedIpDialog, LanDialog, VpnDialog, type FixedDevice } from "@/compone
 import { IfaceDialog, InterfaceCard, MdnsPanel } from "@/components/organisms/interface-cards"
 import { DetailList, DetailRow, DetailSheet } from "@/components/molecules/detail-sheet"
 import { DeviceRow, DeviceSheet, deviceLabel, type ClientRow } from "@/components/molecules/device-row"
+import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Pager } from "@/components/molecules/pager"
 import { SectionHead } from "@/components/molecules/section-head"
@@ -237,10 +238,7 @@ export function NetworkPage() {
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh network">
-          <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
-          Refresh
-        </Button>
+        <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh network" onClick={load} disabled={loading} spin={loading} />
       </HeaderActions>
 
       {pending && (
@@ -253,7 +251,7 @@ export function NetworkPage() {
             </p>
           </div>
           <div className="flex gap-2">
-            <Button variant="ghost" className="rounded-lg" disabled={busy} onClick={() => run("Could not revert", revertGateway, "Change reverted")}>Revert now</Button>
+            <Button variant="outline" className="rounded-lg" disabled={busy} onClick={() => run("Could not revert", revertGateway, "Change reverted")}>Revert now</Button>
             <Button className="rounded-lg" disabled={busy} onClick={() => run("Could not keep the change", confirmGateway, "Change kept")}>Keep</Button>
           </div>
         </Panel>
@@ -356,7 +354,7 @@ export function NetworkPage() {
               </div>
               {gluetun.postRules && (
                 <div>
-                  <Button variant="ghost" size="sm" className="rounded-lg" onClick={() => setRulesOpen(true)}>
+                  <Button variant="outline" size="sm" className="rounded-lg" onClick={() => setRulesOpen(true)}>
                     <Icon icon={FileTextIcon} size={14} /> Keep the rules across Gluetun restarts
                   </Button>
                 </div>
@@ -403,7 +401,7 @@ export function NetworkPage() {
             </p>
           )}
           <div>
-            <Button className="rounded-lg" variant="ghost" disabled={locked} onClick={() => setDialog("vpn")}>
+            <Button className="rounded-lg" variant="outline" disabled={locked} onClick={() => setDialog("vpn")}>
               {data.vpn.configured ? "Change" : "Set up VPN"}
             </Button>
           </div>
@@ -414,10 +412,8 @@ export function NetworkPage() {
         <Panel className="flex flex-col gap-3" data-testid="clients-panel">
           <SectionHead icon={NetworkIcon} hue="green" title={`LAN devices${rows.length ? ` (${rows.length})` : ""}`}
             sub={vpnOn ? "Switch a device to send its internet traffic through the VPN" : "Set up and turn on the VPN to route devices through it"}>
-            <Button variant="ghost" size="icon-sm" disabled={locked} aria-label="Refresh and remove duplicate devices"
-              title="Refresh: keep one entry per device, its fixed IP first" onClick={() => void clean()}>
-              <Icon icon={RefreshIcon} size={14} />
-            </Button>
+            <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh and remove duplicate devices"
+              title="Refresh: keep one entry per device, its fixed IP first" disabled={locked} onClick={() => void clean()} />
           </SectionHead>
           {rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">No device on {data.lan.iface} yet.</p>
@@ -436,7 +432,7 @@ export function NetworkPage() {
             <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void addRule() }}>
               <Input aria-label="Device address for a VPN rule" value={newIp} placeholder={data.lan.address.replace(/\.\d+\/\d+$/, ".20")}
                 onChange={(e) => setNewIp(e.target.value)} className="w-44 rounded-lg font-mono text-xs" />
-              <Button type="submit" variant="ghost" size="sm" disabled={locked || !inSubnet(newIp.trim(), data.lan.address)}>
+              <Button type="submit" variant="outline" size="sm" disabled={locked || !inSubnet(newIp.trim(), data.lan.address)}>
                 <Icon icon={PlusIcon} size={14} /> Add VPN rule by address
               </Button>
             </form>
@@ -457,7 +453,7 @@ export function NetworkPage() {
               <DialogDescription>{confirm.body}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" onClick={() => setConfirm(null)} className="rounded-lg">Cancel</Button>
+              <Button variant="outline" onClick={() => setConfirm(null)} className="rounded-lg">Cancel</Button>
               <Button variant="destructive" className="rounded-lg" disabled={busy}
                 onClick={async () => { const c = confirm; setConfirm(null); await c.go() }}>
                 {confirm.label}
@@ -483,7 +479,7 @@ export function NetworkPage() {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" onClick={() => setRelease(null)} className="rounded-lg">Cancel</Button>
+              <Button variant="outline" onClick={() => setRelease(null)} className="rounded-lg">Cancel</Button>
               <Button className="rounded-lg" disabled={busy}
                 onClick={async () => { const l = release; setRelease(null); await run(`Could not release the lease on ${l.name}`, () => dhcpAction(l.name, "release"), `New lease on ${l.name}`) }}>
                 Release
@@ -503,7 +499,7 @@ export function NetworkPage() {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" onClick={() => setUsb(null)} className="rounded-lg">Cancel</Button>
+              <Button variant="outline" onClick={() => setUsb(null)} className="rounded-lg">Cancel</Button>
               <Button className="rounded-lg" disabled={busy}
                 onClick={async () => { if (await run("Could not switch the adapter", () => switchUsbNic(usb.device), "Adapter switched")) setUsb(null) }}>
                 Switch

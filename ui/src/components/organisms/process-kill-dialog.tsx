@@ -82,7 +82,7 @@ export function ProcessKillDialog({ proc, onClose }: { proc: ProcInfo; onClose: 
         )}
 
         <DialogFooter>
-          <Button variant="ghost" className="rounded-lg" onClick={onClose}>
+          <Button variant="outline" className="rounded-lg" onClick={onClose}>
             Cancel
           </Button>
           <Button variant="destructive" className="rounded-lg" onClick={confirm} disabled={busy}>

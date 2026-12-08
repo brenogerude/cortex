@@ -46,7 +46,7 @@ export function DiskForgetDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} className="rounded-lg">
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-lg">
             Cancel
           </Button>
           <Button variant="destructive" onClick={confirm} className="rounded-lg">

@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/atoms/status-badge"
 import type { Tone } from "@/components/atoms/status-dot"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { DangerZone, DetailList, DetailRow, DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
+import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { SettingRow } from "@/components/molecules/setting-row"
 import { Button } from "@/components/ui/button"
@@ -208,10 +209,7 @@ export function SmbPanel({
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        <Button variant="ghost" className="rounded-lg" onClick={onRefresh} disabled={refreshing} aria-label="Refresh SMB status">
-          <Icon icon={RefreshIcon} size={15} className={refreshing ? "animate-spin" : undefined} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Button>
+        <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh SMB status" onClick={onRefresh} disabled={refreshing} spin={refreshing} />
       </HeaderActions>
       <Panel className="flex flex-col gap-4" aria-label="Service">
         <header className="flex items-center gap-2.5">
@@ -247,7 +245,7 @@ export function SmbPanel({
               <DialogDescription>{confirm.body}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" onClick={() => setConfirming(null)} className="rounded-lg">Cancel</Button>
+              <Button variant="outline" onClick={() => setConfirming(null)} className="rounded-lg">Cancel</Button>
               <Button variant="destructive" onClick={() => run(confirming.unit, confirming.action)} className="rounded-lg">
                 {confirm.button}
               </Button>
@@ -409,7 +407,7 @@ function GlobalForm({ st, onStatus }: { st: SmbStatus; onStatus: (s: SmbStatus) 
         <ToggleSwitch id="smb-guest" checked={g.guestAccess} onChange={(v) => set("guestAccess", v)} />
       </SettingRow>
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" className="rounded-lg" disabled={!dirty || saving} onClick={() => setG(st.global)}>
+        <Button variant="outline" className="rounded-lg" disabled={!dirty || saving} onClick={() => setG(st.global)}>
           Reset
         </Button>
         <Button className="rounded-lg" disabled={!dirty || saving} onClick={save}>

@@ -125,7 +125,7 @@ export function RestoreDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" className="rounded-lg" onClick={onClose}>Cancel</Button>
+          <Button variant="outline" className="rounded-lg" onClick={onClose}>Cancel</Button>
           <Button className="rounded-lg" onClick={start} disabled={busy || picked.length === 0 || (!toOriginal && !dest)}>
             {busy ? "Starting..." : `Restore ${picked.length || ""}`.trim()}
           </Button>

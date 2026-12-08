@@ -1,11 +1,10 @@
 import { useState } from "react"
 
+import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
-import { Button } from "@/components/ui/button"
 import { refresh } from "@/lib/api"
 import { RefreshIcon } from "@/lib/icons"
 import { toast } from "@/lib/toast"
-import { cn } from "@/lib/utils"
 
 // RefreshButton re-reads disks, SMART, pools, scrub, snapshots and mounts now
 // instead of waiting for the 60 s background poll. The page itself renders
@@ -29,10 +28,7 @@ export function RefreshButton({ lastRun }: { lastRun?: string }) {
   return (
     <HeaderActions>
       {lastRun && <span data-testid="last-run" className="hidden text-xs text-muted-foreground sm:inline">Updated {new Date(lastRun).toLocaleTimeString()}</span>}
-      <Button variant="ghost" onClick={run} disabled={busy} className="rounded-lg">
-        <RefreshIcon className={cn("size-[15px]", busy && "animate-spin")} />
-        {busy ? "Refreshing..." : "Refresh"}
-      </Button>
+      <ActionButton icon={RefreshIcon} label={busy ? "Refreshing..." : "Refresh"} onClick={run} disabled={busy} spin={busy} />
     </HeaderActions>
   )
 }

@@ -43,7 +43,7 @@ export function PoolDeleteDialog({ fs, open, onOpenChange }: { fs: Filesystem; o
         <DialogFooter>
           {flow.stage !== "done" ? (
             <>
-              <Button variant="ghost" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
+              <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
               <Button
                 variant="destructive"
                 onClick={run}

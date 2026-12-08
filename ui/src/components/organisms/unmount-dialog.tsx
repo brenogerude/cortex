@@ -48,7 +48,7 @@ export function UnmountDialog({ path, pool, onClose }: { path: string; pool?: st
           </div>
         )}
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose} className="rounded-lg">
+          <Button variant="outline" onClick={onClose} className="rounded-lg">
             Cancel
           </Button>
           <Button variant="destructive" onClick={run} disabled={!ready || running} className="rounded-lg">

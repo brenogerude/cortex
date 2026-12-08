@@ -34,7 +34,7 @@ export function LiveLog({ lines, live, onClear }: { lines: BackupLogLine[]; live
           <ToggleSwitch checked={follow} onChange={setFollow} aria-label="Follow the log" />
         </label>
         {onClear && (
-          <Button size="sm" variant="ghost" className="h-7 rounded-lg text-xs" onClick={onClear}>Clear</Button>
+          <Button size="sm" variant="outline" className="h-7 rounded-lg text-xs" onClick={onClear}>Clear</Button>
         )}
       </div>
       <div ref={box} role="log" aria-live="off" aria-label="Backup log"

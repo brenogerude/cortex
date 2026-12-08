@@ -356,12 +356,11 @@ export function DiskItem({
           )}
           {!disk.present && onForget && (
             <Button
-              variant="ghost"
+              variant="destructive"
               size="icon-sm"
               onClick={onForget}
               aria-label={`Forget ${disk.alias}`}
               title="Remove this detached disk from the list"
-              className="text-danger"
             >
               <Icon icon={DeleteIcon} size={14} />
             </Button>

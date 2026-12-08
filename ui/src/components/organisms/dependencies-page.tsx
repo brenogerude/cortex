@@ -4,6 +4,7 @@ import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { Panel } from "@/components/atoms/panel"
 import { DepRow, DepSheet } from "@/components/molecules/dep-item"
+import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Pager } from "@/components/molecules/pager"
 import { SectionHead } from "@/components/molecules/section-head"
@@ -72,7 +73,7 @@ function JobPanel({ job, lost, dismissing, onDismiss }: {
         </div>
         <StatusBadge tone={tone} pulse={job.state === "running"}>{label}</StatusBadge>
         {job.state !== "running" && (
-          <Button size="sm" variant="ghost" className="rounded-lg" disabled={dismissing} onClick={onDismiss}>
+          <Button size="sm" variant="outline" className="rounded-lg" disabled={dismissing} onClick={onDismiss}>
             <Icon icon={CancelCircleIcon} size={14} />
             Dismiss
           </Button>
@@ -199,10 +200,7 @@ export function DependenciesPage() {
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh dependencies">
-          <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Button>
+        <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh dependencies" onClick={load} disabled={loading} spin={loading} />
       </HeaderActions>
 
       {data && (
@@ -276,7 +274,7 @@ export function DependenciesPage() {
               {aptPreview(ask.items.map(packageFor), ask.action)}
             </pre>
             <DialogFooter>
-              <Button variant="ghost" className="rounded-lg" onClick={() => setAsk(null)}>Cancel</Button>
+              <Button variant="outline" className="rounded-lg" onClick={() => setAsk(null)}>Cancel</Button>
               <Button className="rounded-lg" variant={ask.action === "uninstall" ? "destructive" : "default"} disabled={starting} onClick={() => start(ask)}>
                 {starting ? "Starting..." : ACTION_LABEL[ask.action]}
               </Button>

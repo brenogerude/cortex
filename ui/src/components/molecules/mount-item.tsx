@@ -51,7 +51,7 @@ export function MountItem({
             </Button>
           )}
           {!ok && onRemove && !pool && (
-            <Button size="sm" variant="ghost" onClick={onRemove} className="rounded-lg text-danger" aria-label={`Remove ${mount.path}`}>
+            <Button size="sm" variant="destructive" onClick={onRemove} className="rounded-lg" aria-label={`Remove ${mount.path}`}>
               Remove
             </Button>
           )}

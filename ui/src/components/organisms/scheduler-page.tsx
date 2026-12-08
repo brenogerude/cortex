@@ -4,6 +4,7 @@ import { Chip } from "@/components/atoms/chip"
 import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { CronRow, CronSheet, TimerRow } from "@/components/molecules/cron-item"
 import { Pager } from "@/components/molecules/pager"
+import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Panel } from "@/components/atoms/panel"
 import { CronJobDialog } from "@/components/organisms/cron-job-dialog"
@@ -119,14 +120,8 @@ export function SchedulerPage() {
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh scheduler">
-          <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Button>
-        <Button className="rounded-lg" onClick={() => setEditing("new")} disabled={!data}>
-          <Icon icon={PlusIcon} size={17} />
-          Add job
-        </Button>
+        <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh scheduler" onClick={load} disabled={loading} spin={loading} />
+        <ActionButton primary icon={PlusIcon} label="Add job" onClick={() => setEditing("new")} disabled={!data} />
       </HeaderActions>
 
       {broken.length > 0 && (
@@ -217,7 +212,7 @@ export function SchedulerPage() {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" className="rounded-lg" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button variant="outline" className="rounded-lg" onClick={() => setDeleting(null)}>Cancel</Button>
               <Button variant="destructive" className="rounded-lg" disabled={busy !== ""} onClick={() => remove(deleting)}>
                 Remove job
               </Button>

@@ -161,11 +161,11 @@ export function LanDialog({
 
         <DialogFooter className="gap-2">
           {data.lan && (
-            <Button variant="ghost" className="mr-auto rounded-lg text-danger" disabled={saving} onClick={() => save(null)}>
+            <Button variant="destructive" className="mr-auto rounded-lg" disabled={saving} onClick={() => save(null)}>
               Turn gateway off
             </Button>
           )}
-          <Button variant="ghost" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
           <Button onClick={() => save(lan)} disabled={saving || !lan.iface || !lan.address.trim()} className="rounded-lg">
             {saving ? "Applying..." : "Apply"}
           </Button>
@@ -285,11 +285,11 @@ export function VpnDialog({
         </div>
         <DialogFooter className="gap-2">
           {data.vpn.configured && (
-            <Button variant="ghost" className="mr-auto rounded-lg text-danger" disabled={saving} onClick={() => save(true)}>
+            <Button variant="destructive" className="mr-auto rounded-lg" disabled={saving} onClick={() => save(true)}>
               Remove VPN
             </Button>
           )}
-          <Button variant="ghost" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
           <Button onClick={() => save()} disabled={saving || (backend === "gluetun" ? !container
             : (!(data.vpn.configured && data.vpn.backend === "wireguard") && !text.trim()))} className="rounded-lg">
             {saving ? "Applying..." : "Apply"}
@@ -359,11 +359,11 @@ export function FixedIpDialog({
         </div>
         <DialogFooter>
           {current && (
-            <Button variant="ghost" className="mr-auto text-danger" disabled={busy} onClick={() => void save(others)}>
+            <Button variant="destructive" className="mr-auto rounded-lg" disabled={busy} onClick={() => void save(others)}>
               Remove fixed IP
             </Button>
           )}
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button disabled={busy || ip.trim() === ""} onClick={() => void save([...others, { name: name.trim(), mac: device.mac, ip: ip.trim() }])}>
             {busy ? "Saving..." : "Save"}
           </Button>

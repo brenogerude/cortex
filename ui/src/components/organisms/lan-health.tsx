@@ -71,7 +71,7 @@ export function LanHealth({ data, locked, run }: { data: GatewayData; locked: bo
             <span className="font-mono text-xs font-medium text-foreground">{d.unit}</span>
             <StatusBadge tone={d.state === "active" ? "ok" : "bad"}>{d.state}</StatusBadge>
             {d.state === "active" && <span className="text-xs text-muted-foreground">{d.leases} lease{d.leases === 1 ? "" : "s"}</span>}
-            <Button variant="ghost" size="sm" className="ml-auto rounded-lg" disabled={locked}
+            <Button variant="outline" size="sm" className="ml-auto rounded-lg" disabled={locked}
               onClick={() => void run("Could not restart the DHCP server", () => dnsmasqAction("restart"), "DHCP server restarted")}>
               Restart
             </Button>
@@ -99,7 +99,7 @@ export function LanHealth({ data, locked, run }: { data: GatewayData; locked: bo
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" className="rounded-lg" onClick={() => setTakeOver(false)}>Cancel</Button>
+              <Button variant="outline" className="rounded-lg" onClick={() => setTakeOver(false)}>Cancel</Button>
               <Button className="rounded-lg" disabled={locked}
                 onClick={async () => { setTakeOver(false); await run("Could not take over DHCP", () => dnsmasqAction("take-over"), "Cortex's DHCP server is running") }}>
                 Stop it and start Cortex's

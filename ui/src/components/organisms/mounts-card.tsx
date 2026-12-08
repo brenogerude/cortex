@@ -47,7 +47,7 @@ export function MountsCard({ slot, fsSlot }: { slot?: CardSlot; fsSlot?: CardSlo
         title="Mounts"
         subtitle={`${mounts.filter((m) => m.expected).length} expected - ${mounts.filter((m) => m.mounted).length} mounted`}
         status={summarize(mounts)}
-        action={<AddButton label="Mount a filesystem" onClick={() => setAdding(true)} />}
+        action={<AddButton label="Mount a filesystem" text="Mount" onClick={() => setAdding(true)} />}
       >
         {mounts.length === 0 ? (
           <p className="text-sm text-muted-foreground">No mounts configured.</p>

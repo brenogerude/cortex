@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 
 import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Panel } from "@/components/atoms/panel"
 import { Pager } from "@/components/molecules/pager"
@@ -126,14 +127,8 @@ export function ServicesPage() {
   return (
     <div className="flex flex-col gap-4">
       <HeaderActions>
-        <Button variant="ghost" className="rounded-lg" onClick={load} disabled={loading} aria-label="Refresh services">
-          <Icon icon={RefreshIcon} size={15} className={loading ? "animate-spin" : undefined} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Button>
-        <Button className="rounded-lg" onClick={() => setCreating(true)} disabled={!data}>
-          <Icon icon={PlusIcon} size={17} />
-          Register
-        </Button>
+        <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh services" onClick={load} disabled={loading} spin={loading} />
+        <ActionButton primary icon={PlusIcon} label="Register" onClick={() => setCreating(true)} disabled={!data} />
       </HeaderActions>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -204,7 +199,7 @@ export function ServicesPage() {
               <DialogDescription>{CONFIRM[pending.action].body}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" className="rounded-lg" onClick={() => setPending(null)}>Cancel</Button>
+              <Button variant="outline" className="rounded-lg" onClick={() => setPending(null)}>Cancel</Button>
               <Button
                 variant={pending.action === "restart" ? "default" : "destructive"}
                 className={cn("rounded-lg")}

@@ -77,7 +77,7 @@ export function KernelEventsPanel({ kernel }: { kernel?: KernelLog }) {
       <div className="flex flex-wrap items-center gap-2">
         <p className="micro flex-1">Kernel events</p>
         {unseen && (
-          <Button variant="ghost" size="sm" className="rounded-lg" disabled={busy} onClick={() => void markSeen()}>
+          <Button variant="outline" size="sm" className="rounded-lg" disabled={busy} onClick={() => void markSeen()}>
             Mark all as seen
           </Button>
         )}

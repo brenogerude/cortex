@@ -525,7 +525,7 @@ function UpdateProgress({ run, onDismiss }: { run: UpdateRun; onDismiss: () => v
         {run.phase === "done" ? "Updated" : run.phase === "failed" ? "Update failed" : "Updating"}
         <span className="num text-muted-foreground" data-testid="update-elapsed">{elapsed(run, now)}</span>
         {!live && (
-          <Button size="sm" variant="ghost" className="ml-auto h-6 rounded-lg px-2 text-2xs" onClick={onDismiss}>Dismiss</Button>
+          <Button size="sm" variant="outline" className="ml-auto h-6 rounded-lg px-2 text-2xs" onClick={onDismiss}>Dismiss</Button>
         )}
       </div>
       <ol className="flex flex-col gap-1.5">

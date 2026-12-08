@@ -105,7 +105,7 @@ export function ShareDialog({
               <div className="flex flex-wrap items-center justify-end gap-1 text-xs text-muted-foreground">
                 <span>On:</span>
                 {data.roots.map((r) => (
-                  <Button key={r} type="button" variant="ghost" size="sm" className="h-6 px-2 font-mono text-xs"
+                  <Button key={r} type="button" variant="outline" size="sm" className="h-6 px-2 font-mono text-xs"
                     onClick={() => set("path", s.name ? `${r}/${s.name}` : r)}>
                     {r}{s.name ? `/${s.name}` : ""}
                   </Button>
@@ -153,7 +153,7 @@ export function ShareDialog({
                 <div className="flex flex-wrap items-center justify-end gap-1 text-xs text-muted-foreground">
                   <span>Samba accounts:</span>
                   {data.users.map((u) => (
-                    <Button key={u} type="button" variant="ghost" size="sm" className="h-6 px-2 font-mono text-xs" onClick={() => addUser(u)}>
+                    <Button key={u} type="button" variant="outline" size="sm" className="h-6 px-2 font-mono text-xs" onClick={() => addUser(u)}>
                       + {u}
                     </Button>
                   ))}
@@ -183,7 +183,7 @@ export function ShareDialog({
               </div>
             ))}
             <div>
-              <Button type="button" variant="ghost" size="sm" onClick={() => set("custom", [...s.custom, { key: "", value: "" }])}>
+              <Button type="button" variant="outline" size="sm" onClick={() => set("custom", [...s.custom, { key: "", value: "" }])}>
                 <Icon icon={PlusIcon} size={14} /> Add parameter
               </Button>
             </div>
@@ -193,7 +193,7 @@ export function ShareDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
           <Button onClick={save} disabled={saving || !s.name.trim() || !s.path.trim()} className="rounded-lg">
             {saving ? "Saving..." : share ? "Save" : "Create"}
           </Button>

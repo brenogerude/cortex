@@ -93,7 +93,7 @@ export function BackupJobDialog({
           <section className="flex min-w-0 flex-col gap-2">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-medium text-foreground">Sources ({r.sources.length})</h3>
-              <Button type="button" size="sm" variant="ghost" className="h-7 rounded-lg text-xs"
+              <Button type="button" size="sm" variant="outline" className="h-7 rounded-lg text-xs"
                 onClick={() => setPicking(picking === "sources" ? null : "sources")}>
                 {picking === "sources" ? "Done picking" : "Pick folders"}
               </Button>
@@ -122,7 +122,7 @@ export function BackupJobDialog({
           <section className="flex min-w-0 flex-col gap-2">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-medium text-foreground">Target folder</h3>
-              <Button type="button" size="sm" variant="ghost" className="h-7 rounded-lg text-xs"
+              <Button type="button" size="sm" variant="outline" className="h-7 rounded-lg text-xs"
                 onClick={() => setPicking(picking === "target" ? null : "target")}>
                 {picking === "target" ? "Done" : "Browse"}
               </Button>
@@ -203,7 +203,7 @@ export function BackupJobDialog({
             <div className="flex items-center gap-2">
               <Icon icon={PacingIcon} size={16} className="text-brand" />
               <h3 className="text-sm font-medium text-foreground">Disk and USB protection</h3>
-              <Button type="button" size="sm" variant="ghost" className="ml-auto h-7 rounded-lg text-xs"
+              <Button type="button" size="sm" variant="outline" className="ml-auto h-7 rounded-lg text-xs"
                 onClick={() => set("pacing", { ...data.defaults })}>
                 Reset to safe defaults
               </Button>
@@ -251,7 +251,7 @@ export function BackupJobDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" className="rounded-lg" onClick={onClose}>Cancel</Button>
+          <Button variant="outline" className="rounded-lg" onClick={onClose}>Cancel</Button>
           <Button className="rounded-lg" onClick={save} disabled={saving || !r.name.trim() || r.sources.length === 0 || !r.target}>
             {saving ? "Saving..." : job ? "Save" : "Add job"}
           </Button>

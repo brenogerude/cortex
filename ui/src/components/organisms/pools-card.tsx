@@ -126,7 +126,7 @@ export function PoolsCard({ slot, disksSlot }: { slot?: CardSlot; disksSlot?: Ca
       title="Pools"
       subtitle={`${pools.length} btrfs pool${pools.length === 1 ? "" : "s"}`}
       action={
-        <AddButton label="Create pool" onClick={() => setCreating(true)} />
+        <AddButton label="Create pool" text="New pool" onClick={() => setCreating(true)} />
       }
     >
       {pools.length === 0 && <p className="text-sm text-muted-foreground">No btrfs pools found.</p>}

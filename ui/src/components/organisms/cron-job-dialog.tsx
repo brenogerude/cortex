@@ -113,7 +113,7 @@ export function CronJobDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" className="rounded-lg" onClick={onClose}>Cancel</Button>
+          <Button variant="outline" className="rounded-lg" onClick={onClose}>Cancel</Button>
           <Button className="rounded-lg" onClick={save} disabled={saving || !!shape || !r.command.trim() || !r.user}>
             {saving ? "Saving..." : job ? "Save" : "Add job"}
           </Button>

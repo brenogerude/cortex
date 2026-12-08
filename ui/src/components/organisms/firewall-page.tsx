@@ -78,7 +78,7 @@ function RuleDialog({ rule, ends, aliases, hasLan, onCancel, onSave }: {
           {err && <p className="text-xs text-danger" role="alert">{err}</p>}
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+          <Button variant="outline" onClick={onCancel}>Cancel</Button>
           <Button disabled={err !== ""} onClick={() => onSave(r)}>Apply</Button>
         </DialogFooter>
       </DialogContent>
@@ -108,7 +108,7 @@ function AliasDialog({ alias, taken, onCancel, onSave }: { alias: FwAlias | null
           {(name !== "" || text !== "") && err && <p className="text-xs text-danger" role="alert">{err}</p>}
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+          <Button variant="outline" onClick={onCancel}>Cancel</Button>
           <Button disabled={err !== ""} onClick={() => onSave({ name, members, note })}>Apply</Button>
         </DialogFooter>
       </DialogContent>
@@ -135,7 +135,7 @@ function RouteDialog({ links, onCancel, onSave }: { links: string[]; onCancel: (
           <FormField id="rt-note" label="Note"><Input id="rt-note" value={r.note ?? ""} onChange={(e) => setR({ ...r, note: e.target.value })} /></FormField>
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+          <Button variant="outline" onClick={onCancel}>Cancel</Button>
           <Button disabled={!ok} onClick={() => onSave(r)}>Apply</Button>
         </DialogFooter>
       </DialogContent>
@@ -276,7 +276,7 @@ export function FirewallPage() {
             <p className="text-xs text-muted-foreground">Reverting in <span className="num">{left}</span>s unless you keep it.</p>
           </div>
           <div className="flex gap-2">
-            <Button variant="ghost" className="rounded-lg" disabled={busy} onClick={() => void decide(false)}>Revert now</Button>
+            <Button variant="outline" className="rounded-lg" disabled={busy} onClick={() => void decide(false)}>Revert now</Button>
             <Button className="rounded-lg" disabled={busy} onClick={() => void decide(true)}>Keep</Button>
           </div>
         </Panel>
@@ -347,7 +347,7 @@ export function FirewallPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel className="flex flex-col gap-4" data-testid="aliases-panel">
           <SectionHead icon={UserIcon} hue="blue" title="Aliases" sub="Names for groups of addresses, used by rules">
-            <Button size="sm" variant="ghost" className="rounded-lg" disabled={locked} onClick={() => setEditAlias("new")}>
+            <Button size="sm" variant="outline" className="rounded-lg" disabled={locked} onClick={() => setEditAlias("new")}>
               <Icon icon={PlusIcon} size={14} /> Add
             </Button>
           </SectionHead>
@@ -359,7 +359,7 @@ export function FirewallPage() {
 
         <Panel className="flex flex-col gap-4" data-testid="routes-panel">
           <SectionHead icon={NetworkIcon} hue="purple" title="Static routes" sub="Subnets sent through another gateway">
-            <Button size="sm" variant="ghost" className="rounded-lg" disabled={locked} onClick={() => setAddRoute(true)}>
+            <Button size="sm" variant="outline" className="rounded-lg" disabled={locked} onClick={() => setAddRoute(true)}>
               <Icon icon={PlusIcon} size={14} /> Add
             </Button>
           </SectionHead>
@@ -390,7 +390,7 @@ export function FirewallPage() {
               <DialogDescription>{confirm.body}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="ghost" onClick={() => setConfirm(null)} className="rounded-lg">Cancel</Button>
+              <Button variant="outline" onClick={() => setConfirm(null)} className="rounded-lg">Cancel</Button>
               <Button variant="destructive" className="rounded-lg" disabled={busy}
                 onClick={async () => { const c = confirm; setConfirm(null); await c.go() }}>
                 {confirm.label}

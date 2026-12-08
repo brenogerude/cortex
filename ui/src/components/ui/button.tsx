@@ -3,6 +3,15 @@ import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
 
+// Which variant, everywhere in the UI:
+// - default: the one main action of a view (create, add, save, confirm).
+// - outline: every other labelled action, Cancel and Back included; it has
+//   the same hairline border as a card.
+// - destructive: an action that removes or stops something.
+// - ghost: only an icon button that belongs to a row or to chrome (a row's
+//   chevron, pager arrows, close, copy), never a labelled one.
+// An icon in a button never has a color of its own: it takes the label's.
+// Page and panel header actions go through ActionButton.
 const buttonVariants = cva(
   "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all duration-150 ease-brand outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
@@ -10,7 +19,7 @@ const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/88",
         outline:
-          "bg-card shadow-lift hover:shadow-lift-hi hover:text-foreground aria-expanded:shadow-lift-hi aria-expanded:text-foreground",
+          "border-card-line bg-card shadow-lift-drop hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:

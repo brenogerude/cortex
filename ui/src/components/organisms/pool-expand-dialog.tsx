@@ -128,13 +128,13 @@ export function PoolExpandDialog({ fs, open, onOpenChange }: { fs: Filesystem; o
         <DialogFooter>
           {flow.stage === "form" && (
             <>
-              <Button variant="ghost" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
+              <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
               <Button onClick={flow.review} disabled={!ready || flow.busy} className="rounded-lg">Review plan</Button>
             </>
           )}
           {flow.stage === "review" && (
             <>
-              <Button variant="ghost" onClick={flow.back} className="rounded-lg">Back</Button>
+              <Button variant="outline" onClick={flow.back} className="rounded-lg">Back</Button>
               <Button variant="destructive" onClick={run} disabled={flow.busy || confirm !== flow.plan?.confirm} className="rounded-lg">
                 {flow.busy ? "Working..." : mode === "convert" ? "Add disk and convert" : "Add disk and extend"}
               </Button>

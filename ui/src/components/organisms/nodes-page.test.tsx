@@ -13,7 +13,7 @@ const node = (name: string, over: Partial<NodeSummary> = {}): NodeSummary => ({
   name, host: name, role: "agent", self: false, capabilities: [], baseline: [], simulated: false,
   state: "online", latencyMs: 3, cpuPct: 21, memUsedBytes: 2 << 30, memTotalBytes: 8 << 30, uptimeSec: 60, net: [], ...over,
 })
-const i3 = { os: "Debian GNU/Linux 13 (trixie)", kernel: "6.12.48+deb13-amd64", arch: "x86_64", board: "Lenovo ThinkCentre M720s",
+const i3 = { os: "Debian GNU/Linux 13 (trixie)", kernel: "6.12.48+deb13-amd64", arch: "x86_64", board: "Lenovo ThinkCentre M720s", form: "desktop",
   cpu: "Intel(R) Core(TM) i3-8100 CPU @ 3.60GHz", cores: 4, memBytes: 8 * 2 ** 30, gpu: "Intel graphics (i915)", npu: "", vpu: "" }
 const self = node("local", { host: "local", self: true, role: "master", hostname: "nas", baseline: ["disks", "net"], specs: i3 })
 const networkd = node("networkd", { host: "local", daemon: "cortex-networkd", hostname: "nas", capabilities: ["network"], address: "local" })

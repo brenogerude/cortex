@@ -26,7 +26,7 @@ func newGatewayServer(t *testing.T) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := gateway.NewFakeHost(filepath.Join(dir, "net"), filepath.Join(dir, "usb"), true)
+	host := gateway.NewFakeHost(filepath.Join(dir, "net"), filepath.Join(dir, "usb"), filepath.Join(dir, "sys"), true)
 	g := gateway.New(gateway.Deps{Run: host.Run, NetDir: filepath.Join(dir, "net"), SysUSB: filepath.Join(dir, "usb"),
 		StateFile: filepath.Join(dir, "gateway.json"), SysctlConf: filepath.Join(dir, "90-cortex-forward.conf"),
 		ForwardProc: filepath.Join(dir, "ip_forward"), DnsmasqConf: filepath.Join(dir, "dnsmasq.conf"),

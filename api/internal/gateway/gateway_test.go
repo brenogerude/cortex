@@ -36,7 +36,7 @@ func newRigWith(t *testing.T, withNIC, dnsmasq bool) *rig {
 	t.Helper()
 	dir := t.TempDir()
 	r := &rig{dir: filepath.Join(dir, "net"), state: filepath.Join(dir, "gateway.json"), etc: dir}
-	r.host = NewFakeHost(r.dir, filepath.Join(dir, "usb"), withNIC)
+	r.host = NewFakeHost(r.dir, filepath.Join(dir, "usb"), filepath.Join(dir, "sys"), withNIC)
 	r.host.Fwd = filepath.Join(dir, "ip_forward")
 	_ = os.WriteFile(r.host.Fwd, []byte("1\n"), 0o644)
 	r.s = New(Deps{Run: r.host.Run, NetDir: r.dir, SysNet: filepath.Join(dir, "sys"), Devfreq: filepath.Join(dir, "devfreq"), SysUSB: filepath.Join(dir, "usb"), StateFile: r.state,

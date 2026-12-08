@@ -13,6 +13,8 @@ package types
 // port), with its Netmask, Gateway, DNS servers and, for DHCP, the Lease.
 // Config is Cortex's own setting for the port (nil: the system's netplan
 // file applies). EditBlocked, when set, says why the port cannot be edited.
+// Usb is the USB device behind a usb-ethernet port (nil for any other kind,
+// or when sysfs does not show it).
 type NetLink struct {
 	Name       string   `json:"name"`
 	MAC        string   `json:"mac"`
@@ -34,6 +36,19 @@ type NetLink struct {
 	Lease       *DhcpLease   `json:"lease"`
 	Config      *IfaceConfig `json:"config"`
 	EditBlocked string       `json:"editBlocked"`
+	Usb         *UsbAttach   `json:"usb,omitempty"`
+}
+
+// UsbAttach is how a USB network adapter is attached, read from sysfs:
+// Product is the manufacturer and product strings, ID idVendor:idProduct,
+// Port the USB device path (2-1), SpeedMbps the negotiated USB link speed
+// (5000, 480, ...) and Version bcdUSB as reported (3.00).
+type UsbAttach struct {
+	Product   string `json:"product"`
+	ID        string `json:"id"`
+	Port      string `json:"port"`
+	SpeedMbps int    `json:"speedMbps"`
+	Version   string `json:"version"`
 }
 
 // DhcpLease is the lease a port holds as a DHCP client. RenewIn and
@@ -159,6 +174,9 @@ type GluetunInfo struct {
 
 // GatewayClient is a device on the LAN: from a DHCP lease, a reservation or
 // the neighbour table. Via is "vpn" when a policy sends it through the tunnel.
+// UpBps (bytes/s the device sends) and DownBps (bytes/s it receives) are its
+// traffic forwarded through the router, from Cortex's nftables counters; 0
+// when unknown.
 type GatewayClient struct {
 	IP        string `json:"ip"`
 	MAC       string `json:"mac"`
@@ -173,6 +191,8 @@ type GatewayClient struct {
 	// RenewAt is when the device renews its lease on CurrentIP and moves to
 	// IP (RFC 3339); empty when unknown.
 	RenewAt string `json:"renewAt,omitempty"`
+	UpBps   int64  `json:"upBps"`
+	DownBps int64  `json:"downBps"`
 }
 
 // PendingChange is an applied change waiting for confirmation; at Deadline

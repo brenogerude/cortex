@@ -75,6 +75,7 @@ func usbNicSysfs(t *testing.T, r *rig) (usb, gov string) {
 	}
 	_ = os.MkdirAll(filepath.Join(usb, "2-1:1.0"), 0o755)
 	_ = os.MkdirAll(filepath.Join(r.etc, "sys", FakeUsbNIC), 0o755)
+	_ = os.Remove(filepath.Join(r.etc, "sys", FakeUsbNIC, "device")) // the fake's own link
 	if err := os.Symlink(filepath.Join(usb, "2-1:1.0"), filepath.Join(r.etc, "sys", FakeUsbNIC, "device")); err != nil {
 		t.Fatal(err)
 	}

@@ -1,37 +1,55 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { NodeSummary } from "@/lib/types"
+import { firewall, nasDisks, nasFs, nasGw, nodes, routerGw } from "@/lib/topology.fixture"
 
-const api = vi.hoisted(() => ({ getNodes: vi.fn(), getGatewayOf: vi.fn(), getFirewallOf: vi.fn() }))
+const api = vi.hoisted(() => ({ getNodes: vi.fn(), getGatewayOf: vi.fn(), getFirewallOf: vi.fn(), getNodeState: vi.fn() }))
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), ...api }))
 
 import { TopologyPage } from "./topology-page"
 
-const node = (name: string, over: Partial<NodeSummary> = {}): NodeSummary => ({
-  name, host: name, role: "agent", self: false, capabilities: [], baseline: [], simulated: false,
-  state: "online", latencyMs: 4, cpuPct: 20, memUsedBytes: 1, memTotalBytes: 2, uptimeSec: 1, net: [], ...over,
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.getGatewayOf.mockImplementation(async (name: string) => (name === "gw-network" ? routerGw : nasGw))
+  api.getFirewallOf.mockResolvedValue(firewall)
+  api.getNodeState.mockImplementation(async (name: string) => ({
+    cards: name === "local" ? { disks: { data: nasDisks }, filesystems: { data: nasFs } } : {},
+  }))
 })
 
-beforeEach(() => vi.clearAllMocks())
-
 describe("TopologyPage", () => {
-  it("GIVEN a master, a router agent with an isolated device and an offline agent: WHEN drawn -> THEN each link carries its state", async () => {
-    api.getNodes.mockResolvedValue({ nodes: [
-      node("local", { self: true, role: "master", hostname: "nas", capabilities: ["storage"] }),
-      node("gw", { capabilities: ["network"], net: [{ iface: "end1", rxBps: 5000, txBps: 5000 }] }),
-      node("nas2", { state: "offline" }),
-    ] })
-    api.getGatewayOf.mockResolvedValue({ wanIface: "end1", links: [{ name: "end1", state: "up" }], policies: [], vpn: { enabled: false },
-      clients: [{ ip: "10.42.0.30", hostname: "tv", reachable: true }] })
-    api.getFirewallOf.mockResolvedValue({ dropped: 4, rules: [{ id: "r1", name: "isolate tv", enabled: true, action: "block", from: "10.42.0.30", to: "any", proto: "any", hits: 4 }] })
+  const testCases = [
+    { given: "a master with a storage daemon and a router node", when: "drawn", then: "every machine, daemon and peripheral has its card",
+      offline: "", check: () => {
+        for (const id of ["machine-nas", "machine-gw", "daemon-nas-storage", "daemon-gw-network", "tunnel-vpn:gw", "periph-nic:gw:enx1", "periph-usb:nas:8-1", "lan-lan:gw"]) {
+          expect(screen.getByTestId(id)).toBeTruthy()
+        }
+      } },
+    { given: "an isolated device", when: "drawn", then: "it is marked blocked and the drops are counted",
+      offline: "", check: () => {
+        expect(screen.getByTestId("device-10.42.0.30").getAttribute("data-exit")).toBe("blocked")
+        expect(screen.getByTestId("topology-summary").textContent).toContain("3 packets blocked")
+      } },
+    { given: "a device out by the VPN", when: "drawn", then: "it says so",
+      offline: "", check: () => expect(screen.getByTestId("device-10.42.0.20").textContent).toContain("out by VPN") },
+    { given: "an offline node", when: "drawn", then: "its card and the summary show it",
+      offline: "gw", check: () => {
+        expect(screen.getByTestId("machine-gw").getAttribute("data-state")).toBe("offline")
+        expect(screen.getByTestId("topology-summary").textContent).toContain("1 offline")
+      } },
+  ]
+  it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ offline, check }) => {
+    api.getNodes.mockResolvedValue({ nodes: nodes.map((n) => (n.name === offline ? { ...n, state: "offline" } : n)) })
     render(<TopologyPage />)
-    await waitFor(() => expect(screen.getByTestId("link-lan:dev:gw:10.42.0.30").getAttribute("data-state")).toBe("blocked"))
-    expect(screen.getByTestId("link-grpc:gw").getAttribute("data-state")).toBe("ok")
-    expect(screen.getByTestId("link-grpc:nas2").getAttribute("data-state")).toBe("bad")
-    expect(screen.getByTestId("link-wan:gw").getAttribute("data-state")).toBe("ok")
-    expect(screen.getByTestId("node-node:nas2").getAttribute("data-state")).toBe("bad")
-    expect(screen.getByTestId("topology-summary").textContent).toContain("4 packets blocked")
-    expect(api.getGatewayOf).toHaveBeenCalledWith("gw")
+    await waitFor(() => expect(screen.getByTestId("lan-lan:gw")).toBeTruthy())
+    check()
+  })
+
+  it("GIVEN the hosts: WHEN read -> THEN each host's network, firewall and disks come from the node serving them", async () => {
+    api.getNodes.mockResolvedValue({ nodes })
+    render(<TopologyPage />)
+    await waitFor(() => expect(api.getFirewallOf).toHaveBeenCalledWith("gw-network"))
+    expect(api.getGatewayOf).toHaveBeenCalledWith("gw-network")
+    expect(api.getNodeState).toHaveBeenCalledWith("local")
   })
 })

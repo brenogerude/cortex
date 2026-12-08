@@ -3,13 +3,15 @@
 // Cortex writes,
 // so the Network page works on a Mac (SYSTEM_MOCK=1) and in tests. It starts
 // with the server's real shape: end1 as the WAN, Docker bridges, and a Realtek
-// USB adapter stuck in its driver-CD mode.
+// USB adapter stuck in its driver-CD mode. It also keeps Cortex's nftables
+// traffic table and answers its counters (nft).
 package gateway
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,20 +56,34 @@ type FakeHost struct {
 	// `ip neigh del`.
 	Neigh     map[int]string
 	neighGone map[string]bool
+	// acct is the subnet Cortex's traffic table counts ("" = no table);
+	// acctGone holds the addresses whose counters were deleted. Traffic
+	// replaces the counters: host number -> sent and received bytes (nil =
+	// the neighbours, odd host numbers busy and even ones idle).
+	acct     string
+	acctGone map[string]bool
+	Traffic  map[int][2]uint64
 }
 
-// NewFakeHost seeds the USB sysfs mirror under usbDir and reads Cortex's
-// files from netDir. withNIC starts with the adapter already switched.
-func NewFakeHost(netDir, usbDir string, withNIC bool) *FakeHost {
+// NewFakeHost seeds the USB sysfs mirror under usbDir, links the adapter's
+// interface to it under sysNet (/sys/class/net) and reads Cortex's files
+// from netDir. withNIC starts with the adapter already switched.
+func NewFakeHost(netDir, usbDir, sysNet string, withNIC bool) *FakeHost {
 	_ = os.MkdirAll(netDir, 0o755)
 	dev := filepath.Join(usbDir, "2-1")
-	_ = os.MkdirAll(dev, 0o755)
+	_ = os.MkdirAll(filepath.Join(dev, "2-1:1.0"), 0o755)
 	pid := "8151"
 	if withNIC {
 		pid = "8153"
 	}
-	for f, v := range map[string]string{"idVendor": "0bda", "idProduct": pid, "busnum": "2", "devnum": "5"} {
+	for f, v := range map[string]string{"idVendor": "0bda", "idProduct": pid, "busnum": "2", "devnum": "5",
+		"manufacturer": "Realtek", "product": "USB 10/100/1000 LAN", "speed": "5000", "version": " 3.00"} {
 		_ = os.WriteFile(filepath.Join(dev, f), []byte(v+"\n"), 0o644)
+	}
+	nic := filepath.Join(sysNet, FakeUsbNIC)
+	_ = os.MkdirAll(nic, 0o755)
+	if _, err := os.Lstat(filepath.Join(nic, "device")); err != nil {
+		_ = os.Symlink(filepath.Join(dev, "2-1:1.0"), filepath.Join(nic, "device"))
 	}
 	f := &FakeHost{netDir: netDir, usbDir: usbDir, Fail: map[string]error{}, chains: map[string][]string{},
 		routes: map[string]string{}, units: map[string]bool{}, enabled: map[string]bool{}, Journal: map[string]string{}, Flushed: map[string]bool{}, Gluetun: true,
@@ -343,10 +359,7 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 			return "[]", nil
 		}
 		base := strings.Join(strings.Split(strings.Split(lanAddr, "/")[0], ".")[:3], ".")
-		neigh := f.Neigh
-		if neigh == nil {
-			neigh = map[int]string{101: "02:00:00:00:00:07 REACHABLE", 150: "02:00:00:00:00:08 STALE"}
-		}
+		neigh := f.neighbors()
 		hosts := make([]int, 0, len(neigh))
 		for h := range neigh {
 			hosts = append(hosts, h)
@@ -362,6 +375,8 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 			rows = append(rows, fmt.Sprintf(`{"dst":%q,"lladdr":%q,"state":[%q]}`, ip, mac, state))
 		}
 		return "[" + strings.Join(rows, ",") + "]", nil
+	case len(argv) >= 2 && argv[0] == "nft":
+		return f.nft(argv[1:])
 	case strings.HasPrefix(cmd, "ip neigh del "):
 		if f.neighGone == nil {
 			f.neighGone = map[string]bool{}
@@ -532,6 +547,116 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 		return "", nil
 	}
 	return "unexpected command", fmt.Errorf("fake host: unexpected %q", cmd)
+}
+
+// neighbors is the LAN's neighbour table: host number -> "mac state".
+func (f *FakeHost) neighbors() map[int]string {
+	if f.Neigh != nil {
+		return f.Neigh
+	}
+	return map[int]string{101: "02:00:00:00:00:07 REACHABLE", 150: "02:00:00:00:00:08 STALE"}
+}
+
+var (
+	acctSubnetRe = regexp.MustCompile(`ip saddr (\S+) add @up `)
+	ipv4Re       = regexp.MustCompile(`\d+\.\d+\.\d+\.\d+`)
+)
+
+// nft answers the commands for Cortex's traffic table (inet cortex_acct), in
+// the format nftables 1.1 prints.
+func (f *FakeHost) nft(args []string) (string, error) {
+	const table = "inet cortex_acct"
+	absent := func(cmd string) (string, error) {
+		return "Error: No such file or directory\n" + cmd, fmt.Errorf("exit status 1")
+	}
+	cmd := strings.Join(args, " ")
+	switch {
+	case cmd == "list table "+table:
+		if f.acct == "" {
+			return absent(cmd)
+		}
+		return fmt.Sprintf("table %s {\n\tset up {\n\t\ttype ipv4_addr\n\t\tsize 4096\n\t\tflags dynamic\n\t}\n\n"+
+			"\tset down {\n\t\ttype ipv4_addr\n\t\tsize 4096\n\t\tflags dynamic\n\t}\n\n"+
+			"\tchain forward {\n\t\ttype filter hook forward priority filter + 10; policy accept;\n"+
+			"\t\tip saddr %[2]s add @up { ip saddr counter }\n\t\tip daddr %[2]s add @down { ip daddr counter }\n\t}\n}", table, f.acct), nil
+	case strings.HasPrefix(cmd, "table "+table+" {}; delete table "+table+"; "):
+		m := acctSubnetRe.FindStringSubmatch(cmd)
+		if m == nil {
+			return "Error: syntax error", fmt.Errorf("exit status 1")
+		}
+		f.acct, f.acctGone = m[1], nil
+		return "", nil
+	case cmd == "delete table "+table:
+		if f.acct == "" {
+			return absent(cmd)
+		}
+		f.acct, f.acctGone = "", nil
+		return "", nil
+	case strings.HasPrefix(cmd, "delete element "+table+" "):
+		if f.acct == "" {
+			return absent(cmd)
+		}
+		if f.acctGone == nil {
+			f.acctGone = map[string]bool{}
+		}
+		for _, ip := range ipv4Re.FindAllString(cmd, -1) {
+			f.acctGone[ip] = true
+		}
+		return "", nil
+	case cmd == "-j list table "+table:
+		if f.acct == "" {
+			return absent(cmd)
+		}
+		return f.acctJSON(), nil
+	}
+	return "Error: syntax error", fmt.Errorf("fake host: unexpected nft %q", cmd)
+}
+
+// acctJSON is `nft -j list table inet cortex_acct` with a counter per LAN
+// client. Without Traffic, busy clients move a few hundred KB/s in a slow
+// wave and idle ones keep their counters still.
+func (f *FakeHost) acctJSON() string {
+	counters := f.Traffic
+	if counters == nil {
+		t := time.Since(f.boot).Seconds()
+		const w = 2 * math.Pi / 40 // one wave every 40 s
+		counters = map[int][2]uint64{}
+		for h := range f.neighbors() {
+			if h%2 == 0 {
+				counters[h] = [2]uint64{uint64(400_000 + 1000*h), uint64(9_000_000 + 1000*h)}
+				continue
+			}
+			rate := float64(20_000 + 200*h)
+			sent := rate * (t + 0.5*(1-math.Cos(w*t))/w)
+			counters[h] = [2]uint64{uint64(sent), uint64(12 * sent)}
+		}
+	}
+	base := strings.Join(strings.Split(strings.Split(f.acct, "/")[0], ".")[:3], ".")
+	hosts := make([]int, 0, len(counters))
+	for h := range counters {
+		hosts = append(hosts, h)
+	}
+	sort.Ints(hosts)
+	var up, down []string
+	for _, h := range hosts {
+		ip := fmt.Sprintf("%s.%d", base, h)
+		if f.acctGone[ip] {
+			continue
+		}
+		elem := func(bytes uint64) string {
+			return fmt.Sprintf(`{"elem":{"val":%q,"counter":{"packets":%d,"bytes":%d}}}`, ip, bytes/1000, bytes)
+		}
+		up, down = append(up, elem(counters[h][0])), append(down, elem(counters[h][1]))
+	}
+	set := func(name string, handle int, elems []string) string {
+		s := fmt.Sprintf(`{"set":{"family":"inet","name":%q,"table":"cortex_acct","type":"ipv4_addr","handle":%d,"size":4096,"flags":["dynamic"]`, name, handle)
+		if len(elems) > 0 {
+			s += `,"elem":[` + strings.Join(elems, ",") + "]"
+		}
+		return s + "}}"
+	}
+	return `{"nftables":[{"metainfo":{"version":"1.1.3","release_name":"Commodore Bullmoose #4","json_schema_version":1}},` +
+		`{"table":{"family":"inet","name":"cortex_acct","handle":2}},` + set("up", 2, up) + "," + set("down", 3, down) + "]}"
 }
 
 // chain answers -S/-C/-I/-A/-D on one table's chain.

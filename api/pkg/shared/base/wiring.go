@@ -535,14 +535,14 @@ func newSystem(storage, unit string) (*services.Service, *scheduler.Service) {
 func newGateway(storage string, hostOnly bool, yield func() bool, onSave func()) *gateway.Service {
 	state := filepath.Join(storage, "gateway.json")
 	if env.Bool("SYSTEM_MOCK") {
-		netDir, usbDir := filepath.Join(storage, "mock-net"), filepath.Join(storage, "mock-usb")
-		host := gateway.NewFakeHost(netDir, usbDir, false)
+		netDir, usbDir, sysNet := filepath.Join(storage, "mock-net"), filepath.Join(storage, "mock-usb"), filepath.Join(storage, "mock-sys-net")
+		host := gateway.NewFakeHost(netDir, usbDir, sysNet, false)
 		host.Fwd = filepath.Join(netDir, "ip_forward")
 		if _, err := os.Stat(host.Fwd); err != nil {
 			_ = os.MkdirAll(netDir, 0o755)
 			_ = os.WriteFile(host.Fwd, []byte("1\n"), 0o644)
 		}
-		return gateway.New(gateway.Deps{Run: host.Run, NetDir: netDir, SysNet: filepath.Join(storage, "mock-sys-net"), SysUSB: usbDir, StateFile: state,
+		return gateway.New(gateway.Deps{Run: host.Run, NetDir: netDir, SysNet: sysNet, SysUSB: usbDir, StateFile: state,
 			DnsmasqConf: filepath.Join(netDir, "cortex-dnsmasq.conf"), DnsmasqUnit: filepath.Join(netDir, "cortex-dnsmasq.service"),
 			LeaseFile: filepath.Join(netDir, "cortex-dnsmasq.leases"), HasDnsmasq: func() bool { return true },
 			AvahiConf: gateway.SeedAvahiConf(netDir), HasAvahi: func() bool { return true },

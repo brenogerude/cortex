@@ -174,6 +174,11 @@ type Service struct {
 	dnsmasqTry time.Time
 	mdnsTry    time.Time
 	heal       []types.HealEvent // recent auto-heal repairs, newest first
+	// The last reading of the traffic counters (acct.go), when it was taken
+	// and the rates it gave.
+	acctPrev  map[string]acctReading
+	acctAt    time.Time
+	acctRates map[string]acctRate
 
 	stampMu sync.Mutex
 	stamp   modules.Stamp // version header of StateFile
@@ -561,6 +566,9 @@ func (s *Service) dataLocked(ctx context.Context, mgmt string) (types.GatewayDat
 			nl.Role = "vpn"
 		}
 		nl.LanBlocked = lanBlocked(l, k, nl.Management, v.def.Dev, v.files[l.Name], s.d.NetDir)
+		if k == "usb-ethernet" {
+			nl.Usb = s.usbAttach(l.Name)
+		}
 		s.telemetry(&nl, l, v, lanName)
 		out.Links = append(out.Links, nl)
 	}
@@ -597,6 +605,9 @@ func (s *Service) dataLocked(ctx context.Context, mgmt string) (types.GatewayDat
 	out.Policies = append(out.Policies, s.cfg.Policies...)
 	if out.Lan != nil {
 		out.Clients = s.clients(ctx, *out.Lan, out.Vpn.Configured && out.Vpn.Enabled)
+		if !s.d.HostOnly {
+			s.clientTraffic(ctx, out.Clients)
+		}
 		if !hasLink(v.links, lanName) {
 			out.Warnings = append(out.Warnings, fmt.Sprintf("LAN interface %s is not present; plug the adapter back in.", lanName))
 		}
@@ -669,6 +680,38 @@ func (s *Service) speed(name string) int {
 		return 0
 	}
 	return n
+}
+
+// usbAttach reads the USB device behind interface name: the first sysfs
+// ancestor of its device that has both idVendor and speed (the same walk
+// as the Disks page's usbLink). nil when there is none.
+func (s *Service) usbAttach(name string) *types.UsbAttach {
+	dev, err := filepath.EvalSymlinks(filepath.Join(s.d.SysNet, name, "device"))
+	if err != nil {
+		return nil
+	}
+	attr := func(dir, f string) (string, bool) {
+		b, err := s.d.ReadFile(filepath.Join(dir, f))
+		return strings.TrimSpace(string(b)), err == nil
+	}
+	for d := dev; d != "/" && d != "." && d != ""; d = filepath.Dir(d) {
+		vendor, ok := attr(d, "idVendor")
+		speed, ok2 := attr(d, "speed")
+		if !ok || !ok2 {
+			continue
+		}
+		product, _ := attr(d, "idProduct")
+		mfr, _ := attr(d, "manufacturer")
+		prod, _ := attr(d, "product")
+		version, _ := attr(d, "version")
+		u := &types.UsbAttach{Product: strings.TrimSpace(mfr + " " + prod), ID: vendor + ":" + product,
+			Port: filepath.Base(d), Version: version}
+		if mbps, err := strconv.ParseFloat(speed, 64); err == nil && mbps > 0 {
+			u.SpeedMbps = int(mbps)
+		}
+		return u
+	}
+	return nil
 }
 
 // clients merges leases, reservations and the LAN's neighbour table.
@@ -826,8 +869,9 @@ func (s *Service) forwardOK(ctx context.Context) bool {
 
 // EnsureForward puts back the LAN's forward and NAT rules, the route to the
 // Gluetun container and the container's own forwarding rules, and removes
-// stale ones. None of these survive a reboot or a container restart, so this
-// also runs at start and on a timer.
+// stale ones, and keeps the LAN's per-device traffic counters (acct.go).
+// None of these survive a reboot or a container restart, so this also runs
+// at start and on a timer.
 func (s *Service) EnsureForward(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -867,9 +911,11 @@ func (s *Service) ensureForwardLocked(ctx context.Context) error {
 		return err
 	}
 	if s.cfg.gluetunOn() {
-		return s.ensureGluetun(ctx, s.cfg.Vpn.Container, s.cfg.Vpn.Network)
+		if err := s.ensureGluetun(ctx, s.cfg.Vpn.Container, s.cfg.Vpn.Network); err != nil {
+			return err
+		}
 	}
-	return nil
+	return s.ensureAcctLocked(ctx)
 }
 
 // ensureChain makes the FwComment-tagged rules of one chain equal want. A

@@ -51,6 +51,10 @@ type HostSpecs struct {
 	Kernel   string `json:"kernel"` // kernel release
 	Arch     string `json:"arch"`   // uname -m
 	Board    string `json:"board"`  // device-tree model, else the DMI product
+	// Form is the machine's shape: "board" (a device-tree single-board
+	// computer), else from the DMI chassis type "desktop", "laptop" or
+	// "server"; "" when the host says nothing.
+	Form string `json:"form"`
 	CPU      string `json:"cpu"`    // model name, or the SoC and its core clusters
 	Cores    int    `json:"cores"`
 	MemBytes int64  `json:"memBytes"`

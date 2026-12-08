@@ -62,7 +62,7 @@ var Catalog = []Item{
 	{ID: "iptables", Name: "iptables", Binary: "iptables", Packages: []string{"iptables"}, Uses: map[string]bool{"network": true}, Reinstall: true,
 		Role: "Firewall rules: NAT for the LAN, and Cortex's two LAN forwarding rules in Docker's DOCKER-USER chain so LAN devices get past Docker's DROP policy."},
 	{ID: "nftables", Name: "nftables", Binary: "nft", Packages: []string{"nftables"}, Uses: map[string]bool{"network": false}, Reinstall: true,
-		Role: "nft: the kernel packet filter that iptables writes into on this system (iptables-nft). Useful for inspecting the NAT and forward rules."},
+		Role: "nft: the kernel packet filter that iptables writes into on this system (iptables-nft). Cortex keeps its per-device LAN traffic counters in its own nft table; without it the devices show no traffic. Also useful for inspecting the NAT and forward rules."},
 	{ID: "usb-modeswitch", Name: "usb-modeswitch", Binary: "usb_modeswitch", Packages: []string{"usb-modeswitch"}, Uses: map[string]bool{"network": true}, Reinstall: true,
 		Role: "Switches a USB Ethernet adapter that comes up as a driver CD-ROM into a network card, so it can be the LAN port."},
 	{ID: "wireguard-tools", Name: "wireguard-tools", Binary: "wg", Packages: []string{"wireguard-tools"}, Uses: map[string]bool{"network": false}, Reinstall: true,

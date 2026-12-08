@@ -76,6 +76,12 @@ export interface HostSpecs {
   kernel: string; // kernel release
   arch: string; // uname -m
   board: string; // device-tree model, else the DMI product
+  /**
+   * Form is the machine's shape: "board" (a device-tree single-board
+   * computer), else from the DMI chassis type "desktop", "laptop" or
+   * "server"; "" when the host says nothing.
+   */
+  form: string;
   cpu: string; // model name, or the SoC and its core clusters
   cores: number /* int */;
   memBytes: number /* int64 */;
@@ -995,6 +1001,8 @@ VPN policy rules.
  * port), with its Netmask, Gateway, DNS servers and, for DHCP, the Lease.
  * Config is Cortex's own setting for the port (nil: the system's netplan
  * file applies). EditBlocked, when set, says why the port cannot be edited.
+ * Usb is the USB device behind a usb-ethernet port (nil for any other kind,
+ * or when sysfs does not show it).
  */
 export interface NetLink {
   name: string;
@@ -1016,6 +1024,20 @@ export interface NetLink {
   lease?: DhcpLease;
   config?: IfaceConfig;
   editBlocked: string;
+  usb?: UsbAttach;
+}
+/**
+ * UsbAttach is how a USB network adapter is attached, read from sysfs:
+ * Product is the manufacturer and product strings, ID idVendor:idProduct,
+ * Port the USB device path (2-1), SpeedMbps the negotiated USB link speed
+ * (5000, 480, ...) and Version bcdUSB as reported (3.00).
+ */
+export interface UsbAttach {
+  product: string;
+  id: string;
+  port: string;
+  speedMbps: number /* int */;
+  version: string;
 }
 /**
  * DhcpLease is the lease a port holds as a DHCP client. RenewIn and
@@ -1149,6 +1171,9 @@ export interface GluetunInfo {
 /**
  * GatewayClient is a device on the LAN: from a DHCP lease, a reservation or
  * the neighbour table. Via is "vpn" when a policy sends it through the tunnel.
+ * UpBps (bytes/s the device sends) and DownBps (bytes/s it receives) are its
+ * traffic forwarded through the router, from Cortex's nftables counters; 0
+ * when unknown.
  */
 export interface GatewayClient {
   ip: string;
@@ -1168,6 +1193,8 @@ export interface GatewayClient {
    * IP (RFC 3339); empty when unknown.
    */
   renewAt?: string;
+  upBps: number /* int64 */;
+  downBps: number /* int64 */;
 }
 /**
  * PendingChange is an applied change waiting for confirmation; at Deadline

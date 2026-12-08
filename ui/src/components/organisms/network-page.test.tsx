@@ -76,8 +76,8 @@ const withLan: GatewayData = {
   lan: { iface: "enx020000000006", wan: "end1", isolated: false, dhcpServer: "dnsmasq", localDns: true, address: "10.42.0.1/24", dhcp: true, poolOffset: 100, poolSize: 100, dns: ["192.168.1.100"], reservations: [] },
   vpn: { ...base.vpn, backend: "wireguard", configured: true, enabled: true, killSwitch: true, address: "10.64.1.2/32", endpoint: "vpn.example.net:51820", linkUp: true },
   clients: [
-    { ip: "10.42.0.101", mac: "02:00:00:00:00:07", hostname: "pixel-8", lease: true, reserved: false, reachable: true, via: "wan" },
-    { ip: "10.42.0.102", mac: "02:00:00:00:00:0a", hostname: "living-room-tv", lease: true, reserved: false, reachable: false, via: "wan" },
+    { ip: "10.42.0.101", mac: "02:00:00:00:00:07", hostname: "pixel-8", lease: true, reserved: false, reachable: true, via: "wan", upBps: 0, downBps: 0 },
+    { ip: "10.42.0.102", mac: "02:00:00:00:00:0a", hostname: "living-room-tv", lease: true, reserved: false, reachable: false, via: "wan", upBps: 0, downBps: 0 },
   ],
   policies: [{ name: "laptop", address: "10.42.0.30", enabled: true }],
 }

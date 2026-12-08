@@ -26,6 +26,7 @@ const specsScript = `sed -n 's/^PRETTY_NAME=//p' /etc/os-release 2>/dev/null | t
 	`; [ -r /sys/class/dmi/id/product_family ] && printf 'dmi-family %s\n' "$(cat /sys/class/dmi/id/product_family)"` +
 	`; [ -r /sys/class/dmi/id/product_version ] && printf 'dmi-family %s\n' "$(cat /sys/class/dmi/id/product_version)"` +
 	`; [ -r /sys/class/dmi/id/product_name ] && printf 'dmi-product %s\n' "$(cat /sys/class/dmi/id/product_name)"` +
+	`; [ -r /sys/class/dmi/id/chassis_type ] && printf 'chassis %s\n' "$(cat /sys/class/dmi/id/chassis_type)"` +
 	`; [ -r /sys/class/dmi/id/board_name ] && printf 'dmi-board %s %s\n' "$(cat /sys/class/dmi/id/board_vendor 2>/dev/null)" "$(cat /sys/class/dmi/id/board_name)"` +
 	`; [ -r /proc/device-tree/compatible ] && printf 'compatible %s\n' "$(tr '\000' ' ' < /proc/device-tree/compatible)"` +
 	`; sed -n 's/^model name[[:space:]]*:[[:space:]]*/cpu /p; s/^CPU part[[:space:]]*:[[:space:]]*/cpu-part /p; s/^processor[[:space:]]*:.*/core/p' /proc/cpuinfo 2>/dev/null` +
@@ -72,7 +73,7 @@ var npuNames = map[string]string{
 func ParseSpecs(text string) types.HostSpecs {
 	var s types.HostSpecs
 	var parts []string
-	var soc, dmiVendor, dmiFamily, dmiProduct, dmiBoard string
+	var soc, dmiVendor, dmiFamily, dmiProduct, dmiBoard, chassis string
 	gpus, npus, vpus := []string{}, []string{}, []string{}
 	for _, line := range strings.Split(text, "\n") {
 		key, val, _ := strings.Cut(strings.TrimSpace(line), " ")
@@ -98,6 +99,8 @@ func ParseSpecs(text string) types.HostSpecs {
 			dmiProduct = val
 		case "dmi-board":
 			dmiBoard = val
+		case "chassis":
+			chassis = val
 		case "compatible":
 			if f := strings.Fields(val); len(f) > 0 {
 				soc = socName(f[len(f)-1])
@@ -130,6 +133,10 @@ func ParseSpecs(text string) types.HostSpecs {
 	if s.CPU == "" {
 		s.CPU = armCPU(soc, parts)
 	}
+	s.Form = chassisForm(chassis)
+	if s.Board != "" {
+		s.Form = "board" // the device tree names it: a single-board computer
+	}
 	if s.Board == "" {
 		if name := firstReal(dmiFamily, dmiProduct); name != "" {
 			s.Board = strings.TrimSpace(vendorCase(firstReal(dmiVendor)) + " " + name)
@@ -143,6 +150,20 @@ func ParseSpecs(text string) types.HostSpecs {
 		s.VPU = fmt.Sprintf("Rockchip MPP (%d engines)", len(vpus))
 	}
 	return s
+}
+
+// chassisForm reads an SMBIOS chassis type number (DMI chassis_type) as the
+// machine's shape; an unknown or unset type says nothing.
+func chassisForm(t string) string {
+	switch t {
+	case "3", "4", "5", "6", "7", "13", "15", "16", "24", "35", "36":
+		return "desktop" // desktop, tower, all-in-one, sealed, mini PC, stick PC
+	case "8", "9", "10", "14", "30", "31", "32":
+		return "laptop" // portable, laptop, notebook, sub-notebook, tablet, convertible, detachable
+	case "17", "23", "25", "28", "29":
+		return "server" // server chassis, rack mount, multi-system, blade
+	}
+	return ""
 }
 
 // armCPU names an Arm CPU by its SoC and core clusters, e.g. "Rockchip

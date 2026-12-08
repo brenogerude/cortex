@@ -57,6 +57,9 @@ import {
   ServerCog,
   Settings,
   Share2,
+  Search,
+  PanelLeftClose,
+  PanelLeftOpen,
   Shield,
   Square,
   SquarePen,
@@ -133,6 +136,9 @@ export const ServerStackIcon = Server
 export const SettingsIcon = Settings
 export const ShareIcon = Share2
 export const ShieldIcon = Shield
+export const SearchIcon = Search
+export const SidebarCloseIcon = PanelLeftClose
+export const SidebarOpenIcon = PanelLeftOpen
 export const LockIcon = Lock
 export const UserIcon = User
 export const EyeIcon = Eye

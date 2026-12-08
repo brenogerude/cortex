@@ -108,7 +108,7 @@ function AuthedApp({ skipAuth }: { skipAuth: boolean }) {
         />
         <Route
           path="/control-panel"
-          element={<ControlPanelShell state={state} user={user} onLogout={logout} />}
+          element={<ControlPanelShell state={state} user={user} onRefresh={refresh} onLogout={logout} />}
         >
           <Route index element={<Navigate to="system-health" replace />} />
           <Route path="system-health" element={<SystemHealthPage />} />

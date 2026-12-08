@@ -2,28 +2,35 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { NodeInfo, NodeSummary } from "@/lib/types"
+import type { NodeInfo, NodeSummary, ResourceSnapshot } from "@/lib/types"
 
 const api = vi.hoisted(() => ({ getNode: vi.fn(), getNodes: vi.fn(), getNodeState: vi.fn(), setTargetNode: vi.fn() }))
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), ...api }))
+
+import { HeaderActions } from "@/components/molecules/header-actions"
+import { TelemetryProvider } from "@/hooks/use-telemetry"
 
 import { ControlPanelShell } from "./control-panel-shell"
 
 const local = (name: string) => ({ name, location: "local", available: true })
 const remote = (name: string, available: boolean, nodes: string[]) => ({ name, location: "remote", available, nodes, node: nodes[0] })
 
-function renderAt(path: string) {
+function renderAt(path: string, snapshot: ResourceSnapshot | null = null) {
   render(
+    <TelemetryProvider snapshot={snapshot}>
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/control-panel" element={<ControlPanelShell state={null} onLogout={async () => {}} />}>
+        <Route path="/control-panel" element={<ControlPanelShell state={null} onRefresh={async () => {}} onLogout={async () => {}} />}>
           <Route path="network" element={<p>network page</p>} />
           <Route path="disks" element={<p>disks page</p>} />
           <Route path="backup" element={<p>backup page</p>} />
           <Route path="storage" element={<p>storage page</p>} />
+          <Route path="firewall" element={<p>firewall page</p>} />
+          <Route path="scheduler" element={<HeaderActions><button type="button">Add job</button></HeaderActions>} />
         </Route>
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
+    </TelemetryProvider>,
   )
 }
 
@@ -63,9 +70,9 @@ describe("ControlPanelShell on a node", () => {
       path: "/control-panel/network", show: "network page", nav: [],
     },
     {
-      given: "a master whose network daemon is stopped", when: "Network is open", then: "the host network shows under a degraded banner",
+      given: "a master whose network daemon is stopped", when: "Network is open", then: "the host network shows, a degraded chip in the context bar",
       node: master(false, true), nodes: [self, off(networkd), storaged],
-      path: "/control-panel/network", show: "degraded-banner", nav: [["Network", "basic"]],
+      path: "/control-panel/network", show: "degraded-chip", nav: [["Network", "basic"]],
     },
     {
       given: "a master whose storage daemon is stopped", when: "Storage is open", then: "a calm stopped notice replaces the page",
@@ -95,9 +102,9 @@ describe("ControlPanelShell on a node", () => {
     await waitFor(() => expect(api.getNode).toHaveBeenCalled())
     if (show.endsWith(" page")) await waitFor(() => expect(screen.getByText(show)).toBeTruthy())
     else await waitFor(() => expect(screen.getByTestId(show)).toBeTruthy())
-    if (show === "degraded-banner") expect(screen.getByText("network page")).toBeTruthy()
+    if (show === "degraded-chip") expect(screen.getByText("network page")).toBeTruthy()
     if (show === "stopped-notice") expect(screen.getByTestId(show).textContent).toContain("cortex-storaged is stopped on nas")
-    expect(screen.queryByTestId("degraded-banner") !== null).toBe(show === "degraded-banner")
+    expect(screen.queryByTestId("degraded-chip") !== null).toBe(show === "degraded-chip")
     // A node's own UI is its core's, a normal instance: no rescue banner.
     expect(screen.queryByTestId("rescue-banner")).toBeNull()
     const links = within(screen.getByRole("navigation")).getAllByRole("link").map((a) => a.textContent ?? "")
@@ -162,5 +169,75 @@ describe("ControlPanelShell node selector", () => {
     await waitFor(() => expect(api.setTargetNode).toHaveBeenLastCalledWith("gw"))
     await waitFor(() => expect(api.getNodeState).toHaveBeenCalledWith("gw"))
     expect(JSON.parse(localStorage.getItem("cortex.nodePicks") ?? "{}")).toEqual({ network: "192.168.1.2" })
+  })
+})
+
+describe("ControlPanelShell layout", () => {
+  const testCases: { given: string; when: string; then: string; path: string; stored: string | null; click: boolean; collapsed: boolean; wide: boolean }[] = [
+    { given: "no stored choice", when: "Disks is open", then: "the sidebar is expanded and the content centered",
+      path: "/control-panel/disks", stored: null, click: false, collapsed: false, wide: false },
+    { given: "no stored choice", when: "the collapse button is pressed", then: "the rail collapses and the choice is stored",
+      path: "/control-panel/disks", stored: null, click: true, collapsed: true, wide: false },
+    { given: "a stored collapsed rail", when: "the expand button is pressed", then: "the sidebar expands and the choice is stored",
+      path: "/control-panel/disks", stored: "collapsed", click: true, collapsed: false, wide: false },
+    { given: "a stored collapsed rail", when: "Firewall is open", then: "the rail stays collapsed, the wide section spans the width",
+      path: "/control-panel/firewall", stored: "collapsed", click: false, collapsed: true, wide: true },
+  ]
+  it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ path, stored, click, collapsed, wide }) => {
+    if (stored) localStorage.setItem("cortex.sidebar", stored)
+    api.getNode.mockResolvedValue(master(true, true))
+    api.getNodes.mockResolvedValue({ nodes: [self, networkd, storaged] })
+    renderAt(path)
+    await waitFor(() => expect(api.getNode).toHaveBeenCalled())
+    if (click) fireEvent.click(screen.getByRole("button", { name: stored === "collapsed" ? "Expand sidebar" : "Collapse sidebar" }))
+    expect(screen.getByTestId("section-rail").getAttribute("data-collapsed")).toBe(String(collapsed))
+    expect(screen.getByTestId("section-body").getAttribute("data-wide")).toBe(String(wide))
+    if (click) expect(localStorage.getItem("cortex.sidebar")).toBe(collapsed ? "collapsed" : "expanded")
+    // Collapsed or not, every section keeps its name for readers.
+    const links = within(screen.getByRole("navigation")).getAllByRole("link").map((a) => a.textContent ?? "")
+    expect(links.some((l) => l.startsWith("Disks"))).toBe(true)
+  })
+
+  const critical = { status: "critical", net: [], cpu: { overallPct: 95, cores: [] }, mem: { usedBytes: 1, totalBytes: 1 } } as unknown as ResourceSnapshot
+  const statusCases = [
+    { given: "the master alone", then: "it says healthy, green", nodes: [self, networkd, storaged], snapshot: null, detail: "Healthy - master", tone: "bg-success", health: "ok" },
+    { given: "the master and an online gateway", then: "it counts one linked host", nodes: [self, networkd, storaged, router], snapshot: null, detail: "Healthy - master, 1 linked", tone: "bg-success", health: "ok" },
+    { given: "the master and an offline gateway", then: "it says degraded, orange", nodes: [self, networkd, storaged, off(router)], snapshot: null, detail: "Degraded - master, 1 linked, 1 offline", tone: "bg-warning", health: "warn" },
+    { given: "the master past its critical threshold", then: "it says unhealthy, red", nodes: [self, networkd, storaged], snapshot: critical, detail: "Unhealthy - master", tone: "bg-danger", health: "bad" },
+  ]
+  it.each(statusCases)("GIVEN $given: WHEN the sidebar renders -> THEN $then", async ({ nodes, snapshot, detail, tone, health }) => {
+    api.getNode.mockResolvedValue(master(true, true))
+    api.getNodes.mockResolvedValue({ nodes })
+    renderAt("/control-panel/disks", snapshot)
+    await waitFor(() => expect(screen.getByTestId("master-status").textContent).toBe(`nas${detail}`))
+    expect(screen.getByTestId("master-status").getAttribute("href")).toBe("/control-panel/nodes")
+    expect(screen.getByTestId("master-status").getAttribute("data-health")).toBe(health)
+    expect(screen.getByTestId("master-status").querySelector(`.${tone}`)).not.toBeNull()
+  })
+
+  it("GIVEN Firewall open: WHEN it renders -> THEN the bar holds the path and the page card the title", async () => {
+    api.getNode.mockResolvedValue(master(true, true))
+    api.getNodes.mockResolvedValue({ nodes: [self, networkd, storaged] })
+    renderAt("/control-panel/firewall")
+    await waitFor(() => expect(screen.getByText("firewall page")).toBeTruthy())
+    expect(screen.getByTestId("crumbs").textContent).toBe("/Control Panel/Network/Firewall")
+    expect(within(screen.getByTestId("page-card")).getByRole("heading", { level: 1 }).textContent).toBe("Firewall")
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)
+  })
+
+  it("GIVEN any section: WHEN it renders -> THEN the top bar carries the clock, Refresh and Log out", async () => {
+    api.getNode.mockResolvedValue(master(true, true))
+    renderAt("/control-panel/disks")
+    const bar = screen.getByRole("banner")
+    expect(within(bar).getByRole("button", { name: "Refresh" })).toBeTruthy()
+    expect(within(bar).getByRole("button", { name: "Log out" })).toBeTruthy()
+    expect(within(bar).getByText(/UTC/)).toBeTruthy()
+  })
+
+  it("GIVEN a page with its own action: WHEN it renders -> THEN the action sits in the page card", async () => {
+    api.getNode.mockResolvedValue(master(true, true))
+    api.getNodes.mockResolvedValue({ nodes: [self, networkd, storaged] })
+    renderAt("/control-panel/scheduler")
+    await waitFor(() => expect(within(screen.getByTestId("page-actions")).getByRole("button", { name: "Add job" })).toBeTruthy())
   })
 })

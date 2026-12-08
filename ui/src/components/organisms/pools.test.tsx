@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), ...api }))
 
 import { ControlPanelShell } from "@/components/templates/control-panel-shell"
+import { TelemetryProvider } from "@/hooks/use-telemetry"
 import { PoolCreateDialog } from "./pool-create-dialog"
 import { PoolDeleteDialog } from "./pool-delete-dialog"
 import { PoolExpandDialog } from "./pool-expand-dialog"
@@ -44,9 +45,11 @@ beforeEach(() => {
 describe("navigation", () => {
   it("GIVEN the control panel: WHEN rendered -> THEN sections follow the agreed order", () => {
     render(
-      <MemoryRouter initialEntries={["/control-panel/disks"]}>
-        <ControlPanelShell state={null} onLogout={async () => {}} />
-      </MemoryRouter>,
+      <TelemetryProvider snapshot={null}>
+        <MemoryRouter initialEntries={["/control-panel/disks"]}>
+          <ControlPanelShell state={null} onRefresh={async () => {}} onLogout={async () => {}} />
+        </MemoryRouter>
+      </TelemetryProvider>,
     )
     const labels = within(screen.getByRole("navigation")).getAllByRole("link").map((a) => a.textContent?.trim())
     expect(labels).toEqual(["System Health", "Disks", "Storage", "Shared Folders", "File Services", "Services", "Scheduler", "Backup and Restore", "Network", "Firewall", "Dependencies", "Topology", "Nodes", "Security"])

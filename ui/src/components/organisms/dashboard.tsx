@@ -1,13 +1,12 @@
-import { useState } from "react"
-import { Icon, LogoutIcon, RefreshIcon, ServerStackIcon } from "@/lib/icons"
+import { Link } from "react-router-dom"
+import { Icon, ServerStackIcon, SettingsIcon } from "@/lib/icons"
 
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import { PageHeader } from "@/components/molecules/page-header"
 import { AppFrame } from "@/components/templates/app-frame"
-import { UtcClock } from "@/components/atoms/utc-clock"
+import { TopBarActions } from "@/components/molecules/top-bar-actions"
 import { DashboardFooter } from "@/components/molecules/dashboard-footer"
-import { CommandPalette } from "@/components/organisms/command-palette"
 import { ResourcesCard } from "@/components/organisms/resources-card"
 import { StorageOverviewCard } from "@/components/organisms/storage-overview-card"
 import { DateCard } from "@/components/organisms/date-card"
@@ -17,7 +16,6 @@ import { clusterHealth } from "@/lib/cluster-health"
 import { instances, storageInstance } from "@/lib/node"
 import { useTelemetry } from "@/hooks/telemetry-context"
 import { formatUptime } from "@/lib/format"
-import { cn } from "@/lib/utils"
 import type { CardSlot, State } from "@/lib/types"
 
 // stalestSlot picks the slot that speaks for the whole page: an errored one
@@ -51,19 +49,10 @@ export function Dashboard({
   onLogout: () => Promise<void>
   user?: string | null
 }) {
-  const [spinning, setSpinning] = useState(false)
   const cards = state?.cards ?? {}
   // The machine's real hostname, as this Cortex reads it (GET /api/node).
   const node = useNode()
   const hostname = node?.hostname || "Cortex"
-
-  async function refresh() {
-    setSpinning(true)
-    await onRefresh().catch(() => {})
-    // Keep the spin visible briefly so the tap feels responsive.
-    setTimeout(() => setSpinning(false), 500)
-  }
-
   const { snapshot } = useTelemetry()
   const { nodes } = useNodes()
   const health = clusterHealth(snapshot?.status, nodes)
@@ -73,34 +62,7 @@ export function Dashboard({
   return (
     <AppFrame
       role={node?.role}
-      actions={
-        <>
-          <UtcClock />
-          <Button
-            variant="default"
-            className="max-sm:size-8 max-sm:px-0 max-sm:pointer-coarse:size-10"
-            aria-label="Refresh"
-            onClick={refresh}
-            disabled={spinning}
-          >
-            <Icon
-              icon={RefreshIcon}
-              size={16}
-              className={cn(spinning && "animate-spin")}
-            />
-            <span className="hidden sm:inline">Refresh</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={user ? `Log out ${user}` : "Log out"}
-            title={user ? `Log out ${user}` : "Log out"}
-            onClick={() => void onLogout()}
-          >
-            <Icon icon={LogoutIcon} size={18} />
-          </Button>
-        </>
-      }
+      actions={<TopBarActions onRefresh={onRefresh} onLogout={onLogout} user={user} />}
     >
       <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
         <PageHeader
@@ -120,6 +82,16 @@ export function Dashboard({
               )}
             </>
           }
+          actions={
+            <Link
+              to="/control-panel"
+              aria-label="Control Panel"
+              title="Control Panel"
+              className={buttonVariants({ variant: "outline", size: "icon-lg" })}
+            >
+              <Icon icon={SettingsIcon} size={18} />
+            </Link>
+          }
           className="mb-4"
         />
 
@@ -134,8 +106,6 @@ export function Dashboard({
 
         <DashboardFooter slot={stalestSlot(cards)} />
       </div>
-
-      <CommandPalette />
     </AppFrame>
   )
 }

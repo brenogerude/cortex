@@ -3,76 +3,57 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom"
 import {
   Icon,
   ArrowLeftIcon,
-  BackupIcon,
   DashboardSpeedIcon,
-  DatabaseIcon,
-  FolderSharedIcon,
-  GlobalIcon,
-  HardDriveIcon,
-  LockIcon,
-  LogoutIcon,
   MenuIcon,
-  NetworkIcon,
-  PackageIcon,
-  SchedulerIcon,
-  ServerStackIcon,
-  ServicesIcon,
-  ShareIcon,
-  ShieldIcon,
-  type IconGlyph,
+  SidebarCloseIcon,
+  SidebarOpenIcon,
 } from "@/lib/icons"
 
 import { Button } from "@/components/ui/button"
-import { GlyphTile, type TileHue } from "@/components/atoms/glyph-tile"
-import { PageHeader } from "@/components/molecules/page-header"
+import { GlyphTile } from "@/components/atoms/glyph-tile"
+import { TopBarActions } from "@/components/molecules/top-bar-actions"
 import { AppFrame } from "@/components/templates/app-frame"
 import { useNode } from "@/hooks/use-node"
+import { useTelemetry } from "@/hooks/telemetry-context"
+import { clusterHealth } from "@/lib/cluster-health"
 import { useNodes } from "@/hooks/use-nodes"
 import { useNodeState } from "@/hooks/use-node-state"
 import { HeaderActionsSlot } from "@/components/molecules/header-actions"
 import { NodeSelector } from "@/components/molecules/node-selector"
 import { setTargetNode } from "@/lib/api"
 import { ModuleRequired } from "@/components/molecules/module-required"
+import { SECTIONS } from "@/lib/sections"
 import { MODULES, navEntry, type NavEntry, pickHost, resolveSection, SECTION_CAPABILITY, sectionHosts, sectionPlace } from "@/lib/node"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { cn } from "@/lib/utils"
-import type { NodeInfo, State } from "@/lib/types"
+import type { NodeInfo, NodeSummary, State } from "@/lib/types"
 
-// SECTIONS drives the sidebar, in this exact order, under its group heading.
-// `to` is relative to /control-panel. `hue` picks the section's glyph tile
-// color.
-const SECTIONS: { to: string; label: string; icon: IconGlyph; hue: TileHue; group: string }[] = [
-  { to: "system-health", label: "System Health", icon: DashboardSpeedIcon, hue: "purple", group: "System" },
-  { to: "disks", label: "Disks", icon: HardDriveIcon, hue: "ink", group: "Storage" },
-  { to: "storage", label: "Storage", icon: DatabaseIcon, hue: "blue", group: "Storage" },
-  { to: "shared-folder", label: "Shared Folders", icon: FolderSharedIcon, hue: "green", group: "Storage" },
-  { to: "file-services", label: "File Services", icon: ShareIcon, hue: "orange", group: "Storage" },
-  { to: "services", label: "Services", icon: ServicesIcon, hue: "orange", group: "Services" },
-  { to: "scheduler", label: "Scheduler", icon: SchedulerIcon, hue: "purple", group: "Services" },
-  { to: "backup", label: "Backup and Restore", icon: BackupIcon, hue: "green", group: "Services" },
-  { to: "network", label: "Network", icon: GlobalIcon, hue: "blue", group: "Network" },
-  { to: "firewall", label: "Firewall", icon: LockIcon, hue: "pink", group: "Network" },
-  { to: "dependencies", label: "Dependencies", icon: PackageIcon, hue: "ink", group: "Cluster" },
-  { to: "topology", label: "Topology", icon: NetworkIcon, hue: "purple", group: "Cluster" },
-  { to: "nodes", label: "Nodes", icon: ServerStackIcon, hue: "blue", group: "Cluster" },
-  { to: "security", label: "Security", icon: ShieldIcon, hue: "green", group: "Cluster" },
-]
+
+// WIDE sections are tables and canvases: they take the full content width
+// instead of the centered column that keeps cards and forms readable.
+const WIDE = new Set(["services", "firewall", "topology"])
 
 // SectionNav is the list of sections, shared by the desktop rail and the
-// mobile drawer. onNavigate closes the drawer after a pick.
+// mobile drawer. onNavigate closes the drawer after a pick. collapsed (the
+// desktop rail only) keeps the glyph tiles: group headings turn into thin
+// separators, labels into tooltips, and the label text stays for readers.
 // A section this node does not serve is left out. A section gated behind a
 // module no node runs reads "missing", one whose module is installed but
 // stopped everywhere "disabled": both are greyed out and not clickable, the
 // tooltip says why. A section whose core part still works without its
 // module (Network: the host's own ports) stays clickable, tagged "basic".
-function SectionNav({ node, onNavigate }: { node: NodeInfo | null; onNavigate?: () => void }) {
+function SectionNav({ node, onNavigate, collapsed = false }: { node: NodeInfo | null; onNavigate?: () => void; collapsed?: boolean }) {
   const shown = SECTIONS.filter((s) => sectionPlace(node, s.to) !== "absent")
   const groups = [...new Set(shown.map((s) => s.group))]
   return (
     <nav className="flex flex-col gap-0.5" aria-label="Control panel sections">
       {groups.map((g) => (
         <div key={g} className="flex flex-col gap-0.5">
-          <div className="px-2 pb-1 pt-3 text-2xs font-medium text-muted-foreground first:pt-0">{g}</div>
+          {collapsed ? (
+            <div className="mx-auto my-2 h-px w-6 bg-line first:hidden" aria-hidden />
+          ) : (
+            <div className="px-2 pb-1 pt-3 text-2xs font-medium text-muted-foreground first:pt-0">{g}</div>
+          )}
           {shown.filter((s) => s.group === g).map((s) => {
             const e = navEntry(node, s.to)
             if (!e.clickable) {
@@ -81,13 +62,13 @@ function SectionNav({ node, onNavigate }: { node: NodeInfo | null; onNavigate?: 
                   key={s.to}
                   role="link"
                   aria-disabled="true"
-                  title={e.hint}
+                  title={collapsed ? `${s.label}: ${e.hint}` : e.hint}
                   data-testid={`nav-disabled-${s.to}`}
-                  className="flex min-h-8 cursor-not-allowed items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-foreground opacity-50 pointer-coarse:min-h-10"
+                  className={cn("flex min-h-8 cursor-not-allowed items-center gap-2 rounded-lg py-1.5 text-sm text-foreground opacity-50 pointer-coarse:min-h-10", collapsed ? "justify-center px-0" : "px-2")}
                 >
                   <span><GlyphTile icon={s.icon} hue={s.hue} size="sm" /></span>
-                  {s.label}
-                  <NavTag entry={e} />
+                  <span className={cn(collapsed && "sr-only")}>{s.label}</span>
+                  {!collapsed && <NavTag entry={e} />}
                 </div>
               )
             }
@@ -96,18 +77,20 @@ function SectionNav({ node, onNavigate }: { node: NodeInfo | null; onNavigate?: 
               key={s.to}
               to={s.to}
               onClick={onNavigate}
+              title={collapsed ? s.label : undefined}
               className={({ isActive }) =>
                 cn(
-                  "flex min-h-8 items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none transition-colors duration-150 ease-brand focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-10",
+                  "relative flex min-h-8 items-center gap-2 rounded-lg py-1.5 text-sm outline-none transition-colors duration-150 ease-brand focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-10",
+                  collapsed ? "justify-center px-0" : "px-2",
                   isActive
-                    ? "bg-muted font-medium text-foreground"
+                    ? "bg-muted font-medium text-foreground before:absolute before:inset-y-1.5 before:-left-3 before:w-[3px] before:rounded-r-full before:bg-foreground"
                     : "text-foreground hover:bg-accent",
                 )
               }
             >
               <GlyphTile icon={s.icon} hue={s.hue} size="sm" />
-              {s.label}
-              <NavTag entry={e} />
+              <span className={cn(collapsed && "sr-only")}>{s.label}</span>
+              {!collapsed && <NavTag entry={e} />}
             </NavLink>
             )
           })}
@@ -158,16 +141,81 @@ function StoppedNotice({ label, unit, host }: { label: string; unit: string; hos
   )
 }
 
-// DegradedBanner tops a section that fell back to the host baseline because
-// its daemon is stopped (Network without cortex-networkd: ports, leases and
-// the .local name only).
-function DegradedBanner({ unit, host }: { unit: string; host: string }) {
+// DegradedChip sits in the context bar of a section that fell back to the
+// host baseline because its daemon is stopped (Network without
+// cortex-networkd: ports, leases and the .local name only). The tooltip
+// says what is missing; the link goes to the daemon's controls.
+function DegradedChip({ unit, host }: { unit: string; host: string }) {
   return (
-    <div className="mb-4 rounded-xl border border-warning/25 bg-warning/5 px-3 py-2.5 text-sm text-foreground" role="status" data-testid="degraded-banner">
-      {unit} is stopped on {host}: showing this host's own network only. Router, firewall and VPN controls come back when it runs.{" "}
-      <Link to={SERVICES_CORTEX} className="rounded-md font-medium text-brand outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">Services &gt; Cortex</Link>
-    </div>
+    <span
+      role="status"
+      data-testid="degraded-chip"
+      title="Showing this host's own network only. Router, firewall and VPN controls come back when it runs."
+      className="inline-flex h-7 min-w-0 max-w-full shrink items-center gap-1.5 truncate rounded-full border border-warning/25 bg-warning/5 px-2.5 text-xs text-foreground"
+    >
+      <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden />
+      <span className="truncate">{unit} stopped on {host}</span>
+      <Link to={SERVICES_CORTEX} className="shrink-0 rounded-md font-medium text-brand outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">Manage</Link>
+    </span>
   )
+}
+
+// MasterStatus closes the sidebar: a small card, green while every linked
+// host answers and amber when one does not, naming the instance this UI is
+// logged in to and how many linked hosts it has. It links to Nodes;
+// collapsed it is the dot alone.
+// HEALTH_LOOK colors the master card by the cluster's health: green when
+// all is well, orange when degraded, red when unhealthy.
+const HEALTH_LOOK = {
+  ok: { dot: "bg-success", card: "border-success/20 bg-success/5" },
+  warn: { dot: "bg-warning", card: "border-warning/25 bg-warning/5" },
+  bad: { dot: "bg-danger", card: "border-danger/25 bg-danger/5" },
+} as const
+
+// MasterStatus is the health of this Cortex at the foot of the sidebar: the
+// same verdict as the Dashboard's (clusterHealth: this machine's resources
+// against its thresholds plus every linked node's state), with the role and
+// how many machines are linked or offline.
+function MasterStatus({ node, nodes, collapsed }: { node: NodeInfo | null; nodes: NodeSummary[]; collapsed: boolean }) {
+  const { snapshot } = useTelemetry()
+  const health = clusterHealth(snapshot?.status, nodes)
+  const selfHost = nodes.find((n) => n.self)?.host
+  const linked = [...new Set(nodes.filter((n) => n.host !== selfHost).map((n) => n.host))]
+  const down = linked.filter((h) => nodes.filter((n) => n.host === h).every((n) => n.state !== "online")).length
+  const name = node?.hostname || "this host"
+  const role = node?.role === "agent" ? "node" : "master"
+  const detail = `${health.label} - ${role}${linked.length ? `, ${linked.length} linked` : ""}${down ? `, ${down} offline` : ""}`
+  const why = health.down.length ? ` (not answering: ${health.down.join(", ")})` : ""
+  const look = HEALTH_LOOK[health.tone]
+  return (
+    <Link
+      to="nodes"
+      title={`${name}: ${detail}${why}`}
+      data-testid="master-status"
+      data-health={health.tone}
+      className={cn(
+        "flex items-center gap-2.5 rounded-xl text-left outline-none transition-colors duration-150 ease-brand hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50",
+        collapsed ? "justify-center py-2" : cn("border px-2.5 py-2", look.card),
+      )}
+    >
+      <span className={cn("size-2 shrink-0 rounded-full", look.dot, health.tone !== "ok" && "animate-pulse")} aria-hidden />
+      <span className={cn("flex min-w-0 flex-col", collapsed && "sr-only")}>
+        <span className="truncate text-sm font-medium text-foreground">{name}</span>
+        <span className="truncate text-2xs text-muted-foreground">{detail}</span>
+      </span>
+    </Link>
+  )
+}
+
+// RAIL_KEY keeps the desktop sidebar collapsed or expanded across reloads.
+const RAIL_KEY = "cortex.sidebar"
+
+function loadCollapsed(): boolean {
+  try {
+    return localStorage.getItem(RAIL_KEY) === "collapsed"
+  } catch {
+    return false
+  }
 }
 
 // PICKS_KEY keeps each section's node pick across reloads (a convenience:
@@ -190,21 +238,39 @@ function savePicks(p: Record<string, string>) {
   }
 }
 
-// ControlPanelShell is the settings surface inside the shared top bar: a
-// grouped section sidebar plus a routed content region opened by a page
-// header. From md up the sidebar sits on the left and only the content
-// scrolls; below md the sidebar moves into a drawer behind a menu button and
-// the whole page scrolls, so a phone gets the full width for content.
+// ControlPanelShell is the settings surface inside the shared top bar. The
+// bar shows the path (Control Panel / group / section) and the same clock,
+// Refresh and Log out as the Dashboard. The first card of every page names
+// it: the section's tile and title, "on" the node selector, the degraded
+// chip when the section fell back to its host's baseline, and the page's
+// own actions at its right end. From md up a
+// full-height sidebar is pinned to the left edge (collapsible to an icon
+// rail, the choice kept in localStorage) with the master's status at its
+// foot, and only the content scrolls, centered at a readable width unless
+// the section is WIDE. Below md the sidebar moves into a
+// drawer behind a menu button and the whole page scrolls.
 export function ControlPanelShell({
   state,
+  onRefresh,
   onLogout,
   user,
 }: {
   state: State | null
+  onRefresh: () => Promise<void>
   onLogout: () => Promise<void>
   user?: string | null
 }) {
   const [drawer, setDrawer] = useState(false)
+  const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const toggleRail = () => {
+    const next = !collapsed
+    setCollapsed(next)
+    try {
+      localStorage.setItem(RAIL_KEY, next ? "collapsed" : "expanded")
+    } catch {
+      // blocked storage: the choice lasts this visit only
+    }
+  }
   const { pathname } = useLocation()
   const node = useNode()
   const section = SECTIONS.find((s) => pathname.endsWith("/" + s.to))
@@ -230,11 +296,18 @@ export function ControlPanelShell({
   const remote = target !== null && target !== "local"
   const nodeState = useNodeState(remote ? target : null)
   const shown = remote ? nodeState : state
-  // The instance picker beside the title: on every host-scoped section, fixed
+  // The instance picker in the page card: on every host-scoped section, fixed
   // when only one machine serves it, so the page always says which one.
   const showSelector = hosts.length > 0
-  // Where a page puts its own actions (Refresh): the header's right edge.
+  // Where a page puts its own actions: the right end of the page card.
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null)
+  // Refresh in the top bar reloads the app state and remounts the page, so
+  // a section that fetched its own data fetches it again.
+  const [reloadKey, setReloadKey] = useState(0)
+  const refresh = async () => {
+    await onRefresh()
+    setReloadKey((k) => k + 1)
+  }
   const pick = (key: string) => {
     if (!section) return
     const next = { ...picks, [section.to]: key }
@@ -247,12 +320,12 @@ export function ControlPanelShell({
     return m && m.state === "online" ? m.latencyMs : null
   }
   const hostName = host ? host.hostname || host.key : ""
+  const wide = WIDE.has(sectionKey)
 
   // body is the section content; with hosts to pick it opens inside the
   // node tabs' folder.
   const body = (
     <>
-        {resolved.degraded && <DegradedBanner unit={resolved.stopped} host={hostName} />}
         {hosts.length === 0 && (place === "unlinked" || place === "absent" || place === "stopped") ? (
           place !== "absent" && MODULES[SECTION_CAPABILITY[sectionKey] ?? ""] ? (
             <ModuleRequired module={SECTION_CAPABILITY[sectionKey]} feature={current} reason={place === "stopped" ? "stopped" : "missing"} />
@@ -262,7 +335,7 @@ export function ControlPanelShell({
         ) : host && target === null && resolved.stopped ? (
           <StoppedNotice label={current} unit={resolved.stopped} host={hostName} />
         ) : (
-          <Outlet key={target ?? "local"} context={{ state: shown }} />
+          <Outlet key={`${target ?? "local"}:${reloadKey}`} context={{ state: shown }} />
         )}
     </>
   )
@@ -270,6 +343,20 @@ export function ControlPanelShell({
   return (
     <AppFrame
       role={node?.role}
+      crumbs={
+        <>
+          <span aria-hidden>/</span>
+          <Link to="/control-panel" className="whitespace-nowrap rounded-md outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">Control Panel</Link>
+          {section && (
+            <>
+              <span aria-hidden className="max-sm:hidden">/</span>
+              <span className="whitespace-nowrap max-sm:hidden">{section.group}</span>
+              <span aria-hidden>/</span>
+              <span className="truncate text-foreground">{current}</span>
+            </>
+          )}
+        </>
+      }
       leading={
         <Button
           variant="ghost"
@@ -281,36 +368,68 @@ export function ControlPanelShell({
           <Icon icon={MenuIcon} size={18} />
         </Button>
       }
-      actions={
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={user ? `Log out ${user}` : "Log out"}
-          title={user ? `Log out ${user}` : "Log out"}
-          onClick={() => void onLogout()}
-        >
-          <Icon icon={LogoutIcon} size={18} />
-        </Button>
-      }
+      actions={<TopBarActions onRefresh={refresh} onLogout={onLogout} user={user} />}
     >
-    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col md:h-[calc(100svh-3.5rem)] md:flex-row md:overflow-hidden">
-      <aside className="hidden border-r border-line md:block md:w-60 md:shrink-0 md:overflow-y-auto md:px-3 md:py-5">
-        <SectionNav node={node} />
+    <div className="flex w-full flex-1 flex-col md:h-[calc(100svh-3.5rem)] md:flex-none md:flex-row md:overflow-hidden">
+      <aside
+        data-testid="section-rail"
+        data-collapsed={collapsed}
+        className={cn(
+          "hidden border-r border-line transition-[width] duration-200 ease-brand md:flex md:shrink-0 md:flex-col md:overflow-y-auto md:py-3",
+          collapsed ? "md:w-15 md:px-2.5" : "md:w-60 md:px-3",
+        )}
+      >
+        <div className={cn("mb-2 flex items-center gap-1", collapsed && "flex-col")}>
+          <Link
+            to="/"
+            title="Dashboard"
+            className={cn(
+              "flex min-h-8 items-center gap-2 rounded-lg text-sm text-muted-foreground outline-none transition-colors duration-150 ease-brand hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
+              collapsed ? "size-8 justify-center" : "flex-1 px-2",
+            )}
+          >
+            <Icon icon={ArrowLeftIcon} size={16} />
+            <span className={cn(collapsed && "sr-only")}>Dashboard</span>
+          </Link>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-pressed={collapsed}
+            onClick={toggleRail}
+            className="text-muted-foreground"
+          >
+            <Icon icon={collapsed ? SidebarOpenIcon : SidebarCloseIcon} size={16} />
+          </Button>
+        </div>
+        <SectionNav node={node} collapsed={collapsed} />
+        <div className="mt-auto pt-3">
+          <MasterStatus node={node} nodes={nodes} collapsed={collapsed} />
+        </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col px-4 py-6 sm:px-8 md:min-h-0 md:py-8">
-        <PageHeader
-          icon={section?.icon ?? DashboardSpeedIcon}
-          hue={section?.hue ?? "purple"}
-          title={current}
-          aside={showSelector && <NodeSelector hosts={hosts} value={hostKey} onChange={pick} latency={latency} />}
-          actions={<div ref={setActionsSlot} className="flex items-center gap-2" />}
-          className="mb-5 md:mb-6"
-        />
-        <div className="no-scrollbar pb-2 md:min-h-0 md:flex-1 md:overflow-y-auto">
-          <HeaderActionsSlot.Provider value={actionsSlot}>
-            {body}
-          </HeaderActionsSlot.Provider>
+      <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
+        <div className="no-scrollbar px-4 py-6 sm:px-6 md:min-h-0 md:flex-1 md:overflow-y-auto">
+          <div className={cn("mx-auto w-full", !wide && "max-w-[60rem]")} data-testid="section-body" data-wide={wide}>
+            {/* The page card: what this page is and which machine it shows,
+                with the page's own actions at its right end. */}
+            <div className="surface mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-4 py-3" data-testid="page-card">
+              <GlyphTile icon={section?.icon ?? DashboardSpeedIcon} hue={section?.hue ?? "purple"} size="md" />
+              <h1 className="min-w-0 truncate text-lg font-medium tracking-[-0.015em]">{current}</h1>
+              {showSelector && (
+                <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+                  on
+                  <NodeSelector hosts={hosts} value={hostKey} onChange={pick} latency={latency} />
+                </span>
+              )}
+              {resolved.degraded && <DegradedChip unit={resolved.stopped} host={hostName} />}
+              <div ref={setActionsSlot} className="ml-auto flex flex-wrap items-center gap-2 empty:hidden" data-testid="page-actions" />
+            </div>
+            <HeaderActionsSlot.Provider value={actionsSlot}>
+              {body}
+            </HeaderActionsSlot.Provider>
+          </div>
         </div>
       </div>
 

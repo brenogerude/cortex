@@ -45,6 +45,38 @@ Changes go through the UI and are stored by Cortex, so a reinstall with the
 same disks re-applies them. Anything that rewrites a system file keeps a backup
 of it first.
 
+## Screenshots
+
+Taken from my own two servers: the ThinkCentre master and the Orange Pi 5 node.
+
+The dashboard: the machine, its health and uptime, one Resources card that
+steps through CPU, temperature, memory, load and the accelerators (the arrows
+switch between nodes), and every storage volume in the cluster.
+
+![Dashboard](.github/screenshots/dashboard.png)
+
+System Health in the control panel. The sidebar card at the bottom is the
+cluster health (green healthy, orange degraded, red unhealthy). Resources shows
+the selected metric against its thresholds; the process table below is paged.
+
+![System Health](.github/screenshots/system-health.png)
+
+Cmd+K (or `/`) opens one palette on every screen. It searches page names and
+keywords, so "smb" or "sftp" lands on File Services and "cron" on Scheduler.
+Pages a node cannot serve stay listed, dimmed, with the reason.
+
+![Command palette](.github/screenshots/command-palette.png)
+
+Nodes: each instance with its hardware, and the modules it serves on top of the
+core (here the master runs the network module, the Orange Pi the storage one).
+
+![Nodes](.github/screenshots/nodes.png)
+
+Storage on the Orange Pi: btrfs pools, scrub with its schedule, snapshots and
+mounts.
+
+![Storage](.github/screenshots/storage.png)
+
 ## Architecture
 
 ```text

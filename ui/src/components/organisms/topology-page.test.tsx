@@ -28,14 +28,14 @@ describe("TopologyPage", () => {
     { given: "an isolated device", when: "drawn", then: "it is marked blocked and the drops are counted",
       offline: "", check: () => {
         expect(screen.getByTestId("device-10.42.0.30").getAttribute("data-exit")).toBe("blocked")
-        expect(screen.getByTestId("topology-summary").textContent).toContain("3 packets blocked")
+        expect(screen.getByTestId("topology-blocked").textContent).toContain("Blocked3packets by the firewall")
       } },
     { given: "a device out by the VPN", when: "drawn", then: "it says so",
       offline: "", check: () => expect(screen.getByTestId("device-10.42.0.20").textContent).toContain("out by VPN") },
     { given: "an offline node", when: "drawn", then: "its card and the summary show it",
       offline: "gw", check: () => {
         expect(screen.getByTestId("machine-gw").getAttribute("data-state")).toBe("offline")
-        expect(screen.getByTestId("topology-summary").textContent).toContain("1 offline")
+        expect(screen.getByTestId("topology-offline").textContent).toContain("Offline1")
       } },
   ]
   it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ offline, check }) => {

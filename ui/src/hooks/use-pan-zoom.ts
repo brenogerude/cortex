@@ -13,11 +13,39 @@ export function zoomView(v: View, f: number, px: number, py: number): View {
   return { s, x: px - (px - v.x) * k, y: py - (py - v.y) * k }
 }
 
+// scroller is the nearest ancestor that scrolls the page, or the document.
+function scroller(el: HTMLElement): HTMLElement {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const y = getComputedStyle(p).overflowY
+    if ((y === "auto" || y === "scroll") && p.clientHeight > 0) return p
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement
+}
+
+// roomFor is the tallest the viewport may be with the page around it (what
+// sits above and below it) still on screen, so the page itself never needs a
+// scroll and the stage is explored by zooming instead.
+function roomFor(el: HTMLElement): number {
+  const box = scroller(el)
+  const page = box === document.scrollingElement || box === document.documentElement
+  const top = page ? 0 : box.getBoundingClientRect().top
+  const r = el.getBoundingClientRect()
+  const above = r.top - top + box.scrollTop
+  // Content bottom from the children, not scrollHeight: scrollHeight is never
+  // under clientHeight, so a short page would read its empty tail as content.
+  let end = r.bottom
+  for (const k of Array.from(box.children)) end = Math.max(end, k.getBoundingClientRect().bottom)
+  const below = end - r.bottom + parseFloat(getComputedStyle(box).paddingBottom || "0")
+  const visible = page ? window.innerHeight : Math.min(box.clientHeight, window.innerHeight)
+  return Math.max(320, Math.floor(visible - above - below))
+}
+
 // usePanZoom pans and zooms a stage inside a fixed viewport: wheel or
 // trackpad pinch zooms around the pointer, one finger or the mouse drags,
 // two fingers pinch, double-click zooms in, and + - 0 work from the
-// keyboard. fit() puts the whole stage in view; on a narrow screen the
-// viewport shrinks to the stage so no empty band is left under it.
+// keyboard. fit() sizes the viewport to the room the page leaves on screen
+// and puts the whole stage in view; when the stage is shorter the viewport
+// shrinks to it so no empty band is left under it.
 export function usePanZoom(vp: RefObject<HTMLDivElement | null>, stage: RefObject<HTMLDivElement | null>) {
   const [view, setView] = useState<View>({ s: 1, x: 0, y: 0 })
   const [height, setHeight] = useState<number | null>(null)
@@ -34,7 +62,7 @@ export function usePanZoom(vp: RefObject<HTMLDivElement | null>, stage: RefObjec
     const el = vp.current, st = stage.current
     if (!el || !st) return
     const W = el.clientWidth, w = st.offsetWidth, h = st.offsetHeight
-    const full = Math.min(window.innerHeight * 0.78, 980)
+    const full = roomFor(el)
     if (!W || !w || !h) return
     const s = Math.min(W / w, full / h, 1)
     const H = Math.max(320, Math.min(full, Math.ceil(h * s)))

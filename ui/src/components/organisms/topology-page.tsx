@@ -1,9 +1,13 @@
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
+import { Figure, FigureStrip } from "@/components/atoms/figure"
+import { Panel } from "@/components/atoms/panel"
+import { SectionHead } from "@/components/molecules/section-head"
 import { useNodes } from "@/hooks/use-nodes"
 import { usePanZoom } from "@/hooks/use-pan-zoom"
 import { useReducedMotion } from "@/hooks/use-reduced-motion"
 import { getFirewallOf, getGatewayOf, getNodeState } from "@/lib/api"
+import { NetworkIcon } from "@/lib/icons"
 import { formatBytes, formatUptime } from "@/lib/format"
 import { groupHosts, resolveSection } from "@/lib/node"
 import { buildTopology, type Counters, type Daemon, type Device, type HostView, type Lan, type Machine, type Peripheral, type TopoModel, type Tunnel } from "@/lib/topology"
@@ -362,16 +366,20 @@ export function TopologyPage() {
   const used = new Set(drawn.lines.filter((l) => !l.overlay).map((l) => l.kind))
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <style>{CSS}</style>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 num text-sm text-muted-foreground" data-testid="topology-summary">
-        <span>{plural(model.machines.length, "machine")}</span>
-        <span>{plural(model.daemons.length, "daemon")}</span>
-        <span>{plural(model.peripherals.length, "USB peripheral")}</span>
-        <span>{devices.length} devices on the LAN, {devices.filter((d) => d.exit === "wan" || d.exit === "vpn").length} active</span>
-        <span className={offline ? "text-danger" : undefined}>{offline} offline</span>
-        <span className={model.blocked ? "text-danger" : undefined}>{model.blocked} packets blocked</span>
+      <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="topology-summary">
+        <FigureStrip>
+          <Figure label="Machines" value={String(model.machines.length)}
+            sub={`${plural(model.daemons.length, "daemon")}, ${plural(model.peripherals.length, "USB peripheral")}`} />
+          <Figure label="LAN devices" value={String(devices.length)} sub={`${devices.filter((d) => d.exit === "wan" || d.exit === "vpn").length} active`} />
+          <Figure label="Offline" value={String(offline)} sub="machines and daemons" tone={offline ? "bad" : "ok"} testId="topology-offline" />
+          <Figure label="Blocked" value={String(model.blocked)} sub="packets by the firewall" tone={model.blocked ? "bad" : "ok"} testId="topology-blocked" />
+        </FigureStrip>
       </div>
+      <Panel className="flex flex-col gap-4">
+      <SectionHead icon={NetworkIcon} hue="blue" title="Cluster map"
+        sub="Machines, their daemons and peripherals, and how traffic leaves the LAN" />
       <div ref={vp} className="tp-viewport" tabIndex={0} style={height ? { height } : undefined} data-testid="topology"
         role="img" aria-label="Cluster topology">
         <div ref={stage} className="tp-stage" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
@@ -418,11 +426,14 @@ export function TopologyPage() {
           <button type="button" className="txt" onClick={fit} title="Fit to screen">Fit</button>
         </div>
       </div>
-      <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
+      <div className="flex flex-wrap gap-1.5" aria-label="Legend">
         {LEGEND.filter(([k]) => used.has(k)).map(([k, text, style]) => (
-          <span key={k}><i className="tp-legend" style={{ borderColor: COLOR[k], ...style }} />{text}</span>
+          <span key={k} className="inline-flex h-6 items-center rounded-md bg-muted px-2 text-2xs font-medium text-muted-foreground">
+            <i className="tp-legend" style={{ borderColor: COLOR[k], ...style }} />{text}
+          </span>
         ))}
       </div>
+      </Panel>
     </div>
   )
 }

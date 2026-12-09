@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 
-import { cidrOverlaps, formatSpeed, inSubnet, secondsLeft, suggestLanAddress } from "./gateway"
+import type { NetBus } from "./types"
+
+import { busLabel, busSlowerText, cidrOverlaps, formatSpeed, inSubnet, secondsLeft, suggestLanAddress } from "./gateway"
+
+const bus = (b: Partial<NetBus>): NetBus => ({ bus: "", standard: "", speed: "", max: "", driver: "", slot: "", slower: false, ...b })
 
 describe("gateway helpers", () => {
   const cases = [
@@ -22,6 +26,16 @@ describe("gateway helpers", () => {
       run: () => secondsLeft("2026-11-15T11:00:00Z", Date.parse("2026-11-15T12:00:00Z")), want: 0 },
     { given: "a gigabit link", when: "formatted", then: "1 Gb/s", run: () => formatSpeed(1000), want: "1 Gb/s" },
     { given: "an unknown speed", when: "formatted", then: "nothing is shown", run: () => formatSpeed(-1), want: "" },
+    { given: "a PCIe 3.0 x1 card", when: "its bus is tagged", then: "the link is named",
+      run: () => busLabel(bus({ bus: "PCIe", standard: "PCIe 3.0 x1" })), want: "PCIe 3.0 x1" },
+    { given: "a port built into the chipset", when: "its bus is tagged", then: "Chipset",
+      run: () => busLabel(bus({ bus: "PCI", standard: "Built into the chipset" })), want: "Chipset" },
+    { given: "a USB 3 adapter at USB 2 speed", when: "explained", then: "it says to use a USB 3 port",
+      run: () => busSlowerText(bus({ bus: "USB", standard: "USB 2.0 High Speed", slower: true })).includes("USB 3 port"), want: true },
+    { given: "a x4 card in a x1 slot", when: "explained", then: "both links are named",
+      run: () => busSlowerText(bus({ bus: "PCIe", standard: "PCIe 3.0 x1", max: "PCIe 3.0 x4 (8.0 GT/s)", slower: true })), want: "The card supports PCIe 3.0 x4 (8.0 GT/s) but runs at PCIe 3.0 x1. Move it to a faster slot to get its full bandwidth." },
+    { given: "a link at full speed", when: "explained", then: "nothing is said",
+      run: () => busSlowerText(bus({ bus: "PCIe", standard: "PCIe 3.0 x1" })), want: "" },
   ]
   it.each(cases)("GIVEN $given: WHEN $when -> THEN $then", ({ run, want }) => {
     expect(run()).toEqual(want)

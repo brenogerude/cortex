@@ -20,7 +20,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { GatewayError, setIface } from "@/lib/api"
 import { formatBps, formatDuration } from "@/lib/format"
-import { formatSpeed, KIND_LABEL, mdnsUrl, ROLE_LABEL } from "@/lib/gateway"
+import { busLabel, busSlowerText, formatSpeed, KIND_LABEL, mdnsUrl, ROLE_LABEL } from "@/lib/gateway"
 import { ChevronRightIcon, EditIcon, GlobalIcon, Icon, NetworkIcon, RefreshIcon, ShieldIcon, UnlinkIcon } from "@/lib/icons"
 import type { GatewayData, IfaceConfig, MdnsInfo, MdnsRequest, NetLink } from "@/lib/types"
 
@@ -112,6 +112,11 @@ export function InterfaceCard({
           <LinkPort up={l.carrier} speedMbps={l.speedMbps} className="size-3.5" />
           {l.carrier ? formatSpeed(l.speedMbps) || "Link up" : "No cable"}
         </span>
+        {l.bus && (
+          <Chip testId="link-bus" tone={l.bus.slower ? "warn" : "neutral"} title={busSlowerText(l.bus) || [l.bus.standard, l.bus.speed].filter(Boolean).join(", ")}>
+            {busLabel(l.bus)}
+          </Chip>
+        )}
         {traffic && <Chip className="num">{traffic}</Chip>}
       </div>
 
@@ -169,9 +174,20 @@ export function InterfaceCard({
               <DetailRow k="Speed" v={l.carrier ? formatSpeed(l.speedMbps) || "Link up" : "No cable"} kind="text" />
               <DetailRow k="Traffic" v={traffic} kind="num" />
               <DetailRow k="USB adapter" v={l.usb ? `${l.usb.product} (${l.usb.id})` : ""} kind="text" />
-              <DetailRow k="USB port" v={l.usb?.port} />
             </DetailList>
           </DetailSection>
+          {l.bus && (
+            <DetailSection title="Bus">
+              {l.bus.slower && <p className="well px-3.5 py-3 text-xs text-warning" data-testid="bus-slower">{busSlowerText(l.bus)}</p>}
+              <DetailList>
+                <DetailRow k="Connected over" v={l.bus.standard} kind="text" />
+                <DetailRow k="Link rate" v={l.bus.speed} kind="num" />
+                <DetailRow k="Device supports" v={l.bus.max} kind="text" />
+                <DetailRow k="Driver" v={l.bus.driver} />
+                <DetailRow k={l.bus.bus === "USB" ? "USB port" : "PCI address"} v={l.bus.slot} />
+              </DetailList>
+            </DetailSection>
+          )}
           <DangerZone
             testId="iface-danger"
             actions={leased ? [{ label: "Release lease", aria: `Release the lease on ${l.name}`, icon: UnlinkIcon, onClick: then(() => onDhcp("release")), disabled: locked }] : []}

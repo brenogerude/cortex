@@ -46,6 +46,7 @@ import (
 
 	"cortex/api/internal/modules"
 	"cortex/api/internal/types"
+	"cortex/api/lib/buslink"
 	"cortex/api/lib/netcfg"
 	"cortex/api/lib/privfs"
 )
@@ -569,6 +570,7 @@ func (s *Service) dataLocked(ctx context.Context, mgmt string) (types.GatewayDat
 		if k == "usb-ethernet" {
 			nl.Usb = s.usbAttach(l.Name)
 		}
+		nl.Bus = s.busOf(l.Name)
 		s.telemetry(&nl, l, v, lanName)
 		out.Links = append(out.Links, nl)
 	}
@@ -712,6 +714,61 @@ func (s *Service) usbAttach(name string) *types.UsbAttach {
 		return u
 	}
 	return nil
+}
+
+// busOf reads how port name reaches the CPU from its sysfs device: a USB
+// device on the way makes it USB (the adapter's own link, not the host
+// controller's PCIe link); a PCI function with a link of its own is PCIe; a
+// PCI function without one is built into the chipset; anything else on the
+// platform bus is part of the SoC. nil for virtual links (no device).
+func (s *Service) busOf(name string) *types.NetBus {
+	link := filepath.Join(s.d.SysNet, name, "device")
+	dev, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		return nil
+	}
+	attr := func(dir, f string) string {
+		b, err := s.d.ReadFile(filepath.Join(dir, f))
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(b))
+	}
+	b := &types.NetBus{}
+	if t, err := os.Readlink(filepath.Join(dev, "driver")); err == nil {
+		b.Driver = filepath.Base(t)
+	}
+	switch {
+	case strings.Contains(dev, "/usb"):
+		b.Bus = "USB"
+		for d := dev; d != "/" && d != "." && d != ""; d = filepath.Dir(d) {
+			if attr(d, "idVendor") == "" {
+				continue
+			}
+			mbps, ver := attr(d, "speed"), attr(d, "version")
+			b.Standard, b.Slot, b.Slower = buslink.USBStandard(mbps), filepath.Base(d), buslink.USBSlower(ver, mbps)
+			if mbps != "" {
+				b.Speed = mbps + " Mbps"
+			}
+			if ver != "" {
+				b.Max = "USB " + ver
+			}
+			break
+		}
+	case strings.Contains(dev, "/mmc"):
+		b.Bus, b.Standard = "SDIO", "SDIO"
+	case strings.Contains(dev, "/pci"):
+		b.Slot = filepath.Base(dev)
+		if cur := attr(dev, "current_link_speed"); cur != "" {
+			p := buslink.PCIe{Cur: cur, CurWidth: attr(dev, "current_link_width"), Max: attr(dev, "max_link_speed"), MaxWidth: attr(dev, "max_link_width")}
+			b.Bus, b.Standard, b.Speed, b.Max, b.Slower = "PCIe", p.Standard(), p.Speed(), p.MaxStandard(), p.Slower()
+		} else {
+			b.Bus, b.Standard = "PCI", "Built into the chipset"
+		}
+	default:
+		b.Bus, b.Standard = "SoC", "Built into the SoC"
+	}
+	return b
 }
 
 // clients merges leases, reservations and the LAN's neighbour table.
@@ -1776,6 +1833,8 @@ func toNetcfg(c types.LanConfig) (netcfg.LAN, error) {
 // client of Cortex's DHCP) may change that LAN's settings: the block on the
 // management port only stops a different port from being turned into the
 // LAN under the browser's feet. The confirm window still guards the change.
+// Its addresses are not checked for overlap, so the LAN can move to another
+// port with the same settings (the apply flushes the old port).
 func normalizeLan(in types.LanConfig, v hostView, mgmt, netDir string, vpn *storedVPN, hasDnsmasq bool, cur string) (types.LanConfig, error) {
 	in.Iface = strings.TrimSpace(in.Iface)
 	// WAN: NAT goes out of it, so it has to be the interface that holds the
@@ -1833,8 +1892,6 @@ func normalizeLan(in types.LanConfig, v hostView, mgmt, netDir string, vpn *stor
 		return in, invalid("%s is not a private address (10.x, 172.16-31.x, 192.168.x)", pfx.Addr())
 	}
 	if pfx.Bits() < 16 || pfx.Bits() > 29 {
-// Its addresses are not checked for overlap, so the LAN can move to another
-// port with the same settings (the apply flushes the old port).
 		return in, invalid("use a prefix between /16 and /29")
 	}
 	n := netcfg.HostNumber(pfx, pfx.Addr())

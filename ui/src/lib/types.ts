@@ -1030,6 +1030,25 @@ export interface NetLink {
   config?: IfaceConfig;
   editBlocked: string;
   usb?: UsbAttach;
+  bus?: NetBus;
+}
+/**
+ * NetBus is how a physical port reaches the CPU, read from sysfs: Bus is
+ * PCIe, PCI (a function built into the chipset, no link of its own), USB,
+ * SDIO or SoC. Standard names the negotiated link ("PCIe 3.0 x1", "USB 3.2
+ * Gen 1"), Speed its raw rate ("8.0 GT/s x1", "5000 Mbps"), Max what the
+ * device supports ("PCIe 3.0 x4 (8.0 GT/s)", "USB 3.20"), Driver the kernel
+ * driver (e1000e, r8152) and Slot the PCI address or USB port. Slower is set
+ * when the link trained below what the device supports.
+ */
+export interface NetBus {
+  bus: string;
+  standard: string;
+  speed: string;
+  max: string;
+  driver: string;
+  slot: string;
+  slower: boolean;
 }
 /**
  * UsbAttach is how a USB network adapter is attached, read from sysfs:

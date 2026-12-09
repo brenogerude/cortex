@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"cortex/api/internal/types"
+	"cortex/api/lib/buslink"
 )
 
 // Package vars so tests can point them at fixture trees.
@@ -51,49 +52,10 @@ func pcieLink(dev string) types.DiskLink {
 	if !ok {
 		return l
 	}
-	cur, curW := gts(attr(fn, "current_link_speed")), attr(fn, "current_link_width")
-	max, maxW := gts(attr(fn, "max_link_speed")), attr(fn, "max_link_width")
-	if g := pcieGen(cur); g != "" && curW != "" {
-		l.Standard = fmt.Sprintf("PCIe %s x%s", g, curW)
-	}
-	if cur != "" && curW != "" {
-		l.Speed = fmt.Sprintf("%s GT/s x%s", cur, curW)
-	}
-	if g := pcieGen(max); g != "" && maxW != "" {
-		l.MaxSpeed = fmt.Sprintf("PCIe %s x%s (%s GT/s)", g, maxW, max)
-	}
+	p := buslink.PCIe{Cur: attr(fn, "current_link_speed"), CurWidth: attr(fn, "current_link_width"),
+		Max: attr(fn, "max_link_speed"), MaxWidth: attr(fn, "max_link_width")}
+	l.Standard, l.Speed, l.MaxSpeed = p.Standard(), p.Speed(), p.MaxStandard()
 	return l
-}
-
-// gts takes the number off a sysfs link speed ("5.0 GT/s PCIe" -> "5.0").
-func gts(s string) string {
-	f := strings.Fields(s)
-	if len(f) == 0 {
-		return ""
-	}
-	if _, err := strconv.ParseFloat(f[0], 64); err != nil {
-		return ""
-	}
-	return f[0]
-}
-
-// pcieGen maps a per-lane transfer rate to its PCIe generation.
-func pcieGen(rate string) string {
-	switch rate {
-	case "2.5":
-		return "1.0"
-	case "5.0", "5":
-		return "2.0"
-	case "8.0", "8":
-		return "3.0"
-	case "16.0", "16":
-		return "4.0"
-	case "32.0", "32":
-		return "5.0"
-	case "64.0", "64":
-		return "6.0"
-	}
-	return ""
 }
 
 // usbLink reads the USB device the disk hangs off (first ancestor exposing
@@ -110,7 +72,7 @@ func usbLink(dev string) types.DiskLink {
 			l.USBVersion = attr(d, "version")
 			l.USBPort = filepath.Base(d)
 			mbps := attr(d, "speed")
-			l.Standard = usbStandard(mbps)
+			l.Standard = buslink.USBStandard(mbps)
 			if mbps != "" {
 				l.Speed = mbps + " Mbps"
 			}
@@ -124,28 +86,6 @@ func usbLink(dev string) types.DiskLink {
 		iface = d
 	}
 	return l
-}
-
-// usbStandard names the USB signalling mode for a sysfs speed in Mbps.
-func usbStandard(mbps string) string {
-	switch mbps {
-	case "1.5":
-		return "USB 1.0 Low Speed"
-	case "12":
-		return "USB 1.1 Full Speed"
-	case "480":
-		return "USB 2.0 High Speed"
-	case "5000":
-		return "USB 3.2 Gen 1"
-	case "10000":
-		return "USB 3.2 Gen 2"
-	case "20000":
-		return "USB 3.2 Gen 2x2"
-	}
-	if mbps != "" {
-		return "USB"
-	}
-	return ""
 }
 
 // mmcLink reads the card type and eMMC revision from the card node (parent of

@@ -1,6 +1,6 @@
 // Pure helpers for the Network page. The server validates everything again;
 // these only pick sensible defaults and words.
-import type { GatewayData, MdnsInfo, NetLink } from "./types"
+import type { GatewayData, MdnsInfo, NetBus, NetLink } from "./types"
 
 // ipv4ToInt / overlaps work on "a.b.c.d/n" strings.
 function ipv4ToInt(ip: string): number | null {
@@ -71,4 +71,19 @@ export function formatSpeed(mbps: number): string {
 export function mdnsUrl(m: MdnsInfo, port = typeof window === "undefined" ? "" : window.location.port): string {
   const name = m.enabled ? m.name : m.hostname || m.name
   return `http://${name}.local${port ? `:${port}` : ""}`
+}
+
+// busLabel is the short bus tag of a port: the negotiated link ("PCIe 3.0 x1",
+// "USB 3.2 Gen 1"), or where a built-in port sits ("Chipset", "SoC").
+export function busLabel(b: NetBus): string {
+  if (b.bus === "PCI") return "Chipset"
+  if (b.bus === "SoC" || b.bus === "SDIO") return b.bus
+  return b.standard || b.bus
+}
+
+// busSlowerText says why a port's bus is below what the device supports.
+export function busSlowerText(b: NetBus): string {
+  if (!b.slower) return ""
+  if (b.bus === "USB") return `This USB 3 adapter runs at ${b.standard}. Plug it into a USB 3 port, without a USB 2 hub or cable in between.`
+  return `The card supports ${b.max} but runs at ${b.standard}. Move it to a faster slot to get its full bandwidth.`
 }

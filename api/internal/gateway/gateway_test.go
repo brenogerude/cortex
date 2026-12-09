@@ -596,3 +596,41 @@ func TestSetLanStartsNetworkd(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeLanMove(t *testing.T) {
+	eth := func(name string, addrs ...string) netcfg.Link {
+		l := netcfg.Link{Name: name, Bus: "pci", Up: true, Carrier: true}
+		for _, a := range addrs {
+			l.Addrs = append(l.Addrs, netip.MustParsePrefix(a))
+		}
+		return l
+	}
+	v := hostView{
+		links: []netcfg.Link{eth("end1", "192.168.1.100/24"), eth("enp1s0", "10.42.0.1/24"), eth("enp2s0")},
+		def:   netcfg.DefaultRoute{Gateway: "192.168.1.1", Dev: "end1"},
+		files: map[string]string{"enp1s0": netcfg.LANFile()},
+	}
+	cases := []struct {
+		given, when, then string
+		cur               string
+		wantErr           string
+	}{
+		{"the LAN on enp1s0", "moved to enp2s0 with the same subnet", "it is accepted", "enp1s0", ""},
+		{"no LAN, enp1s0 holding 10.42.0.1 on its own", "enp2s0 asks for the same subnet", "the overlap is named", "", "overlaps 10.42.0.0/24 on enp1s0"},
+	}
+	for _, c := range cases {
+		t.Run("GIVEN "+c.given+": WHEN "+c.when+" -> THEN "+c.then, func(t *testing.T) {
+			in := *lan("enp2s0")
+			got, err := normalizeLan(in, v, mgmt, t.TempDir(), nil, false, c.cur)
+			if c.wantErr == "" {
+				if err != nil || got.Iface != "enp2s0" || got.Address != "10.42.0.1/24" {
+					t.Fatalf("got %+v err %v", got, err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("err = %v, want %q", err, c.wantErr)
+			}
+		})
+	}
+}

@@ -1833,6 +1833,8 @@ func normalizeLan(in types.LanConfig, v hostView, mgmt, netDir string, vpn *stor
 		return in, invalid("%s is not a private address (10.x, 172.16-31.x, 192.168.x)", pfx.Addr())
 	}
 	if pfx.Bits() < 16 || pfx.Bits() > 29 {
+// Its addresses are not checked for overlap, so the LAN can move to another
+// port with the same settings (the apply flushes the old port).
 		return in, invalid("use a prefix between /16 and /29")
 	}
 	n := netcfg.HostNumber(pfx, pfx.Addr())
@@ -1840,7 +1842,9 @@ func normalizeLan(in types.LanConfig, v hostView, mgmt, netDir string, vpn *stor
 		return in, invalid("%s is the network or broadcast address of %s", pfx.Addr(), pfx.Masked())
 	}
 	for _, l := range v.links {
-		if l.Name == in.Iface {
+		// The port that is the LAN today holds the router address until the
+		// apply flushes it: moving the LAN to another port keeps its subnet.
+		if l.Name == in.Iface || l.Name == cur {
 			continue
 		}
 		for _, a := range l.Addrs {

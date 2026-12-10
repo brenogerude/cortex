@@ -5,7 +5,7 @@ import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import { DangerZone, DetailList, DetailRow, DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
 import { Button } from "@/components/ui/button"
-import { ChevronRightIcon, EditIcon, EyeOffIcon, FolderSharedIcon, GlobalIcon, Icon, LockIcon, UserIcon } from "@/lib/icons"
+import { CameraIcon, ChevronRightIcon, EditIcon, EyeOffIcon, FolderSharedIcon, GlobalIcon, Icon, LockIcon, UserIcon } from "@/lib/icons"
 import type { Share } from "@/lib/types"
 
 // state is what a client gets when it opens the share.
@@ -13,6 +13,14 @@ function state(s: Share): { tone: "ok" | "bad" | "idle"; label: string } {
   if (!s.enabled) return { tone: "idle", label: "Off" }
   if (!s.pathOk) return { tone: "bad", label: "Folder missing" }
   return { tone: "ok", label: "Served" }
+}
+
+// snapshots says how the folder can be snapshotted: btrfs snapshots whole
+// subvolumes, so a plain folder needs converting first.
+export function snapshots(s: Share): { tone: "ok" | "neutral" | "warn"; label: string; title: string } {
+  if (s.snapshotPolicy) return { tone: "ok", label: `Snapshots: ${s.snapshotPolicy}`, title: "A subvolume with a snapshot policy" }
+  if (s.subvolume) return { tone: "neutral", label: "Subvolume, no snapshots", title: "Add a snapshot policy for this path under Snapshots" }
+  return { tone: "warn", label: "Not a subvolume", title: "btrfs snapshots whole subvolumes; convert this folder under Snapshots to snapshot it" }
 }
 
 function who(s: Share): string {
@@ -53,6 +61,10 @@ export function ShareItem({ share: s, onEdit, onRemove }: { share: Share; onEdit
         <Chip icon={UserIcon}>{who(s)}</Chip>
         {s.guestOk && <Chip icon={GlobalIcon} tone="warn">Guests allowed</Chip>}
         {!s.browseable && <Chip icon={EyeOffIcon}>Hidden</Chip>}
+        {s.pathOk && (() => {
+          const sn = snapshots(s)
+          return <Chip icon={CameraIcon} tone={sn.tone} title={sn.title} testId="share-snapshots">{sn.label}</Chip>
+        })()}
         {s.custom.length > 0 && <Chip>{s.custom.length} custom setting{s.custom.length === 1 ? "" : "s"}</Chip>}
       </div>
 
@@ -83,6 +95,8 @@ export function ShareItem({ share: s, onEdit, onRemove }: { share: Share; onEdit
               <DetailRow k="Path" v={s.path || "none"} />
               <DetailRow k="State" v={s.pathOk ? "present" : s.pathProblem} kind="text" />
               <DetailRow k="Found at" v={s.suggested} />
+              {s.pathOk && <DetailRow k="Subvolume" v={s.subvolume ? "yes" : "no, a plain folder"} kind="text" />}
+              {s.pathOk && <DetailRow k="Snapshots" v={s.snapshotPolicy || "no policy"} kind="text" />}
               <DetailRow k="Comment" v={s.comment} kind="text" />
             </DetailList>
           </DetailSection>

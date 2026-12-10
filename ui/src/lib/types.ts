@@ -1790,6 +1790,125 @@ export interface DeletePoolRequest {
   dryRun: boolean;
   confirm: string;
 }
+/**
+ * Subvolume is one btrfs subvolume (or snapshot) of a mounted pool. Rel is
+ * its path from the pool's top level; Path is where it shows on disk. A
+ * snapshot has a ParentUUID (the subvolume it was taken from).
+ */
+export interface Subvolume {
+  id: number /* int */;
+  rel: string;
+  path: string;
+  parent: number /* int */;
+  gen: number /* int */;
+  uuid: string;
+  parentUuid: string;
+  snapshot: boolean;
+  readOnly: boolean;
+  default: boolean;
+}
+/**
+ * PoolSubvolumes lists a mounted pool's subvolumes, snapshots included.
+ */
+export interface PoolSubvolumes {
+  mount: string;
+  subvolumes: Subvolume[];
+}
+/**
+ * SubvolumeRequest acts on one subvolume, by its path from the pool's top
+ * level. Create makes Rel; Snapshot copies Rel to Target (read-only when
+ * ReadOnly); SetReadOnly flips the flag; Delete needs Confirm = Rel.
+ */
+export interface SubvolumeRequest {
+  rel: string;
+  target: string;
+  readOnly: boolean;
+  confirm: string;
+}
+/**
+ * PoolDevice is one member of a mounted pool as btrfs sees it now.
+ * DiskBytes is the size of the block device under it (0 unknown): more than
+ * SizeBytes means the member can grow. DevID 0 is a replace target.
+ */
+export interface PoolDevice {
+  devId: number /* int */;
+  path: string; // "" when missing
+  sizeBytes: number /* int64 */;
+  usedBytes: number /* int64 */;
+  diskBytes: number /* int64 */;
+  missing: boolean;
+  errors: DeviceErrors;
+  /**
+   * Removing is true while a detached `device remove` of this member runs;
+   * RemoveError is the tail of the last failed one.
+   */
+  removing: boolean;
+  removeError: string;
+}
+/**
+ * PoolReplace is the pool's replace state: running with progress, or the
+ * last outcome as btrfs words it.
+ */
+export interface PoolReplace {
+  running: boolean;
+  percent: number /* float64 */;
+  detail: string;
+}
+export interface PoolDevices {
+  mount: string;
+  profile: string; // "raid5", "" unknown
+  devices: PoolDevice[];
+  replace: PoolReplace;
+}
+/**
+ * PoolDeviceRequest targets one member by devid. DiskID names the new disk
+ * for a replace; DryRun returns the plan only.
+ */
+export interface PoolDeviceRequest {
+  devId: number /* int */;
+  diskId: string;
+  eraseExistingData: boolean;
+  dryRun: boolean;
+  confirm: string;
+}
+/**
+ * PoolBalance is a mounted pool's balance state and the block-group profiles
+ * in use, with the profiles it may convert to at its disk count.
+ */
+export interface PoolBalance {
+  mount: string;
+  devices: number /* int */;
+  running: boolean; // running or paused
+  paused: boolean;
+  done: number /* int */; // chunks balanced
+  total: number /* int */; // about this many
+  left: number /* int */; // percent left, -1 unknown
+  detail: string;
+  /**
+   * Profiles in use per kind, lowercase; two during an interrupted convert.
+   */
+  data: string[];
+  metadata: string[];
+  system: string[];
+  /**
+   * Profiles a convert may target with this many disks.
+   */
+  dataTargets: string[];
+  metadataTargets: string[];
+}
+/**
+ * BalanceRequest starts a balance. Kind is "compact" (chunks at most Usage
+ * percent full), "full" (every chunk, same profiles) or "convert" (Data
+ * and/or Metadata to a new profile; "" leaves that kind alone).
+ */
+export interface BalanceRequest {
+  kind: string;
+  usage: number /* int */;
+  data: string;
+  metadata: string;
+  dryRun: boolean;
+  confirm: string;
+}
 
 //////////
 // source: scheduler.go
@@ -2012,6 +2131,16 @@ export interface Share {
   pathOk: boolean;
   pathProblem: string; // why the path cannot be served
   suggested: string; // a folder of the same name on a mounted pool
+  subvolume: boolean; // the path is a btrfs subvolume, so it can be snapshotted
+  /**
+   * SnapshotPolicy names the snapshot policy on exactly this path, "" for none.
+   */
+  snapshotPolicy: string;
+  /**
+   * CreateSubvolume, on save only: when the path does not exist yet, make it
+   * as a btrfs subvolume (its parent must exist) before the share is written.
+   */
+  createSubvolume: boolean;
 }
 /**
  * SharesData is the Shared Folders page.
@@ -2027,7 +2156,7 @@ export interface SharesData {
 //////////
 // source: storage.go
 /*
-internal/types/storage.go - scrub schedules, snapshot targets and mount
+internal/types/storage.go - scrub schedules, snapshot policies and mount
 management for the Storage page.
 */
 
@@ -2056,8 +2185,131 @@ export interface ScrubActionRequest {
   action: string; // "start", "cancel", "resume"
 }
 /**
- * SnapshotTarget is a volume a snapshot schedule can point at: a mounted
- * pool's top level or one of its subvolumes.
+ * SnapshotPolicy snapshots one subvolume on its own schedule: every Every
+ * Unit ("hours", "days", "weeks", "months"), at Hour for day-based units, and
+ * keeps the newest Keep snapshots it made. Path is the subvolume (a pool's top
+ * level or a folder that is a subvolume); Mount is the pool it lives on and
+ * is filled in by the server. Snapshots land read-only in
+ * <Mount>/.snapshots/<ID>/<local time>.
+ */
+export interface SnapshotPolicy {
+  id: string;
+  name: string;
+  path: string;
+  mount: string;
+  enabled: boolean;
+  every: number /* int */;
+  unit: string;
+  hour: number /* int */;
+  keep: number /* int */;
+  /**
+   * Filled in on read: the snapshots this policy holds now, the newest
+   * one's time (RFC3339, "" when none) and the next run ("" when off).
+   */
+  count: number /* int */;
+  lastRun: string;
+  nextRun: string;
+  /**
+   * Subvolume is false when Path is a plain folder (it must be converted
+   * before it can be snapshotted) or no longer exists (Missing).
+   */
+  subvolume: boolean;
+  missing: boolean;
+}
+/**
+ * SnapshotRoot is a mounted btrfs pool a policy path can live on.
+ */
+export interface SnapshotRoot {
+  path: string;
+  name: string;
+}
+/**
+ * SnapshotPolicies is every policy plus the pools a new one can point at.
+ */
+export interface SnapshotPolicies {
+  policies: SnapshotPolicy[];
+  roots: SnapshotRoot[];
+}
+/**
+ * SnapshotPathInfo says whether a path can be snapshotted as is.
+ */
+export interface SnapshotPathInfo {
+  path: string;
+  mount: string;
+  subvolume: boolean;
+  reason: string; // why it cannot be used, "" when it can
+}
+/**
+ * Leftover is the original folder a conversion kept aside
+ * (<name>.before-subvolume) beside the subvolume that replaced it.
+ */
+export interface Leftover {
+  path: string; // the kept original
+  subvolume: string; // the subvolume that took its place
+  subvolumeOk: boolean; // that path exists and is a subvolume
+  removing: boolean; // a removal is running in the background
+  removeError: string; // the last removal failed
+}
+/**
+ * Leftovers lists the kept originals of one pool.
+ */
+export interface Leftovers {
+  mount: string;
+  leftovers: Leftover[];
+}
+/**
+ * LeftoverCompare sets a kept original beside its subvolume: items are files
+ * and folders, bytes their logical size (shared blocks counted on both sides).
+ */
+export interface LeftoverCompare {
+  path: string;
+  subvolume: string;
+  items: number /* int64 */;
+  bytes: number /* int64 */;
+  subItems: number /* int64 */;
+  subBytes: number /* int64 */;
+  match: boolean;
+}
+/**
+ * LeftoverRemoveRequest removes a kept original; Confirm is its folder name.
+ */
+export interface LeftoverRemoveRequest {
+  path: string;
+  confirm: string;
+}
+/**
+ * SnapshotEntry is one item in a snapshot folder. Kind is "dir", "file",
+ * "link" or "other"; Size is 0 for anything but a file.
+ */
+export interface SnapshotEntry {
+  name: string;
+  kind: string;
+  size: number /* int64 */;
+  modified: string; // RFC3339
+}
+/**
+ * SnapshotBrowse is one folder of a read-only snapshot. Origin is the live
+ * subvolume the snapshot was taken of ("" when unknown or gone: then files
+ * can be downloaded but not restored in place).
+ */
+export interface SnapshotBrowse {
+  snapshot: string;
+  origin: string;
+  path: string; // inside the snapshot, "" = its top
+  entries: SnapshotEntry[];
+  truncated: boolean; // more entries than are listed
+}
+/**
+ * SnapshotRestoreRequest brings Path (inside Snapshot) back into the live
+ * subvolume. Mode "copy" restores beside the current one under a new name;
+ * "replace" puts it back at its own path, after a safety snapshot.
+ */
+export interface SnapshotRestoreRequest {
+  snapshot: string;
+  path: string;
+  mode: string;
+}
+/**
  * MountCandidate is one filesystem the mount manager could mount, with the
  * reason when it may not (a btrfs pool member, the system disk, mounted...).
  */

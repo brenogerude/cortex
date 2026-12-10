@@ -3,6 +3,8 @@
 // lucide-react directly.
 import {
   Archive,
+  ArrowLeftRight,
+  Maximize2,
   BadgeCheck,
   Monitor,
   Smartphone,
@@ -20,6 +22,7 @@ import {
   ArrowUp,
   Brain,
   CalendarClock,
+  Camera,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -116,6 +119,8 @@ export const MasterIcon = Crown
 export const LinkedNodeIcon = Link2
 export const HeartbeatIcon = HeartPulse
 export const UpdateIcon = Download
+export const DownloadIcon = Download
+export const SymlinkIcon = Link2
 export const CpuIcon = Cpu
 export const DashboardSpeedIcon = Gauge
 export const DatabaseIcon = Database
@@ -155,6 +160,9 @@ export const GpuIcon = Gpu
 export const NpuIcon = Brain
 export const ServicesIcon = ServerCog
 export const SchedulerIcon = CalendarClock
+export const CameraIcon = Camera
+export const ReplaceIcon = ArrowLeftRight
+export const GrowIcon = Maximize2
 export const BackupIcon = Archive
 export const RestoreIcon = History
 export const FolderUpIcon = FolderUp

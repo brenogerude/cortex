@@ -194,7 +194,13 @@ func (s *Service) validateShare(sh types.Share) error {
 		return invalid("share name must be 1-63 letters, digits, '.', '_' or '-' (an optional trailing '$' hides it), and not global, homes, printers, print$ or ipc$")
 	}
 	if prob := s.checkPath(sh.Path); prob != "" {
-		return invalid("path %s %s", sh.Path, prob)
+		if prob != "does not exist" || !sh.CreateSubvolume {
+			return invalid("path %s %s", sh.Path, prob)
+		}
+		// A new subvolume: its parent folder has to pass the same checks.
+		if pp := s.checkPath(filepath.Dir(sh.Path)); pp != "" || filepath.Dir(sh.Path) == "/" {
+			return invalid("cannot create %s as a subvolume: its parent folder %s %s", sh.Path, filepath.Dir(sh.Path), orText(pp, "is the system root"))
+		}
 	}
 	if err := plainText("description", sh.Comment, 128); err != nil {
 		return err
@@ -308,6 +314,10 @@ func (s *Service) Shares(ctx context.Context) (types.SharesData, error) {
 		if !sh.PathOK && sh.Path != "" {
 			sh.Suggested = s.suggest(sh.Path, out.Roots)
 		}
+		if sh.PathOK {
+			sh.Subvolume, _ = s.d.IsSubvolume(sh.Path)
+			sh.SnapshotPolicy = s.d.SnapshotPolicy(sh.Path)
+		}
 		out.Shares = append(out.Shares, sh)
 	}
 	return out, nil
@@ -354,6 +364,12 @@ func (s *Service) SaveShare(ctx context.Context, old string, sh types.Share) (ty
 	}
 	if clash, ok := findSection(cur, sh.Name); ok && (old == "" || !strings.EqualFold(clash.Name, old)) {
 		return types.SharesData{}, invalid("a share named %s already exists", clash.Name)
+	}
+	if sh.CreateSubvolume && s.checkPath(sh.Path) == "does not exist" {
+		// Made before smb.conf changes: a failed create leaves the config as it was.
+		if out, err := s.d.Run(ctx, []string{"btrfs", "subvolume", "create", sh.Path}); err != nil {
+			return types.SharesData{}, invalid("create subvolume %s: %s", sh.Path, orText(strings.TrimSpace(out), err.Error()))
+		}
 	}
 	next := cur
 	what := "add share [" + sh.Name + "]"
@@ -406,4 +422,12 @@ func (s *Service) finishShares(ctx context.Context, cur, next, what string, unit
 		return out, err
 	}
 	return out, lerr
+}
+
+// orText returns s, or alt when s is empty.
+func orText(s, alt string) string {
+	if s == "" {
+		return alt
+	}
+	return s
 }

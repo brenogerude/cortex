@@ -66,6 +66,13 @@ type Share struct {
 	PathOK      bool   `json:"pathOk"`
 	PathProblem string `json:"pathProblem"` // why the path cannot be served
 	Suggested   string `json:"suggested"`   // a folder of the same name on a mounted pool
+	Subvolume   bool   `json:"subvolume"`   // the path is a btrfs subvolume, so it can be snapshotted
+	// SnapshotPolicy names the snapshot policy on exactly this path, "" for none.
+	SnapshotPolicy string `json:"snapshotPolicy"`
+
+	// CreateSubvolume, on save only: when the path does not exist yet, make it
+	// as a btrfs subvolume (its parent must exist) before the share is written.
+	CreateSubvolume bool `json:"createSubvolume"`
 }
 
 // SharesData is the Shared Folders page.

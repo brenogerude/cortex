@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { joinedModules, joinError, joinPorts, linkError } from "@/lib/agents"
 import { addService, createJoin, getAgents, getMembership, getSyncStatus, linkAgent, powerInstance, removeService, renameNode, refreshSpecs, restoreDataset, unlinkNode, updateNode, type PowerAction } from "@/lib/api"
+import { toast } from "@/lib/toast"
 import { copyText } from "@/lib/clipboard"
 import { POLL_MS, useNodes } from "@/hooks/use-nodes"
 import { useNode } from "@/hooks/use-node"
@@ -357,6 +358,7 @@ export function NodesPage() {
       setNotice(restoring.ds.some((d) => d.module === "network")
         ? `Restored ${restoring.node}. Open Network and press Keep within 90 s, or the router goes back to what it had.`
         : `Restored ${restoring.node}.`)
+      toast.success(`Restored ${restoring.node}`)
       setRestoring(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -377,6 +379,7 @@ export function NodesPage() {
       setNotice(action === "reboot"
         ? `${label} is restarting. It shows online again once it is back.`
         : `${label} is shutting down. Turning it back on needs its power button.`)
+      toast.success(action === "reboot" ? `${label} is restarting` : `${label} is shutting down`)
       setPowering(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -401,6 +404,7 @@ export function NodesPage() {
     setBusy(true)
     try {
       await unlinkNode(instanceName(unlinking))
+      toast.success(`Unlinked ${hostLabel(unlinking)}`)
       setUnlinking(null)
       reload()
     } catch (e) {

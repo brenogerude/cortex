@@ -18,7 +18,7 @@ import type { CardSlot, DisksData, Filesystem, FilesystemsData } from "@/lib/typ
 
 function expandable(fs: Filesystem): boolean {
   const p = fs.raidProfile.toUpperCase()
-  return fs.mount !== "" && !fs.balanceRunning && (p === "RAID5" || p === "RAID6")
+  return fs.mount !== "" && !fs.balanceRunning && (p === "RAID1" || p === "RAID5" || p === "RAID6")
 }
 
 // Totals is the one-line read of every pool: how many are mounted, and the

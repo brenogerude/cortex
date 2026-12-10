@@ -13,6 +13,9 @@ const api = vi.hoisted(() => ({
   fixBootMount: vi.fn(),
   getPoolLocks: vi.fn(),
   setPoolLock: vi.fn(),
+  poolDevices: vi.fn(),
+  poolSubvolumes: vi.fn(),
+  poolBalance: vi.fn(),
 }))
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), ...api }))
 
@@ -36,6 +39,14 @@ const tank: Filesystem = {
 beforeEach(() => {
   vi.clearAllMocks()
   api.getPoolLocks.mockResolvedValue({})
+  const noErr = { read: 0, write: 0, flush: 0, corruption: 0, generation: 0 }
+  api.poolDevices.mockResolvedValue({
+    mount: "/mnt/tank", profile: "raid5", replace: { running: false, percent: 0, detail: "" },
+    devices: [{ devId: 1, path: "/dev/sdx", sizeBytes: 6e12, usedBytes: 1e12, diskBytes: 6e12, missing: false, errors: noErr, removing: false, removeError: "" }],
+  })
+  api.poolSubvolumes.mockResolvedValue({ mount: "/mnt/tank", subvolumes: [] })
+  api.poolBalance.mockResolvedValue({ mount: "/mnt/tank", devices: 3, running: false, paused: false, done: 0, total: 0, left: -1, detail: "",
+    data: ["raid5"], metadata: ["raid1"], system: ["raid1"], dataTargets: ["raid1", "raid5"], metadataTargets: ["raid1"] })
   api.poolCandidates.mockResolvedValue({
     candidates: [cand("a"), cand("b"), cand("c", ["/dev/sdc1: btrfs 'old' (pool old, not mounted)"]), cand("f", [], false, "/dev/sdf1 is mounted at /mnt/media")],
   })
@@ -246,14 +257,16 @@ describe("PoolsCard boot mount", () => {
 describe("PoolsCard card and details", () => {
   const member = { id: "x", device: "/dev/sdx", alias: "TOSHIBA N300", bayNo: 1, sizeBytes: 0, present: true } as DiskEntry
   it.each([
-    { given: "a RAID 5 pool whose sdx is a named disk in slot 1", chips: ["RAID 5", "3 disks - sdx, sdy, sdz"], member: "TOSHIBA N300 - Bay - Slot 1" },
+    { given: "a RAID 5 pool whose sdx is a named disk in slot 1", chips: ["RAID 5", "3 disks - sdx, sdy, sdz"], member: ["TOSHIBA N300", "sdx - Bay - Slot 1 - devid 1"] },
   ])("GIVEN $given: WHEN its details open -> THEN the card shows its chips and the sheet names the member", async ({ chips, member: want }) => {
     render(<PoolsCard slot={{ data: { filesystems: [tank] }, lastRun: "", lastOK: "" } as never} disksSlot={{ data: { disks: [member] }, lastRun: "", lastOK: "" } as never} />)
     const text = screen.getByTestId("pool-chips").textContent ?? ""
     chips.forEach((c) => expect(text).toContain(c))
     expect(screen.getByTestId("pool-totals").textContent).toContain("Pools")
     fireEvent.click(screen.getByLabelText("Show details of tank"))
-    expect((await screen.findByTestId("pool-details")).textContent).toContain(want)
+    const members = await screen.findByTestId("pool-members")
+    await within(members).findByText("TOSHIBA N300")
+    want.forEach((w) => expect(members.textContent).toContain(w))
   })
 })
 

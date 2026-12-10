@@ -65,5 +65,8 @@ func collectSnapshots(ctx context.Context) (any, error) {
 	return types.SnapshotsData{Count: len(out), Snapshots: out}, nil
 }
 
+// CollectSnapshots runs the snapshots card collector once (for a refresh after an action).
+func CollectSnapshots(ctx context.Context) (any, error) { return collectSnapshots(ctx) }
+
 // CollectScrub runs the scrub card collector once (for a refresh after an action).
 func CollectScrub(ctx context.Context) (any, error) { return collectScrub(ctx) }

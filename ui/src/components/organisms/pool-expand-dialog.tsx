@@ -20,9 +20,9 @@ const CONVERT_RISKS = [
   "Metadata moves to RAID 1C3 too, so once finished the pool survives 2 failed disks.",
 ]
 
-// PoolExpandDialog adds one disk to a RAID 5/6 pool and asks what to do with
+// PoolExpandDialog adds one disk to a RAID 1/5/6 pool and asks what to do with
 // the new space: extend (restripe, same profile) or convert RAID 5 to RAID 6.
-// There is no way to take a disk out here: only the whole pool can be deleted.
+// Removing and replacing members live in the pool sheet's Members section.
 export function PoolExpandDialog({ fs, open, onOpenChange }: { fs: Filesystem; open: boolean; onOpenChange: (v: boolean) => void }) {
   const { list, error: loadError } = useCandidates(open)
   const [diskId, setDiskId] = useState("")

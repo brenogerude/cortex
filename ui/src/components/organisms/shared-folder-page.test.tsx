@@ -6,7 +6,9 @@ import type { Share, SharesData } from "@/lib/types"
 const getShares = vi.fn()
 const saveShare = vi.fn()
 const deleteShare = vi.fn()
+const snapshotPathInfo = vi.fn()
 vi.mock("@/lib/api", () => ({
+  snapshotPathInfo: (p: string) => snapshotPathInfo(p),
   getShares: () => getShares(),
   saveShare: (...a: unknown[]) => saveShare(...a),
   deleteShare: (...a: unknown[]) => deleteShare(...a),
@@ -20,6 +22,7 @@ function share(over: Partial<Share> = {}): Share {
   return {
     name: "Media", path: "/mnt/PROBOX/Media", comment: "", enabled: true, readOnly: false, browseable: true, guestOk: false,
     validUsers: [], custom: [{ key: "create mask", value: "0660" }], pathOk: true, pathProblem: "", suggested: "",
+    subvolume: true, snapshotPolicy: "media-daily", createSubvolume: false,
     ...over,
   }
 }
@@ -43,6 +46,8 @@ describe("SharedFolderPage", () => {
     getShares.mockReset().mockResolvedValue(data([documents, share()]))
     saveShare.mockReset().mockResolvedValue(data([share()]))
     deleteShare.mockReset().mockResolvedValue(data([share()]))
+    snapshotPathInfo.mockReset().mockImplementation((path: string) =>
+      Promise.resolve({ path, mount: "/mnt/PROBOX", subvolume: path === "/mnt/PROBOX/Media", reason: path === "/mnt/PROBOX/Media" ? "" : `${path} does not exist` }))
   })
 
   it("GIVEN the NAS shares: WHEN loaded -> THEN real rows, and the dangling path flagged with its fix", async () => {
@@ -50,7 +55,7 @@ describe("SharedFolderPage", () => {
     await waitFor(() => expect(screen.getAllByTestId("share-row")).toHaveLength(2))
     expect(screen.getByTestId("broken-banner").textContent).toContain("Documents")
     expect(screen.getByTestId("path-problem").textContent).toBe("does not exist - found at /mnt/PROBOX/Documents")
-    expect(screen.getAllByTestId("share-chips").map((c) => c.textContent)).toEqual(["Read/writeAll accounts1 custom setting", "Read/writeAll accounts1 custom setting"])
+    expect(screen.getAllByTestId("share-chips").map((c) => c.textContent)).toEqual(["Read/writeAll accounts1 custom setting", "Read/writeAll accountsSnapshots: media-daily1 custom setting"])
     expect(screen.getByTestId("share-summary").textContent).toContain("1 folder missing")
     expect(screen.queryByLabelText("Actions of Media")).toBeNull()
   })
@@ -105,6 +110,40 @@ describe("SharedFolderPage", () => {
     act()
     fireEvent.click(screen.getByRole("button", { name: button }))
     await waitFor(() => expect(saveShare).toHaveBeenCalledWith(expect.objectContaining(want), old))
+  })
+
+  const snapCases = [
+    { given: "a subvolume with a policy", when: "listed", then: "its policy shows", over: {}, want: "Snapshots: media-daily" },
+    { given: "a subvolume without a policy", when: "listed", then: "it says no snapshots", over: { snapshotPolicy: "" }, want: "Subvolume, no snapshots" },
+    { given: "a plain folder", when: "listed", then: "it warns it cannot be snapshotted", over: { subvolume: false, snapshotPolicy: "" }, want: "Not a subvolume" },
+  ]
+  it.each(snapCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ over, want }) => {
+    getShares.mockResolvedValue(data([share(over)]))
+    render(<SharedFolderPage />)
+    expect((await screen.findByTestId("share-snapshots")).textContent).toBe(want)
+  })
+
+  const createCases = [
+    { given: "a folder that does not exist", when: "shared as offered", then: "it is created as a subvolume", uncheck: false, want: true },
+    { given: "a folder that does not exist", when: "shared with the subvolume box cleared", then: "nothing is created", uncheck: true, want: false },
+  ]
+  it.each(createCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ uncheck, want }) => {
+    render(<SharedFolderPage />)
+    await waitFor(() => expect(screen.getAllByTestId("share-row")).toHaveLength(2))
+    fireEvent.click(screen.getByRole("button", { name: "Create" }))
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Films" } })
+    fireEvent.click(screen.getByRole("button", { name: "/mnt/PROBOX/Films" }))
+    const box = within(await screen.findByTestId("path-create")).getByRole("checkbox")
+    if (uncheck) fireEvent.click(box)
+    fireEvent.click(screen.getByRole("button", { name: "Create" }))
+    await waitFor(() => expect(saveShare).toHaveBeenCalledWith(expect.objectContaining({ path: "/mnt/PROBOX/Films", createSubvolume: want }), undefined))
+  })
+
+  it("GIVEN Media is a subvolume: WHEN edited -> THEN the dialog says it can be snapshotted", async () => {
+    render(<SharedFolderPage />)
+    fireEvent.click(await menuItem("Media", "Edit Media"))
+    expect((await screen.findByTestId("path-subvolume")).textContent).toContain("can be snapshotted")
+    expect(screen.queryByTestId("path-create")).toBeNull()
   })
 
   it("GIVEN a save the server refuses: WHEN saved -> THEN its message stays in the dialog", async () => {

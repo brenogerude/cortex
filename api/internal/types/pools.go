@@ -85,3 +85,109 @@ type DeletePoolRequest struct {
 	DryRun  bool   `json:"dryRun"`
 	Confirm string `json:"confirm"`
 }
+
+// Subvolume is one btrfs subvolume (or snapshot) of a mounted pool. Rel is
+// its path from the pool's top level; Path is where it shows on disk. A
+// snapshot has a ParentUUID (the subvolume it was taken from).
+type Subvolume struct {
+	ID         int    `json:"id"`
+	Rel        string `json:"rel"`
+	Path       string `json:"path"`
+	Parent     int    `json:"parent"`
+	Gen        int    `json:"gen"`
+	UUID       string `json:"uuid"`
+	ParentUUID string `json:"parentUuid"`
+	Snapshot   bool   `json:"snapshot"`
+	ReadOnly   bool   `json:"readOnly"`
+	Default    bool   `json:"default"`
+}
+
+// PoolSubvolumes lists a mounted pool's subvolumes, snapshots included.
+type PoolSubvolumes struct {
+	Mount      string      `json:"mount"`
+	Subvolumes []Subvolume `json:"subvolumes"`
+}
+
+// SubvolumeRequest acts on one subvolume, by its path from the pool's top
+// level. Create makes Rel; Snapshot copies Rel to Target (read-only when
+// ReadOnly); SetReadOnly flips the flag; Delete needs Confirm = Rel.
+type SubvolumeRequest struct {
+	Rel      string `json:"rel"`
+	Target   string `json:"target"`
+	ReadOnly bool   `json:"readOnly"`
+	Confirm  string `json:"confirm"`
+}
+
+// PoolDevice is one member of a mounted pool as btrfs sees it now.
+// DiskBytes is the size of the block device under it (0 unknown): more than
+// SizeBytes means the member can grow. DevID 0 is a replace target.
+type PoolDevice struct {
+	DevID     int          `json:"devId"`
+	Path      string       `json:"path"` // "" when missing
+	SizeBytes int64        `json:"sizeBytes"`
+	UsedBytes int64        `json:"usedBytes"`
+	DiskBytes int64        `json:"diskBytes"`
+	Missing   bool         `json:"missing"`
+	Errors    DeviceErrors `json:"errors"`
+	// Removing is true while a detached `device remove` of this member runs;
+	// RemoveError is the tail of the last failed one.
+	Removing    bool   `json:"removing"`
+	RemoveError string `json:"removeError"`
+}
+
+// PoolReplace is the pool's replace state: running with progress, or the
+// last outcome as btrfs words it.
+type PoolReplace struct {
+	Running bool    `json:"running"`
+	Percent float64 `json:"percent"`
+	Detail  string  `json:"detail"`
+}
+
+type PoolDevices struct {
+	Mount   string       `json:"mount"`
+	Profile string       `json:"profile"` // "raid5", "" unknown
+	Devices []PoolDevice `json:"devices"`
+	Replace PoolReplace  `json:"replace"`
+}
+
+// PoolDeviceRequest targets one member by devid. DiskID names the new disk
+// for a replace; DryRun returns the plan only.
+type PoolDeviceRequest struct {
+	DevID             int    `json:"devId"`
+	DiskID            string `json:"diskId"`
+	EraseExistingData bool   `json:"eraseExistingData"`
+	DryRun            bool   `json:"dryRun"`
+	Confirm           string `json:"confirm"`
+}
+
+// PoolBalance is a mounted pool's balance state and the block-group profiles
+// in use, with the profiles it may convert to at its disk count.
+type PoolBalance struct {
+	Mount   string `json:"mount"`
+	Devices int    `json:"devices"`
+	Running bool   `json:"running"` // running or paused
+	Paused  bool   `json:"paused"`
+	Done    int    `json:"done"`  // chunks balanced
+	Total   int    `json:"total"` // about this many
+	Left    int    `json:"left"`  // percent left, -1 unknown
+	Detail  string `json:"detail"`
+	// Profiles in use per kind, lowercase; two during an interrupted convert.
+	Data     []string `json:"data"`
+	Metadata []string `json:"metadata"`
+	System   []string `json:"system"`
+	// Profiles a convert may target with this many disks.
+	DataTargets     []string `json:"dataTargets"`
+	MetadataTargets []string `json:"metadataTargets"`
+}
+
+// BalanceRequest starts a balance. Kind is "compact" (chunks at most Usage
+// percent full), "full" (every chunk, same profiles) or "convert" (Data
+// and/or Metadata to a new profile; "" leaves that kind alone).
+type BalanceRequest struct {
+	Kind     string `json:"kind"`
+	Usage    int    `json:"usage"`
+	Data     string `json:"data"`
+	Metadata string `json:"metadata"`
+	DryRun   bool   `json:"dryRun"`
+	Confirm  string `json:"confirm"`
+}

@@ -253,6 +253,7 @@ func run(b Binary, setupPath string, d daemonFlags) {
 		starts = append(starts, start)
 		syncs.Add(modules.Backups, "backups", bk.Sync())
 		syncs.Add(modules.Storage, "scrub-schedules", sv.SchedulesSync())
+		syncs.Add(modules.Storage, "snapshot-policies", sv.PoliciesSync())
 	}
 
 	// The master's node registry comes before the gateway: its host-only

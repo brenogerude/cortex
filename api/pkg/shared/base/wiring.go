@@ -186,7 +186,7 @@ func newStorageCapability(st *store.Store, ps *persist.Store, cfg config.Config,
 	bk := newBackup(cfg.StorageDir(), moduleChanged)
 	opts := []httpapi.Option{
 		httpapi.WithPools(pl), httpapi.WithStorage(sv),
-		httpapi.WithSmb(smb.New(smb.Deps{Run: btrfs.Run, Roots: shareRoots})), httpapi.WithBackup(bk),
+		httpapi.WithSmb(smb.New(smb.Deps{Run: btrfs.Run, Roots: shareRoots, IsSubvolume: btrfs.IsSubvolume, SnapshotPolicy: sv.PolicyFor})), httpapi.WithBackup(bk),
 	}
 	start := func() {
 		go sv.RunScheduler(context.Background())
@@ -469,6 +469,8 @@ func newStorage(st *store.Store, ps *persist.Store, pl *pools.Service) *storage.
 			setCard(types.CardMounts, v, err)
 			v, err = provider.CollectFilesystems(ctx)
 			setCard(types.CardFilesystems, v, err)
+			v, err = provider.CollectSnapshots(ctx)
+			setCard(types.CardSnapshots, v, err)
 		},
 	}, ps)
 }
@@ -640,6 +642,7 @@ func newModules(ps *persist.Store, gw *gateway.Service, bk *backup.Service, cl *
 	}
 	if caps.Local(node.Storage) {
 		fromPersist(modules.Storage, "scrub-schedules")
+		fromPersist(modules.Storage, "snapshot-policies")
 	}
 	if bk != nil {
 		reg.Add(modules.Backups, "backups", bk.Stamp)

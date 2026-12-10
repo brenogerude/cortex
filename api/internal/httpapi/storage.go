@@ -2,10 +2,13 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -14,7 +17,7 @@ import (
 	"cortex/api/internal/types"
 )
 
-// StorageService is scrub, mount and snapshot-target management, implemented
+// StorageService is scrub, mount and snapshot policy management, implemented
 // by storage.Service.
 type StorageService interface {
 	ScrubAction(ctx context.Context, r types.ScrubActionRequest) (types.StorageResult, error)
@@ -25,6 +28,18 @@ type StorageService interface {
 	Unmount(ctx context.Context, r types.UnmountRequest) (types.StorageResult, error)
 	Remount(ctx context.Context, path string) (types.StorageResult, error)
 	Remove(ctx context.Context, path string) (types.StorageResult, error)
+	SnapshotPolicies(ctx context.Context) (types.SnapshotPolicies, error)
+	SavePolicy(ctx context.Context, p types.SnapshotPolicy) (types.SnapshotPolicies, error)
+	DeletePolicy(ctx context.Context, id string, removeSnapshots bool) (types.StorageResult, error)
+	RunPolicy(ctx context.Context, id string) (types.StorageResult, error)
+	PathInfo(ctx context.Context, path string) (types.SnapshotPathInfo, error)
+	ConvertToSubvolume(ctx context.Context, path string) (types.StorageResult, error)
+	Leftovers(ctx context.Context, mount string) (types.Leftovers, error)
+	CompareLeftover(ctx context.Context, path string) (types.LeftoverCompare, error)
+	RemoveLeftover(ctx context.Context, r types.LeftoverRemoveRequest) (types.StorageResult, error)
+	BrowseSnapshot(ctx context.Context, snapshot, path string) (types.SnapshotBrowse, error)
+	OpenDownload(ctx context.Context, snapshot, path string) (*storage.SnapshotDownload, error)
+	RestoreSnapshot(ctx context.Context, r types.SnapshotRestoreRequest) (types.StorageResult, error)
 }
 
 // WithStorage mounts the storage management routes.
@@ -93,6 +108,114 @@ func registerStorage(api *gin.RouterGroup, h *handlers) {
 	}
 	api.POST("/mounts/remount", pathAction(h.storage.Remount))
 	api.POST("/mounts/remove", pathAction(h.storage.Remove))
+	registerSnapshots(api, h, pathAction)
+}
+
+func registerSnapshots(api *gin.RouterGroup, h *handlers, pathAction func(func(context.Context, string) (types.StorageResult, error)) gin.HandlerFunc) {
+	api.GET("/snapshots/policies", func(c *gin.Context) {
+		v, err := h.storage.SnapshotPolicies(c.Request.Context())
+		respondRead(c, v, err)
+	})
+	api.PUT("/snapshots/policies", func(c *gin.Context) {
+		var p types.SnapshotPolicy
+		if c.ShouldBindJSON(&p) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+			return
+		}
+		v, err := h.storage.SavePolicy(c.Request.Context(), p)
+		respondRead(c, v, err)
+	})
+	api.POST("/snapshots/policies/delete", func(c *gin.Context) {
+		var b struct {
+			ID              string `json:"id"`
+			RemoveSnapshots bool   `json:"removeSnapshots"`
+		}
+		if c.ShouldBindJSON(&b) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+			return
+		}
+		v, err := h.storage.DeletePolicy(c.Request.Context(), b.ID, b.RemoveSnapshots)
+		respondStorage(c, v, err)
+	})
+	api.POST("/snapshots/run", func(c *gin.Context) {
+		var b struct {
+			ID string `json:"id"`
+		}
+		if c.ShouldBindJSON(&b) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+			return
+		}
+		v, err := h.storage.RunPolicy(c.Request.Context(), b.ID)
+		respondStorage(c, v, err)
+	})
+	api.GET("/snapshots/path", func(c *gin.Context) {
+		v, err := h.storage.PathInfo(c.Request.Context(), c.Query("path"))
+		respondRead(c, v, err)
+	})
+	api.POST("/snapshots/convert", pathAction(h.storage.ConvertToSubvolume))
+	// The originals conversions keep aside (<name>.before-subvolume).
+	api.GET("/snapshots/leftovers", func(c *gin.Context) {
+		v, err := h.storage.Leftovers(c.Request.Context(), c.Query("mount"))
+		respondRead(c, v, err)
+	})
+	api.GET("/snapshots/leftovers/compare", func(c *gin.Context) {
+		v, err := h.storage.CompareLeftover(c.Request.Context(), c.Query("path"))
+		respondRead(c, v, err)
+	})
+	// Snapshots as a file history: browse one, download from it, restore.
+	api.GET("/snapshots/browse", func(c *gin.Context) {
+		v, err := h.storage.BrowseSnapshot(c.Request.Context(), c.Query("snapshot"), c.Query("path"))
+		respondRead(c, v, err)
+	})
+	// A .../stream path: the master relays it chunk by chunk to a node.
+	api.GET("/snapshots/download/stream", func(c *gin.Context) {
+		d, err := h.storage.OpenDownload(c.Request.Context(), c.Query("snapshot"), c.Query("path"))
+		if err != nil {
+			code, msg := storageStatus(err)
+			c.JSON(code, gin.H{"error": msg})
+			return
+		}
+		c.Header("Content-Type", d.ContentType)
+		c.Header("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(d.Name))
+		if d.Size >= 0 {
+			c.Header("Content-Length", strconv.FormatInt(d.Size, 10))
+		}
+		c.Status(http.StatusOK)
+		bw := bufio.NewWriterSize(flushWriter{c.Writer}, 512<<10)
+		if err := d.Send(bw); err != nil {
+			log.Printf("storage: download %s %s: %v", c.Query("snapshot"), c.Query("path"), err)
+			return
+		}
+		_ = bw.Flush()
+	})
+	api.POST("/snapshots/restore", func(c *gin.Context) {
+		var b types.SnapshotRestoreRequest
+		if c.ShouldBindJSON(&b) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+			return
+		}
+		v, err := h.storage.RestoreSnapshot(c.Request.Context(), b)
+		respondStorage(c, v, err)
+	})
+	api.POST("/snapshots/leftovers/remove", func(c *gin.Context) {
+		var b types.LeftoverRemoveRequest
+		if c.ShouldBindJSON(&b) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+			return
+		}
+		v, err := h.storage.RemoveLeftover(c.Request.Context(), b)
+		respondStorage(c, v, err)
+	})
+}
+
+// flushWriter flushes every write, so a relayed download goes out as it is
+// read instead of piling up in memory.
+type flushWriter struct{ w gin.ResponseWriter }
+
+func (f flushWriter) Write(b []byte) (int, error) {
+	n, err := f.w.Write(b)
+	f.w.Flush()
+	return n, err
 }
 
 // storageStatus maps storage and pool guard errors; the pool manager's errors

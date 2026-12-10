@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { GatewayError, setLan, setReservations, setVpn } from "@/lib/api"
+import { toast } from "@/lib/toast"
 import { lanCandidates, KIND_LABEL, suggestLanAddress } from "@/lib/gateway"
 import { leaseChoices } from "@/lib/lease"
 import type { DhcpReservation, GatewayData, LanConfig } from "@/lib/types"
@@ -67,6 +68,7 @@ export function LanDialog({
     try {
       const body = next && { ...next, dns: dns.split(/[\s,]+/).filter(Boolean) }
       onSaved(await setLan(body))
+      toast.success(body ? "LAN settings saved" : "LAN settings reset")
       onOpenChange(false)
     } catch (e) {
       if (e instanceof GatewayError && e.data) onSaved(e.data)
@@ -212,6 +214,7 @@ export function VpnDialog({
     setError("")
     try {
       onSaved(await setVpn({ backend, container, network, enabled, killSwitch: kill, wireGuard: backend === "wireguard" ? text : "", remove }))
+      toast.success(remove ? "VPN removed" : "VPN settings saved")
       onOpenChange(false)
     } catch (e) {
       if (e instanceof GatewayError && e.data) onSaved(e.data)

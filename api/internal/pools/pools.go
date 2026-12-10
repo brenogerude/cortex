@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -45,6 +46,10 @@ type Deps struct {
 	Now      func() time.Time // nil: time.Now
 	// LockFile saves which pools have their mount point lock on (lock.go).
 	LockFile string
+	// Exists reports whether a path is taken (nil: os.Lstat). btrfs-progs
+	// prints "target path already exists" yet exits 0 on create, and nests a
+	// snapshot inside an existing folder, so targets are checked first.
+	Exists func(path string) bool
 }
 
 type Service struct {
@@ -53,7 +58,12 @@ type Service struct {
 	lockMu sync.Mutex // the lock settings file
 }
 
-func New(d Deps) *Service { return &Service{d: d} }
+func New(d Deps) *Service {
+	if d.Exists == nil {
+		d.Exists = func(p string) bool { _, err := os.Lstat(p); return err == nil }
+	}
+	return &Service{d: d}
+}
 
 var labelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`)
 
@@ -429,8 +439,9 @@ func (s *Service) pool(ctx context.Context, uuid string) (types.Filesystem, erro
 	return types.Filesystem{}, fmt.Errorf("%w: no pool %s", ErrNotFound, uuid)
 }
 
-// AddDevice adds one disk to a mounted raid5/raid6 pool and starts the balance
-// the user chose: extend (restripe, same profile) or convert (raid5 -> raid6).
+// AddDevice adds one disk to a mounted raid1/raid5/raid6 pool and starts the
+// balance the user chose: extend (restripe, same profile) or convert (raid5 ->
+// raid6).
 func (s *Service) AddDevice(ctx context.Context, uuid string, r types.AddPoolDeviceRequest) (types.PoolResult, error) {
 	res := types.PoolResult{DryRun: r.DryRun, Steps: []types.PoolStep{}, Warnings: []string{}}
 	fs, err := s.pool(ctx, uuid)
@@ -445,8 +456,8 @@ func (s *Service) AddDevice(ctx context.Context, uuid string, r types.AddPoolDev
 		return res, fmt.Errorf("%w: pool %s is not mounted; mount it first", ErrConflict, Name(fs))
 	case fs.BalanceRunning:
 		return res, fmt.Errorf("%w: a balance is already running on %s", ErrConflict, Name(fs))
-	case prof != btrfs.RAID5 && prof != btrfs.RAID6:
-		return res, fmt.Errorf("%w: pool %s is %q; only RAID 5 and RAID 6 pools are expanded here", ErrInvalid, Name(fs), fs.RaidProfile)
+	case prof != btrfs.RAID1 && prof != btrfs.RAID5 && prof != btrfs.RAID6:
+		return res, fmt.Errorf("%w: pool %s is %q; only RAID 1, RAID 5 and RAID 6 pools are expanded here", ErrInvalid, Name(fs), fs.RaidProfile)
 	case mode != btrfs.Extend && mode != btrfs.ConvertRAID6:
 		return res, fmt.Errorf("%w: mode must be extend or convert", ErrInvalid)
 	case mode == btrfs.ConvertRAID6 && prof != btrfs.RAID5:

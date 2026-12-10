@@ -2,8 +2,7 @@
 // device add, balance, pool delete, and the /etc/fstab line that remounts a
 // pool at boot. Builders are pure (argv out, nothing run) so the exact commands
 // can be shown as a dry run and unit-tested; Run is the one place they execute.
-// Removing a single device is deliberately absent: a member leaves a pool only
-// with the whole pool.
+// Member remove/replace live in device.go, balance control in balance.go.
 package btrfs
 
 import (

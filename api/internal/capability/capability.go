@@ -61,6 +61,7 @@ var prefixes = []struct {
 	{"/api/gateway", node.Network},
 	{"/api/pools", node.Storage},
 	{"/api/scrub", node.Storage},
+	{"/api/snapshots", node.Storage},
 	{"/api/mounts", node.Storage},
 	{"/api/shares", node.Storage},
 	{"/api/smb", node.Storage},

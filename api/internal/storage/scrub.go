@@ -187,7 +187,8 @@ func (s *Service) Tick(ctx context.Context) {
 	}
 }
 
-// RunScheduler ticks every 5 minutes until ctx ends.
+// RunScheduler ticks the scrub schedules and the snapshot policies every 5
+// minutes until ctx ends.
 func (s *Service) RunScheduler(ctx context.Context) {
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
@@ -197,6 +198,7 @@ func (s *Service) RunScheduler(ctx context.Context) {
 			return
 		case <-t.C:
 			s.Tick(ctx)
+			s.snapTick(ctx)
 		}
 	}
 }

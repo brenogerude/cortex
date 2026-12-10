@@ -257,3 +257,69 @@ func TestDeleteShare(t *testing.T) {
 		})
 	}
 }
+
+func TestShareSubvolumes(t *testing.T) {
+	media := types.Share{Name: "X", Path: "/mnt/PROBOX/Media", Enabled: true, Browseable: true}
+	testCases := []struct {
+		given, when, then string
+		share             types.Share
+		failCreate        bool
+		wantCreate        bool // btrfs subvolume create ran
+		errText           string
+	}{
+		{"a missing folder on a pool", "it is shared with Create as subvolume", "the subvolume is made, then the share",
+			types.Share{Name: "Films", Path: "/mnt/PROBOX/Films", Enabled: true, CreateSubvolume: true}, false, true, ""},
+		{"an existing folder", "it is shared with Create as subvolume", "nothing is created",
+			func() types.Share { s := media; s.CreateSubvolume = true; return s }(), false, false, ""},
+		{"a missing folder", "it is shared without Create as subvolume", "the share is refused",
+			types.Share{Name: "Films", Path: "/mnt/PROBOX/Films", Enabled: true}, false, false, "does not exist"},
+		{"a missing parent folder", "a nested path is shared as a new subvolume", "the share is refused",
+			types.Share{Name: "Films", Path: "/mnt/PROBOX/a/Films", Enabled: true, CreateSubvolume: true}, false, false, "its parent folder /mnt/PROBOX/a does not exist"},
+		{"a parent under /etc", "a new subvolume is asked there", "the share is refused",
+			types.Share{Name: "Films", Path: "/etc/samba/Films", Enabled: true, CreateSubvolume: true}, false, false, "system directory"},
+		{"btrfs refusing the create", "a missing folder is shared as a subvolume", "the error is returned and smb.conf is untouched",
+			types.Share{Name: "Films", Path: "/mnt/PROBOX/Films", Enabled: true, CreateSubvolume: true}, true, true, "Not a Btrfs filesystem"},
+	}
+	for _, tc := range testCases {
+		t.Run("GIVEN "+tc.given+": WHEN "+tc.when+" -> THEN "+tc.then, func(t *testing.T) {
+			h := sharesHost()
+			if tc.failCreate {
+				h.fail = map[string]string{"btrfs subvolume": "ERROR: Not a Btrfs filesystem"}
+			}
+			_, err := New(fsHost(h)).SaveShare(context.Background(), "", tc.share)
+			created := strings.Contains(strings.Join(h.ran, "\n"), "btrfs subvolume create "+tc.share.Path)
+			if created != tc.wantCreate {
+				t.Fatalf("created = %v, want %v (ran %v)", created, tc.wantCreate, h.ran)
+			}
+			conf := h.files["/etc/samba/smb.conf"]
+			if tc.errText != "" {
+				if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tc.errText) || conf != nasShares {
+					t.Fatalf("err = %v, want %q; smb.conf changed = %v", err, tc.errText, conf != nasShares)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(conf, "["+tc.share.Name+"]") {
+				t.Fatalf("err = %v, conf:\n%s", err, conf)
+			}
+		})
+	}
+
+	t.Run("GIVEN Media is a subvolume with a policy: WHEN shares are listed -> THEN both facts show, the dangling share gets neither", func(t *testing.T) {
+		d := fsHost(sharesHost())
+		d.IsSubvolume = func(p string) (bool, error) { return p == "/mnt/PROBOX/Media", nil }
+		d.SnapshotPolicy = func(p string) string {
+			if p == "/mnt/PROBOX/Media" {
+				return "media-daily"
+			}
+			return ""
+		}
+		got, err := New(d).Shares(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs, med := got.Shares[0], got.Shares[1]
+		if docs.Subvolume || docs.SnapshotPolicy != "" || !med.Subvolume || med.SnapshotPolicy != "media-daily" {
+			t.Fatalf("docs = %+v\nmedia = %+v", docs, med)
+		}
+	})
+}

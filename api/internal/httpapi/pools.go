@@ -23,13 +23,27 @@ type PoolService interface {
 	FixBootMount(ctx context.Context, uuid string) (types.PoolResult, error)
 	Locks() (map[string]bool, error)
 	SetLock(ctx context.Context, uuid string, on bool) (types.PoolResult, error)
+	Subvolumes(ctx context.Context, uuid string) (types.PoolSubvolumes, error)
+	CreateSubvolume(ctx context.Context, uuid string, r types.SubvolumeRequest) (types.PoolResult, error)
+	SnapshotSubvolume(ctx context.Context, uuid string, r types.SubvolumeRequest) (types.PoolResult, error)
+	SetSubvolumeReadOnly(ctx context.Context, uuid string, r types.SubvolumeRequest) (types.PoolResult, error)
+	DeleteSubvolume(ctx context.Context, uuid string, r types.SubvolumeRequest) (types.PoolResult, error)
+	Devices(ctx context.Context, uuid string) (types.PoolDevices, error)
+	RemoveDevice(ctx context.Context, uuid string, r types.PoolDeviceRequest) (types.PoolResult, error)
+	ReplaceDevice(ctx context.Context, uuid string, r types.PoolDeviceRequest) (types.PoolResult, error)
+	CancelReplace(ctx context.Context, uuid string) (types.PoolResult, error)
+	GrowDevice(ctx context.Context, uuid string, r types.PoolDeviceRequest) (types.PoolResult, error)
+	ResetDeviceErrors(ctx context.Context, uuid string, r types.PoolDeviceRequest) (types.PoolResult, error)
+	Balance(ctx context.Context, uuid string) (types.PoolBalance, error)
+	StartBalance(ctx context.Context, uuid string, r types.BalanceRequest) (types.PoolResult, error)
+	BalanceControl(ctx context.Context, uuid, action string) (types.PoolResult, error)
 }
 
 // WithPools mounts the pool routes.
 func WithPools(s PoolService) Option { return func(h *handlers) { h.pools = s } }
 
-// registerPools has no route that removes one device from a pool: a member
-// leaves only with the whole pool (DELETE /pools/:uuid).
+// registerPools mounts pool creation and deletion, member management
+// (add, remove, replace, grow, error reset), balance and subvolumes.
 func registerPools(api *gin.RouterGroup, h *handlers) {
 	if h.pools == nil {
 		return
@@ -42,6 +56,77 @@ func registerPools(api *gin.RouterGroup, h *handlers) {
 	api.POST("/pools/:uuid/fix-boot-mount", h.fixBootMount)
 	api.GET("/pools/locks", h.poolLocks)
 	api.PUT("/pools/:uuid/lock", h.setPoolLock)
+	api.GET("/pools/:uuid/subvolumes", func(c *gin.Context) {
+		v, err := h.pools.Subvolumes(c.Request.Context(), c.Param("uuid"))
+		if err != nil {
+			respondPool(c, types.PoolResult{}, err)
+			return
+		}
+		c.JSON(http.StatusOK, v)
+	})
+	subvol := func(fn func(context.Context, string, types.SubvolumeRequest) (types.PoolResult, error)) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			var r types.SubvolumeRequest
+			if err := c.ShouldBindJSON(&r); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+				return
+			}
+			v, err := fn(c.Request.Context(), c.Param("uuid"), r)
+			respondPool(c, v, err)
+		}
+	}
+	api.POST("/pools/:uuid/subvolumes", subvol(h.pools.CreateSubvolume))
+	api.POST("/pools/:uuid/subvolumes/snapshot", subvol(h.pools.SnapshotSubvolume))
+	api.POST("/pools/:uuid/subvolumes/readonly", subvol(h.pools.SetSubvolumeReadOnly))
+	api.POST("/pools/:uuid/subvolumes/delete", subvol(h.pools.DeleteSubvolume))
+	api.GET("/pools/:uuid/devices", func(c *gin.Context) {
+		v, err := h.pools.Devices(c.Request.Context(), c.Param("uuid"))
+		if err != nil {
+			respondPool(c, types.PoolResult{}, err)
+			return
+		}
+		c.JSON(http.StatusOK, v)
+	})
+	member := func(fn func(context.Context, string, types.PoolDeviceRequest) (types.PoolResult, error)) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			var r types.PoolDeviceRequest
+			if err := c.ShouldBindJSON(&r); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+				return
+			}
+			v, err := fn(c.Request.Context(), c.Param("uuid"), r)
+			respondPool(c, v, err)
+		}
+	}
+	api.POST("/pools/:uuid/devices/remove", member(h.pools.RemoveDevice))
+	api.POST("/pools/:uuid/devices/replace", member(h.pools.ReplaceDevice))
+	api.POST("/pools/:uuid/devices/grow", member(h.pools.GrowDevice))
+	api.POST("/pools/:uuid/devices/reset-errors", member(h.pools.ResetDeviceErrors))
+	api.GET("/pools/:uuid/balance", func(c *gin.Context) {
+		v, err := h.pools.Balance(c.Request.Context(), c.Param("uuid"))
+		if err != nil {
+			respondPool(c, types.PoolResult{}, err)
+			return
+		}
+		c.JSON(http.StatusOK, v)
+	})
+	api.POST("/pools/:uuid/balance", func(c *gin.Context) {
+		var r types.BalanceRequest
+		if err := c.ShouldBindJSON(&r); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+			return
+		}
+		v, err := h.pools.StartBalance(c.Request.Context(), c.Param("uuid"), r)
+		respondPool(c, v, err)
+	})
+	api.POST("/pools/:uuid/balance/:action", func(c *gin.Context) {
+		v, err := h.pools.BalanceControl(c.Request.Context(), c.Param("uuid"), c.Param("action"))
+		respondPool(c, v, err)
+	})
+	api.POST("/pools/:uuid/replace/cancel", func(c *gin.Context) {
+		v, err := h.pools.CancelReplace(c.Request.Context(), c.Param("uuid"))
+		respondPool(c, v, err)
+	})
 }
 
 func (h *handlers) poolCandidates(c *gin.Context) {

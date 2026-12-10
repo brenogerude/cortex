@@ -51,6 +51,11 @@ type Deps struct {
 	Stat         func(path string) (os.FileInfo, error)
 	EvalSymlinks func(path string) (string, error)
 	Roots        func(ctx context.Context) []string // mounted pools/volumes, for suggestions
+
+	// Subvolume facts for share paths: whether a path is a btrfs subvolume and
+	// which snapshot policy, if any, covers exactly that path.
+	IsSubvolume    func(path string) (bool, error)
+	SnapshotPolicy func(path string) string
 }
 
 // Service implements the SMB tab.
@@ -77,6 +82,12 @@ func New(d Deps) *Service {
 	}
 	if d.EvalSymlinks == nil {
 		d.EvalSymlinks = filepath.EvalSymlinks
+	}
+	if d.IsSubvolume == nil {
+		d.IsSubvolume = func(string) (bool, error) { return false, nil }
+	}
+	if d.SnapshotPolicy == nil {
+		d.SnapshotPolicy = func(string) string { return "" }
 	}
 	if d.ConfPath == "" {
 		d.ConfPath = "/etc/samba/smb.conf"

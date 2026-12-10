@@ -19,6 +19,48 @@ type fakePools struct {
 	gotRecover *bool // set by Mount when non-nil
 }
 
+func (f fakePools) Subvolumes(context.Context, string) (types.PoolSubvolumes, error) {
+	return types.PoolSubvolumes{Subvolumes: []types.Subvolume{}}, f.err
+}
+func (f fakePools) CreateSubvolume(context.Context, string, types.SubvolumeRequest) (types.PoolResult, error) {
+	return f.res, f.err
+}
+func (f fakePools) SnapshotSubvolume(context.Context, string, types.SubvolumeRequest) (types.PoolResult, error) {
+	return f.res, f.err
+}
+func (f fakePools) SetSubvolumeReadOnly(context.Context, string, types.SubvolumeRequest) (types.PoolResult, error) {
+	return f.res, f.err
+}
+func (f fakePools) DeleteSubvolume(context.Context, string, types.SubvolumeRequest) (types.PoolResult, error) {
+	return f.res, f.err
+}
+func (f fakePools) Devices(context.Context, string) (types.PoolDevices, error) {
+	return types.PoolDevices{Devices: []types.PoolDevice{}}, f.err
+}
+func (f fakePools) RemoveDevice(context.Context, string, types.PoolDeviceRequest) (types.PoolResult, error) {
+	return f.res, f.err
+}
+func (f fakePools) ReplaceDevice(context.Context, string, types.PoolDeviceRequest) (types.PoolResult, error) {
+	return f.res, f.err
+}
+func (f fakePools) CancelReplace(context.Context, string) (types.PoolResult, error) {
+	return f.res, f.err
+}
+func (f fakePools) GrowDevice(context.Context, string, types.PoolDeviceRequest) (types.PoolResult, error) {
+	return f.res, f.err
+}
+func (f fakePools) ResetDeviceErrors(context.Context, string, types.PoolDeviceRequest) (types.PoolResult, error) {
+	return f.res, f.err
+}
+func (f fakePools) Balance(context.Context, string) (types.PoolBalance, error) {
+	return types.PoolBalance{}, f.err
+}
+func (f fakePools) StartBalance(context.Context, string, types.BalanceRequest) (types.PoolResult, error) {
+	return f.res, f.err
+}
+func (f fakePools) BalanceControl(context.Context, string, string) (types.PoolResult, error) {
+	return f.res, f.err
+}
 func (f fakePools) Candidates(context.Context) (types.PoolCandidates, error) {
 	return types.PoolCandidates{}, f.err
 }
@@ -60,6 +102,21 @@ func TestPoolRoutes(t *testing.T) {
 		{"add conflict", fakePools{err: fmt.Errorf("%w: busy", pools.ErrConflict)}, "POST", "/api/pools/u1/devices", map[string]any{}, 409},
 		{"delete unknown", fakePools{err: fmt.Errorf("%w: no pool", pools.ErrNotFound)}, "DELETE", "/api/pools/u1", map[string]any{}, 404},
 		{"step failed", fakePools{res: types.PoolResult{Error: "step 1 failed"}}, "POST", "/api/pools", map[string]any{}, 500},
+		{"subvolumes", fakePools{}, "GET", "/api/pools/u1/subvolumes", nil, 200},
+		{"devices", fakePools{}, "GET", "/api/pools/u1/devices", nil, 200},
+		{"remove device too few", fakePools{err: fmt.Errorf("%w: min", pools.ErrInvalid)}, "POST", "/api/pools/u1/devices/remove", map[string]any{"devId": 2}, 400},
+		{"replace device busy", fakePools{err: fmt.Errorf("%w: busy", pools.ErrConflict)}, "POST", "/api/pools/u1/devices/replace", map[string]any{"devId": 2, "diskId": "d"}, 409},
+		{"grow device", fakePools{}, "POST", "/api/pools/u1/devices/grow", map[string]any{"devId": 2}, 200},
+		{"reset errors unknown", fakePools{err: fmt.Errorf("%w: no", pools.ErrNotFound)}, "POST", "/api/pools/u1/devices/reset-errors", map[string]any{"devId": 9}, 404},
+		{"cancel replace", fakePools{}, "POST", "/api/pools/u1/replace/cancel", nil, 200},
+		{"balance", fakePools{}, "GET", "/api/pools/u1/balance", nil, 200},
+		{"start balance invalid", fakePools{err: fmt.Errorf("%w: kind", pools.ErrInvalid)}, "POST", "/api/pools/u1/balance", map[string]any{"kind": "x"}, 400},
+		{"pause balance idle", fakePools{err: fmt.Errorf("%w: none", pools.ErrConflict)}, "POST", "/api/pools/u1/balance/pause", nil, 409},
+		{"subvolumes unmounted", fakePools{err: fmt.Errorf("%w: not mounted", pools.ErrConflict)}, "GET", "/api/pools/u1/subvolumes", nil, 409},
+		{"create subvolume bad name", fakePools{err: fmt.Errorf("%w: bad", pools.ErrInvalid)}, "POST", "/api/pools/u1/subvolumes", map[string]any{"rel": "../x"}, 400},
+		{"snapshot subvolume", fakePools{}, "POST", "/api/pools/u1/subvolumes/snapshot", map[string]any{"rel": "media", "target": "media-copy"}, 200},
+		{"read-only unknown", fakePools{err: fmt.Errorf("%w: no", pools.ErrNotFound)}, "POST", "/api/pools/u1/subvolumes/readonly", map[string]any{"rel": "x"}, 404},
+		{"delete subvolume failed", fakePools{res: types.PoolResult{Error: "step 1 failed"}}, "POST", "/api/pools/u1/subvolumes/delete", map[string]any{"rel": "x", "confirm": "x"}, 500},
 		{"internal error hidden", fakePools{err: errFake("boom /dev/sda")}, "POST", "/api/pools", map[string]any{}, 500},
 		{"mount without a body", fakePools{}, "POST", "/api/pools/u1/mount", nil, 200},
 		{"mount with recover", fakePools{}, "POST", "/api/pools/u1/mount", map[string]any{"recover": true}, 200},

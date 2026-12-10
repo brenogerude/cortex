@@ -14,6 +14,9 @@ import { formatBytes } from "@/lib/format"
 import { ChevronRightIcon, DatabaseIcon, HardDriveIcon, Icon, LockIcon } from "@/lib/icons"
 import { poolName } from "@/lib/pools"
 import type { DiskEntry, Filesystem } from "@/lib/types"
+import { PoolBalance } from "@/components/organisms/pool-balance"
+import { PoolMembers } from "@/components/organisms/pool-members"
+import { PoolSubvolumes } from "@/components/organisms/pool-subvolumes"
 
 function profileText(fs: Filesystem): string {
   if (!fs.raidProfile) return fs.mount ? "Profile unknown" : "Not mounted"
@@ -131,6 +134,8 @@ export function PoolItem({
               </div>
             </DetailSection>
           )}
+          {fs.mount && <PoolBalance uuid={fs.uuid} name={name} />}
+          {fs.mount && <PoolSubvolumes uuid={fs.uuid} name={name} />}
           {onLock && (
             <DetailSection title="Mount point">
               <div className="flex items-center justify-between gap-3 well px-3.5 py-3" data-testid="pool-lock">
@@ -141,6 +146,7 @@ export function PoolItem({
               </div>
             </DetailSection>
           )}
+          {fs.mount ? <PoolMembers uuid={fs.uuid} name={name} disks={members} /> : (
           <DetailSection title="Members">
             <DetailList>
               {fs.devices.map((dev) => {
@@ -156,6 +162,7 @@ export function PoolItem({
               })}
             </DetailList>
           </DetailSection>
+          )}
           <DetailSection title="Identity">
             <DetailList>
               <DetailRow k="Label" v={fs.label} kind="text" />

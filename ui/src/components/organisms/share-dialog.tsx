@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { SettingRow } from "@/components/molecules/setting-row"
@@ -12,10 +12,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { saveShare, SharesError } from "@/lib/api"
+import { saveShare, SharesError, snapshotPathInfo } from "@/lib/api"
 import { Icon, DeleteIcon, PlusIcon } from "@/lib/icons"
 import { toast } from "@/lib/toast"
-import type { Share, SharesData } from "@/lib/types"
+import type { Share, SharesData, SnapshotPathInfo } from "@/lib/types"
 
 // blank is a new share: served, writable, visible, no guests, everyone
 // authenticated. These are the form's defaults, not Samba's (Samba's own
@@ -24,6 +24,7 @@ function blank(): Share {
   return {
     name: "", path: "", comment: "", enabled: true, readOnly: false, browseable: true, guestOk: false,
     validUsers: [], custom: [], pathOk: false, pathProblem: "", suggested: "",
+    subvolume: false, snapshotPolicy: "", createSubvolume: false,
   }
 }
 
@@ -48,6 +49,24 @@ export function ShareDialog({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const set = <K extends keyof Share>(k: K, v: Share[K]) => setS((p) => ({ ...p, [k]: v }))
+  // info is what btrfs says about the typed folder; null while unknown or
+  // when the path is not on a mounted pool.
+  const [info, setInfo] = useState<SnapshotPathInfo | null>(null)
+  const [asSubvolume, setAsSubvolume] = useState(true)
+  useEffect(() => {
+    const p = s.path.trim()
+    setInfo(null)
+    if (!p.startsWith("/") || p.length < 2) return
+    let live = true
+    const t = setTimeout(() => {
+      snapshotPathInfo(p).then((i) => live && setInfo(i)).catch(() => {})
+    }, 300)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [s.path])
+  const missing = !!info && !info.subvolume && info.reason.endsWith("does not exist")
 
   function addUser(u: string) {
     const list = users.split(/\s+/).filter(Boolean)
@@ -58,7 +77,7 @@ export function ShareDialog({
     setSaving(true)
     setError("")
     try {
-      const out = await saveShare({ ...s, validUsers: users.split(/[\s,]+/).filter(Boolean) }, share?.name)
+      const out = await saveShare({ ...s, createSubvolume: missing && asSubvolume, validUsers: users.split(/[\s,]+/).filter(Boolean) }, share?.name)
       toast.success(share ? `Saved ${s.name}` : `Created ${s.name}`, "smb.conf updated; Samba reloaded it.")
       onSaved(out)
       onOpenChange(false)
@@ -77,8 +96,8 @@ export function ShareDialog({
         <DialogHeader>
           <DialogTitle>{share ? `Edit ${share.name}` : "New shared folder"}</DialogTitle>
           <DialogDescription>
-            A share is a [section] of {data.configPath}. The folder must already exist on a mounted pool or volume; its files are
-            never moved or deleted from here.
+            A share is a [section] of {data.configPath}. The folder is on a mounted pool or volume; a new one on a btrfs pool can be
+            made as a subvolume, so it can be snapshotted. Files are never moved or deleted from here.
           </DialogDescription>
         </DialogHeader>
 
@@ -88,7 +107,7 @@ export function ShareDialog({
           </SettingRow>
 
           <div className="flex flex-col gap-2">
-            <SettingRow label="Folder" hint="Absolute path of an existing folder." htmlFor="share-path">
+            <SettingRow label="Folder" hint="Absolute path, e.g. a subvolume of a pool." htmlFor="share-path">
               <Input
                 id="share-path"
                 value={s.path}
@@ -111,6 +130,20 @@ export function ShareDialog({
                   </Button>
                 ))}
               </div>
+            )}
+            {info?.subvolume && (
+              <p className="text-right text-xs text-success" data-testid="path-subvolume">Subvolume: it can be snapshotted.</p>
+            )}
+            {info && !info.subvolume && !missing && (
+              <p className="text-right text-xs text-warning" data-testid="path-plain">
+                Plain folder: btrfs snapshots whole subvolumes. Convert it under Snapshots to snapshot it; the path stays the same.
+              </p>
+            )}
+            {missing && (
+              <label className="flex items-center justify-end gap-2 text-xs text-foreground" data-testid="path-create">
+                <input type="checkbox" className="size-4 accent-primary" checked={asSubvolume} onChange={(e) => setAsSubvolume(e.target.checked)} />
+                {s.path.trim()} does not exist: create it as a subvolume
+              </label>
             )}
             {fixable && (
               <p className="rounded-lg border border-warning/25 bg-warning/5 px-3 py-2.5 text-xs text-warning" role="alert" data-testid="path-fix">

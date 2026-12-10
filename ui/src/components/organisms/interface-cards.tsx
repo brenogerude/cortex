@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { GatewayError, setIface } from "@/lib/api"
+import { toast } from "@/lib/toast"
 import { formatBps, formatDuration } from "@/lib/format"
 import { busLabel, busSlowerText, formatSpeed, KIND_LABEL, mdnsUrl, ROLE_LABEL } from "@/lib/gateway"
 import { ChevronRightIcon, EditIcon, GlobalIcon, Icon, NetworkIcon, RefreshIcon, ShieldIcon, UnlinkIcon } from "@/lib/icons"
@@ -236,6 +237,7 @@ export function IfaceDialog({
     setError("")
     try {
       onSaved(await setIface(l.name, cfg))
+      toast.success(cfg ? `Saved ${l.name}` : `Reset ${l.name}`)
       onOpenChange(false)
     } catch (e) {
       if (e instanceof GatewayError && e.data) onSaved(e.data)

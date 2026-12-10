@@ -1,6 +1,6 @@
 // internal/storage/storage.go - the Storage page's write paths that are not
 // pool lifecycle: scrub actions and schedules, mount/unmount of standalone
-// filesystems under /mnt/, and the snapshot targets list. Every command runs
+// filesystems under /mnt/, and snapshot policies. Every command runs
 // through Deps.Run (sudo -n) and is logged; one storage action runs at a time.
 package storage
 
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,11 @@ type Deps struct {
 	PoolUnmount func(ctx context.Context, uuid, confirm string) error
 	Refresh     func() // republish the storage cards after a change
 	Now         func() time.Time
+	// IsSubvolume, ListDir and Kind read the pool's folders for snapshot
+	// policies; nil means the real filesystem.
+	IsSubvolume func(path string) (bool, error)
+	ListDir     func(path string) ([]string, error) // folder names in path
+	Kind        func(path string) string            // "dir", "other", "" when absent (no symlink follow)
 }
 
 // Service implements the storage actions. Schedules persist in ps.
@@ -49,6 +55,9 @@ type Service struct {
 
 	schedMu sync.Mutex
 	sched   map[string]types.ScrubSchedule // mount -> schedule
+
+	snapMu   sync.Mutex
+	policies map[string]types.SnapshotPolicy // id -> policy
 }
 
 const scheduleDataset = "scrub-schedules"
@@ -57,8 +66,27 @@ func New(d Deps, ps *persist.Store) *Service {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	s := &Service{d: d, ps: ps, sched: map[string]types.ScrubSchedule{}}
+	if d.IsSubvolume == nil {
+		d.IsSubvolume = btrfs.IsSubvolume
+	}
+	if d.ListDir == nil {
+		d.ListDir = listDirs
+	}
+	if d.Kind == nil {
+		d.Kind = pathKind
+	}
+	s := &Service{d: d, ps: ps, sched: map[string]types.ScrubSchedule{}, policies: map[string]types.SnapshotPolicy{}}
 	if ps != nil {
+		var savedPolicies struct {
+			Policies []types.SnapshotPolicy `json:"policies"`
+		}
+		if sm, ok, err := ps.ReadState(policyDataset); err == nil && ok {
+			if jsonUnmarshal(sm.Data, &savedPolicies) == nil {
+				for _, p := range savedPolicies.Policies {
+					s.policies[p.ID] = stored(p)
+				}
+			}
+		}
 		var saved struct {
 			Schedules []types.ScrubSchedule `json:"schedules"`
 		}
@@ -142,4 +170,29 @@ func poolName(fs types.Filesystem) string {
 		return fs.UUID[:8]
 	}
 	return fs.UUID
+}
+
+func listDirs(path string) ([]string, error) {
+	ents, err := os.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range ents {
+		if e.IsDir() {
+			out = append(out, e.Name())
+		}
+	}
+	return out, nil
+}
+
+func pathKind(path string) string {
+	fi, err := os.Lstat(path)
+	switch {
+	case err != nil:
+		return ""
+	case fi.IsDir():
+		return "dir"
+	}
+	return "other"
 }

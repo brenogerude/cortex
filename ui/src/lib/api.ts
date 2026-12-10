@@ -1,3 +1,4 @@
+import { track } from "@/lib/pending"
 import type {
   JoinRequest,
   JoinTicket,
@@ -8,7 +9,8 @@ import type {
   DisksData,
   PoolCandidates, PoolResult, CreatePoolRequest, AddPoolDeviceRequest, DeletePoolRequest,
   DiskPowerRequest, DiskPowerResult, PowerRequest,
-  StorageResult, ScrubSchedule, ScrubSchedules, MountCandidates, MountRequest,
+  StorageResult, Leftovers, LeftoverCompare, SnapshotBrowse, ScrubSchedule, ScrubSchedules, MountCandidates, MountRequest,
+  SnapshotPolicies, SnapshotPolicy, SnapshotPathInfo, PoolSubvolumes, PoolDevices, PoolDeviceRequest, PoolBalance, BalanceRequest,
   HealthFrame, HealthThresholds, KillResult,
   ServicesData, ServiceDetail, ServiceSpec, ServiceAction,
   SchedulerData, CronJobRequest,
@@ -42,15 +44,16 @@ export function onUnauthorized(cb: () => void): () => void {
 
 // fetch, shadowed: the same call with the node header added, and a 401 reported
 // to the onUnauthorized listener.
+// Every request is offered to lib/pending, which ties it to the button the
+// user just clicked (spinner, fallback toast).
 async function fetch(input: string, init?: RequestInit): Promise<Response> {
-  let res: Response
-  if (!targetNode) {
-    res = await globalThis.fetch(input, init)
-  } else {
-    const headers = new Headers(init?.headers)
-    headers.set("X-Cortex-Node", targetNode)
-    res = await globalThis.fetch(input, { ...init, headers })
+  let headers = init?.headers
+  if (targetNode) {
+    const h = new Headers(init?.headers)
+    h.set("X-Cortex-Node", targetNode)
+    headers = h
   }
+  const res = await track(init?.method ?? "GET", input, globalThis.fetch(input, headers === init?.headers ? init : { ...init, headers }))
   if (res.status === 401 && input !== "/api/login") unauthorized?.()
   return res
 }
@@ -403,6 +406,47 @@ async function poolCall(method: string, path: string, body?: unknown): Promise<P
   if (Array.isArray(data.steps)) throw new PoolRunError(data as PoolResult)
   throw new Error(data.error || `${method} ${path}: ${res.status}`)
 }
+// --- Pool members ---
+const devPath = (uuid: string, tail = "") => `/api/pools/${encodeURIComponent(uuid)}/devices${tail}`
+export async function poolDevices(uuid: string): Promise<PoolDevices> {
+  const res = await send("GET", devPath(uuid))
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error((data as { error?: string }).error || `devices: ${res.status}`)
+  return data as PoolDevices
+}
+export const removePoolDevice = (uuid: string, req: PoolDeviceRequest) => poolCall("POST", devPath(uuid, "/remove"), req)
+export const replacePoolDevice = (uuid: string, req: PoolDeviceRequest) => poolCall("POST", devPath(uuid, "/replace"), req)
+export const growPoolDevice = (uuid: string, devId: number) => poolCall("POST", devPath(uuid, "/grow"), { devId })
+export const resetPoolDeviceErrors = (uuid: string, devId: number) => poolCall("POST", devPath(uuid, "/reset-errors"), { devId })
+export const cancelPoolReplace = (uuid: string) => poolCall("POST", `/api/pools/${encodeURIComponent(uuid)}/replace/cancel`)
+
+// --- Pool balance ---
+const balPath = (uuid: string, tail = "") => `/api/pools/${encodeURIComponent(uuid)}/balance${tail}`
+export async function poolBalance(uuid: string): Promise<PoolBalance> {
+  const res = await send("GET", balPath(uuid))
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error((data as { error?: string }).error || `balance: ${res.status}`)
+  return data as PoolBalance
+}
+export const startPoolBalance = (uuid: string, req: BalanceRequest) => poolCall("POST", balPath(uuid), req)
+export const controlPoolBalance = (uuid: string, action: "pause" | "resume" | "cancel") => poolCall("POST", balPath(uuid, `/${action}`))
+
+// --- Pool subvolumes ---
+const subvolPath = (uuid: string, tail = "") => `/api/pools/${encodeURIComponent(uuid)}/subvolumes${tail}`
+export async function poolSubvolumes(uuid: string): Promise<PoolSubvolumes> {
+  const res = await send("GET", subvolPath(uuid))
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error((data as { error?: string }).error || `subvolumes: ${res.status}`)
+  return data as PoolSubvolumes
+}
+export const createSubvolume = (uuid: string, rel: string) => poolCall("POST", subvolPath(uuid), { rel })
+export const snapshotSubvolume = (uuid: string, rel: string, target: string, readOnly: boolean) =>
+  poolCall("POST", subvolPath(uuid, "/snapshot"), { rel, target, readOnly })
+export const setSubvolumeReadOnly = (uuid: string, rel: string, readOnly: boolean) =>
+  poolCall("POST", subvolPath(uuid, "/readonly"), { rel, readOnly })
+export const deleteSubvolume = (uuid: string, rel: string, confirm: string) =>
+  poolCall("POST", subvolPath(uuid, "/delete"), { rel, confirm })
+
 export async function poolCandidates(): Promise<PoolCandidates> {
   const res = await send("GET", "/api/pools/candidates")
   if (!res.ok) {
@@ -470,6 +514,34 @@ export const scrubSchedules = () => readJSON<ScrubSchedules>("GET", "/api/scrub/
 export const setScrubSchedule = (sc: ScrubSchedule) => readJSON<ScrubSchedules>("PUT", "/api/scrub/schedules", sc)
 export const scrubAction = (mount: string, action: "start" | "cancel" | "resume") =>
   storageCall("POST", "/api/scrub", { mount, action })
+// --- Storage: snapshot policies ---
+export const snapshotPolicies = () => readJSON<SnapshotPolicies>("GET", "/api/snapshots/policies")
+export const saveSnapshotPolicy = (p: SnapshotPolicy) => readJSON<SnapshotPolicies>("PUT", "/api/snapshots/policies", p)
+export const deleteSnapshotPolicy = (id: string, removeSnapshots: boolean) =>
+  storageCall("POST", "/api/snapshots/policies/delete", { id, removeSnapshots })
+export const runSnapshotPolicy = (id: string) => storageCall("POST", "/api/snapshots/run", { id })
+export const snapshotPathInfo = (path: string) =>
+  readJSON<SnapshotPathInfo>("GET", `/api/snapshots/path?path=${encodeURIComponent(path)}`)
+export const convertToSubvolume = (path: string) => storageCall("POST", "/api/snapshots/convert", { path })
+// Snapshots as a file history: list a folder in one, download from it (a
+// file as is, a folder as .tar.gz) and restore into the live subvolume.
+export const browseSnapshot = (snapshot: string, path: string) =>
+  readJSON<SnapshotBrowse>("GET", `/api/snapshots/browse?snapshot=${encodeURIComponent(snapshot)}&path=${encodeURIComponent(path)}`)
+export const restoreSnapshot = (snapshot: string, path: string, mode: "copy" | "replace") =>
+  storageCall("POST", "/api/snapshots/restore", { snapshot, path, mode })
+// snapshotDownloadUrl is a plain link (a .../stream path, relayed chunk by
+// chunk to the node); the node goes in the query, as a link sends no header.
+export function snapshotDownloadUrl(snapshot: string, path: string): string {
+  const q = `snapshot=${encodeURIComponent(snapshot)}&path=${encodeURIComponent(path)}`
+  return `/api/snapshots/download/stream?${q}${targetNode ? `&node=${encodeURIComponent(targetNode)}` : ""}`
+}
+// The originals conversions keep aside as <name>.before-subvolume.
+export const leftovers = (mount: string) =>
+  readJSON<Leftovers>("GET", `/api/snapshots/leftovers?mount=${encodeURIComponent(mount)}`)
+export const compareLeftover = (path: string) =>
+  readJSON<LeftoverCompare>("GET", `/api/snapshots/leftovers/compare?path=${encodeURIComponent(path)}`)
+export const removeLeftover = (path: string, confirm: string) =>
+  storageCall("POST", "/api/snapshots/leftovers/remove", { path, confirm })
 export const mountCandidates = () => readJSON<MountCandidates>("GET", "/api/mounts/candidates")
 export const mountDevice = (req: MountRequest) => storageCall("POST", "/api/mounts/mount", req)
 export const unmountPath = (path: string, confirm = "") => storageCall("POST", "/api/mounts/unmount", { path, confirm })

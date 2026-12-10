@@ -203,5 +203,17 @@ units.
 
 ## License
 
-Free to use, copy and modify for non-commercial purposes. Provided as is,
-without support of any kind.
+Cortex is released under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+
+- Free for any noncommercial purpose: personal use, hobby and home labs, study,
+  research, and use by charities, schools and public institutions.
+- You may fork it, change it and share your changes, as long as every copy keeps
+  the `Required Notice` line at the top of `LICENSE`, which credits the original
+  project and its author, Breno Gerude, and carries these license terms with it.
+- Commercial use (selling it, running it for paying customers, or using it in a
+  business) needs a separate license from the author.
+- Provided as is, without warranty or support of any kind.
+
+Third-party components keep their own licenses; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Anyone who distributes a built
+binary must ship that file with it.

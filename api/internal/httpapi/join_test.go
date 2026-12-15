@@ -7,6 +7,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/gin-gonic/gin"
+
 	"cortex/api/internal/auth"
 	"cortex/api/internal/cluster"
 	"cortex/api/internal/store"
@@ -108,6 +110,34 @@ func TestJoinRoutesPin(t *testing.T) {
 			}
 			if got := h.joinPin(httptest.NewRequest("POST", c.url, nil)); got != c.wantPin {
 				t.Fatalf("pin = %q, want %q", got, c.wantPin)
+			}
+		})
+	}
+}
+
+// Adding a module sends the node the served key's pin, or the node refuses
+// the master's self-made certificate.
+func TestAddServicePin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		given, when, then string
+		url               string
+		want              string
+	}{
+		{"a master on https", "a module is added to a node", "the pin goes along", "https://10.42.0.1:8080/api/nodes/opi5/services", "opi5 containers PIN"},
+		{"a master on http", "a module is added to a node", "no pin", "http://10.42.0.1:8080/api/nodes/opi5/services", "opi5 containers "},
+	}
+	for _, c := range cases {
+		t.Run("GIVEN "+c.given+": WHEN "+c.when+" -> THEN "+c.then, func(t *testing.T) {
+			fc := &fakeCluster{}
+			h := &handlers{cluster: fc}
+			WithCertPin(func() string { return "PIN" })(h)
+			r := gin.New()
+			registerAgents(r.Group("/api"), h)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest("POST", c.url, strings.NewReader(`{"module":"containers"}`)))
+			if w.Code != 200 || fc.went != c.want {
+				t.Fatalf("code %d, went %q, want %q", w.Code, fc.went, c.want)
 			}
 		})
 	}

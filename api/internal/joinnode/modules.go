@@ -7,7 +7,6 @@ package joinnode
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -124,7 +123,13 @@ func (m *Modules) Install(ctx context.Context, req types.NodeModuleRequest) erro
 	if !ok || m.Now().After(p.expires) {
 		return fmt.Errorf("no key waits for %s: ask for its certificate request first", d.Name)
 	}
-	o := Options{Master: req.Master, Token: req.Token, Dir: m.Dir, UnitDir: m.UnitDir, Arch: req.Arch, HTTP: defaultHTTP(), Log: m.Log}
+	// With a pin, only the master's pinned key is trusted: its certificate is
+	// self-made.
+	client, err := joinClient(req.Master, req.Pin, 3*time.Minute)
+	if err != nil {
+		return err
+	}
+	o := Options{Master: req.Master, Token: req.Token, Dir: m.Dir, UnitDir: m.UnitDir, Arch: req.Arch, HTTP: client, Log: m.Log}
 	if err := fetchProgram(ctx, o, d.Unit, req.SHA256); err != nil {
 		return err
 	}
@@ -165,6 +170,3 @@ func (m *Modules) Remove(ctx context.Context, name string) error {
 	m.Log("removed %s", name)
 	return nil
 }
-
-// defaultHTTP downloads a program from the master.
-func defaultHTTP() *http.Client { return &http.Client{Timeout: 3 * time.Minute} }

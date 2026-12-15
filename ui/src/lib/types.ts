@@ -124,7 +124,7 @@ export interface NodeUpdateRequest {
 }
 /**
  * ServiceAdd is POST /api/nodes/:name/services: the module to add to an
- * instance (network or storage).
+ * instance (network, storage or containers).
  */
 export interface ServiceAdd {
   module: string;
@@ -145,10 +145,12 @@ export interface NodeCSRReply {
 /**
  * NodeModuleRequest installs a module daemon on a joined node: its program
  * (downloaded from Master with the one-time Token, checked against SHA256)
- * and its signed certificate for the key made by NodeCSRRequest.
+ * and its signed certificate for the key made by NodeCSRRequest. Pin is as in
+ * NodeUpdateRequest.
  */
 export interface NodeModuleRequest {
   master: string;
+  pin?: string;
   token: string;
   arch: string;
   sha256: string;

@@ -34,7 +34,8 @@ func (f *fakeCluster) RemoveService(context.Context, string, string) (types.Agen
 	return types.AgentsData{}, nil
 }
 
-func (f *fakeCluster) AddService(context.Context, string, string, string) (types.AgentsData, error) {
+func (f *fakeCluster) AddService(_ context.Context, node, module, _, pin string) (types.AgentsData, error) {
+	f.went = node + " " + module + " " + pin
 	return types.AgentsData{}, nil
 }
 

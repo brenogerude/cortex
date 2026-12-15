@@ -102,12 +102,13 @@ func (s *Service) RemoveService(ctx context.Context, nodeName, name string) (typ
 	return s.List(), err
 }
 
-// AddService adds module (network, storage) to instance node ("local": the
+// AddService adds module (network, storage, containers) to instance node ("local": the
 // master's host). On this host it brings back a daemon removed earlier; on a
 // joined node the core installs it with a certificate the master signs. base
 // is this master's URL as the browser reached it, where the node downloads
-// the program from.
-func (s *Service) AddService(ctx context.Context, nodeName, module, base string) (types.AgentsData, error) {
+// the program from; pin is the key it serves there ("" when a public
+// certificate or plain http needs none).
+func (s *Service) AddService(ctx context.Context, nodeName, module, base, pin string) (types.AgentsData, error) {
 	known := false
 	for _, m := range Modules {
 		known = known || m == module
@@ -183,7 +184,7 @@ func (s *Service) AddService(ctx context.Context, nodeName, module, base string)
 		return types.AgentsData{}, err
 	}
 	defer done()
-	body, _ = json.Marshal(types.NodeModuleRequest{Master: base, Token: token, Arch: arch, SHA256: sum, CA: string(s.ca.CertPEM),
+	body, _ = json.Marshal(types.NodeModuleRequest{Master: base, Pin: pin, Token: token, Arch: arch, SHA256: sum, CA: string(s.ca.CertPEM),
 		Daemon: types.JoinDaemon{Name: name, Capability: module, Unit: unitOf[module], Port: a.Port, Cert: string(cert)}})
 	cctx, cancel := context.WithTimeout(ctx, moduleTimeout)
 	defer cancel()

@@ -2,6 +2,8 @@ package joinnode
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +22,7 @@ func TestModules(t *testing.T) {
 		name              string // daemon asked for
 		skipCSR           bool
 		sum               string // "" = the program's real sum
+		tls               string // "": plain http; else a self-made certificate and this pin: right, wrong, none
 		wantErr           string
 		wantRun           []string
 	}{
@@ -33,11 +36,30 @@ func TestModules(t *testing.T) {
 			name: "opi5-network", skipCSR: true, wantErr: "no key waits"},
 		{given: "a storage node", when: "the program does not match its sha256", then: "refused, nothing started",
 			name: "opi5-network", sum: sumOf("other"), wantErr: "the master announced"},
+		{given: "a master with a self-made certificate", when: "its key is the pinned one", then: "downloaded and started",
+			name: "opi5-network", tls: "right", wantRun: []string{"systemctl daemon-reload", "systemctl enable --now cortex-agent-opi5-network"}},
+		{given: "a master with a self-made certificate", when: "its key is not the pinned one", then: "refused, nothing started",
+			name: "opi5-network", tls: "wrong", wantErr: "public key"},
+		{given: "a master with a self-made certificate", when: "no pin comes", then: "refused, nothing started",
+			name: "opi5-network", tls: "none", wantErr: "certificate"},
 	}
 	for _, c := range cases {
 		t.Run("GIVEN "+c.given+": WHEN "+c.when+" -> THEN "+c.then, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(prog)) }))
+			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(prog)) })
+			start := httptest.NewServer
+			if c.tls != "" {
+				start = httptest.NewTLSServer
+			}
+			srv := start(h)
 			t.Cleanup(srv.Close)
+			pin := ""
+			switch c.tls {
+			case "right":
+				key := sha256.Sum256(srv.Certificate().RawSubjectPublicKeyInfo)
+				pin = base64.StdEncoding.EncodeToString(key[:])
+			case "wrong":
+				pin = base64.StdEncoding.EncodeToString(make([]byte, 32))
+			}
 			dir, unitDir := t.TempDir(), t.TempDir()
 			var ran []string
 			m := &Modules{Node: "opi5", Dir: dir, UnitDir: unitDir, Run: func(_ context.Context, argv ...string) error {
@@ -61,7 +83,7 @@ func TestModules(t *testing.T) {
 			if sum == "" {
 				sum = sumOf(prog)
 			}
-			err := m.Install(context.Background(), types.NodeModuleRequest{Master: srv.URL, Token: "tok", Arch: runtime.GOARCH, SHA256: sum, CA: "ca",
+			err := m.Install(context.Background(), types.NodeModuleRequest{Master: srv.URL, Pin: pin, Token: "tok", Arch: runtime.GOARCH, SHA256: sum, CA: "ca",
 				Daemon: types.JoinDaemon{Name: c.name, Capability: "network", Unit: "cortex-networkd", Port: 9451, Cert: cert}})
 			if c.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), c.wantErr) {

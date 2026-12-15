@@ -25,7 +25,7 @@ type ClusterService interface {
 	UnlinkNode(ctx context.Context, node string) (types.AgentsData, error)
 	UpdateNode(ctx context.Context, node, base, pin string) (types.NodeUpdate, error)
 	RemoveService(ctx context.Context, node, name string) (types.AgentsData, error)
-	AddService(ctx context.Context, node, module, base string) (types.AgentsData, error)
+	AddService(ctx context.Context, node, module, base, pin string) (types.AgentsData, error)
 	RenameNode(ctx context.Context, node, hostname string) (types.AgentsData, error)
 	RefreshSpecs(ctx context.Context, node string) (types.AgentsData, error)
 	PowerNode(ctx context.Context, node, action string) error
@@ -257,7 +257,7 @@ func registerAgents(api *gin.RouterGroup, h *handlers) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
 			return
 		}
-		v, err := cl.AddService(c.Request.Context(), c.Param("name"), req.Module, masterURL(c))
+		v, err := cl.AddService(c.Request.Context(), c.Param("name"), req.Module, masterURL(c), h.joinPin(c.Request))
 		respondAgents(c, v, err)
 	})
 	// The machine of an instance, renamed (a core feature: any instance).

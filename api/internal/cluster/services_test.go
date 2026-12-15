@@ -65,7 +65,7 @@ func TestRemoveAndAddLocalService(t *testing.T) {
 			if err := s.EnsureDaemon("storaged", "cortex-storaged", node.Storage, 1); err != nil || hasAgent(s, "storaged") {
 				t.Fatalf("EnsureDaemon brought a removed daemon back (err %v)", err)
 			}
-			if _, err := s.AddService(ctx, "local", "storage", base); err != nil {
+			if _, err := s.AddService(ctx, "local", "storage", base, ""); err != nil {
 				t.Fatal(err)
 			}
 			if !hasAgent(s, "storaged") || len(s.Nodes().Nodes[0].Addable) != 0 {
@@ -102,13 +102,13 @@ func TestServiceRefusals(t *testing.T) {
 		{given: "a joined node", when: "a daemon of another node is removed under its name", then: "not found",
 			run: func(s *Service) error { _, err := s.RemoveService(ctx, "other", "nas-storage"); return err }, wantIs: ErrNotFound},
 		{given: "a joined node", when: "a module it serves is added", then: "refused",
-			run: func(s *Service) error { _, err := s.AddService(ctx, "nas", "storage", base); return err }, wantIs: ErrInvalid, wantErr: "already serves storage"},
+			run: func(s *Service) error { _, err := s.AddService(ctx, "nas", "storage", base, ""); return err }, wantIs: ErrInvalid, wantErr: "already serves storage"},
 		{given: "a joined node that is offline", when: "network is added", then: "refused",
-			run: func(s *Service) error { _, err := s.AddService(ctx, "nas", "network", base); return err }, wantIs: ErrInvalid, wantErr: "is not online"},
+			run: func(s *Service) error { _, err := s.AddService(ctx, "nas", "network", base, ""); return err }, wantIs: ErrInvalid, wantErr: "is not online"},
 		{given: "a joined node", when: "an unknown module is added", then: "refused",
-			run: func(s *Service) error { _, err := s.AddService(ctx, "nas", "gpu", base); return err }, wantIs: ErrInvalid, wantErr: "unknown module"},
+			run: func(s *Service) error { _, err := s.AddService(ctx, "nas", "gpu", base, ""); return err }, wantIs: ErrInvalid, wantErr: "unknown module"},
 		{given: "the master with nothing removed", when: "storage is added to it", then: "refused: nothing to add",
-			run: func(s *Service) error { _, err := s.AddService(ctx, "local", "storage", base); return err }, wantIs: ErrInvalid, wantErr: "no storage daemon to add"},
+			run: func(s *Service) error { _, err := s.AddService(ctx, "local", "storage", base, ""); return err }, wantIs: ErrInvalid, wantErr: "no storage daemon to add"},
 	}
 	for _, c := range cases {
 		t.Run("GIVEN "+c.given+": WHEN "+c.when+" -> THEN "+c.then, func(t *testing.T) {

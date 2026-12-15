@@ -91,7 +91,7 @@ type NodeUpdateRequest struct {
 }
 
 // ServiceAdd is POST /api/nodes/:name/services: the module to add to an
-// instance (network or storage).
+// instance (network, storage or containers).
 type ServiceAdd struct {
 	Module string `json:"module"`
 }
@@ -109,9 +109,11 @@ type NodeCSRReply struct {
 
 // NodeModuleRequest installs a module daemon on a joined node: its program
 // (downloaded from Master with the one-time Token, checked against SHA256)
-// and its signed certificate for the key made by NodeCSRRequest.
+// and its signed certificate for the key made by NodeCSRRequest. Pin is as in
+// NodeUpdateRequest.
 type NodeModuleRequest struct {
 	Master string     `json:"master"`
+	Pin    string     `json:"pin,omitempty"`
 	Token  string     `json:"token"`
 	Arch   string     `json:"arch"`
 	SHA256 string     `json:"sha256"`

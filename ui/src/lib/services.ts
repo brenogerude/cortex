@@ -14,8 +14,8 @@ export const SERVICE_FILTERS: { key: ServiceFilter; label: string }[] = [
   { key: "cortex", label: "Cortex" },
 ]
 
-// isCortexUnit: the master and its daemons (cortex-networkd, cortex-storaged)
-// plus the units Cortex runs for them (its dnsmasq, linked agents).
+// isCortexUnit: the master and its daemons plus
+// the units Cortex runs for them (its dnsmasq, linked agents).
 export function isCortexUnit(name: string): boolean {
   return name.startsWith("cortex-")
 }

@@ -5,9 +5,10 @@
 // (ports, DHCP leases, the .local announcement, the USB NIC). The domain
 // daemons layer their capability on top:
 //
-//	cortex-core      orchestrator: API, web UI, the node registry, host baseline
-//	cortex-networkd  network: router, NAT, DHCP/DNS, VPN policy, firewall, routes
-//	cortex-storaged  storage: pools, bays, snapshots, scrub, shares, backups
+//	cortex-core         orchestrator: API, web UI, the node registry, host baseline
+//	cortex-containersd  containers: what runs in Docker
+//	cortex-networkd     network: router, NAT, DHCP/DNS, VPN policy, firewall, routes
+//	cortex-storaged     storage: pools, bays, snapshots, scrub, shares, backups
 //
 // Each runs as its own systemd unit. A core reaches the daemons of its own
 // host on their unix sockets (<root>/run/<name>.sock, cluster.LocalSocket);
@@ -81,8 +82,10 @@ var (
 	Core     = Binary{Unit: "cortex-core", Name: "core", Port: 9440}
 	Networkd = Binary{Unit: "cortex-networkd", Name: "networkd", Cap: node.Network, Port: 9441}
 	Storaged = Binary{Unit: "cortex-storaged", Name: "storaged", Cap: node.Storage, Port: 9442}
+	// Containersd leaves 9443 to rpc.DefaultPort, a joined node's core.
+	Containersd = Binary{Unit: "cortex-containersd", Name: "containersd", Cap: node.Containers, Port: 9444}
 	// Daemons are the domain daemons, in node.All order.
-	Daemons = []Binary{Networkd, Storaged}
+	Daemons = []Binary{Containersd, Networkd, Storaged}
 )
 
 // webUIAddr is where b serves its web UI by default when it runs on a node:
@@ -254,6 +257,11 @@ func run(b Binary, setupPath string, d daemonFlags) {
 		syncs.Add(modules.Backups, "backups", bk.Sync())
 		syncs.Add(modules.Storage, "scrub-schedules", sv.SchedulesSync())
 		syncs.Add(modules.Storage, "snapshot-policies", sv.PoliciesSync())
+	}
+	if b.Cap == node.Containers {
+		o, start := newContainersCapability(mock)
+		opts = append(opts, o)
+		starts = append(starts, start)
 	}
 
 	// The master's node registry comes before the gateway: its host-only

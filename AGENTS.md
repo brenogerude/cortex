@@ -50,7 +50,7 @@ and never ship a feature that only pretends to work.
   CORTEX_TLS=off` (mock pools under `<storage>/mock-mnt`; SKIP_AUTH only on a
   loopback `API_ADDR`; `make dev` sets `CORTEX_TLS=off`).
 - Deploy per part: `DEPLOY_HOST=<ip> make deploy-core` (also `deploy-network`,
-  `deploy-storage`, or `make deploy PARTS="core network"`; retry on transient
+  `deploy-storage`, `deploy-containers`, or `make deploy PARTS="core network"`; retry on transient
   SSH "Permission denied"). Read-only probes:
   `DEPLOY_HOST=<ip> ./infra/target-exec.sh '<cmd>'`.
 - Nothing runs as root: every unit runs as `cortex` (no password,
@@ -61,10 +61,11 @@ and never ship a feature that only pretends to work.
 
 ## Nodes and daemons
 
-Three binaries, each its own systemd unit, all built on `pkg/shared/base`:
+Four binaries, each its own systemd unit, all built on `pkg/shared/base`:
 `cortex-core` (API, UI, node registry, host baseline, no capability; with
 `[node] master = false` in its setup.toml it runs headless as a joined
-node's core), `cortex-networkd` and `cortex-storaged` (one capability each).
+node's core), `cortex-networkd`, `cortex-storaged` and `cortex-containersd`
+(one capability each).
 No restart toggles: a daemon is started and stopped in Services > Cortex, and
 the UI falls back gracefully when it is stopped. Every binary carries the
 baseline (core pages, its disks, its host network); a daemon beside a core
@@ -82,7 +83,7 @@ setup.toml directory; dir 0700, socket 0600); daemons open no TCP port. Only
 core <-> core (master and a joined node) is gRPC over mutual TLS on TCP.
 Two processes on one host share `<storage>`: keep their datasets disjoint,
 and re-read a shared file before writing it (`gateway.reloadLocked`). Only
-network has a fake host (SYSTEM_MOCK). See README "Architecture" and
+network has a fake host and containers a fake Docker engine (SYSTEM_MOCK). See README "Architecture" and
 "Security".
 
 ## Hardware lessons (do not rediscover)

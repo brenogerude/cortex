@@ -2,7 +2,8 @@
 # infra/sync.sh - build the Cortex binaries and deploy them to DEPLOY_HOST.
 #
 # Cross-compiles the parts named on the command line (core -> cortex-core,
-# network -> cortex-networkd, storage -> cortex-storaged)
+# network -> cortex-networkd, storage -> cortex-storaged,
+# containers -> cortex-containersd)
 # (linux, for the target's CPU, the SPA embedded in each), ships them and the deploy agent to
 # the target over SSH, then runs the agent to swap those binaries and restart
 # their units while streaming the journal. Other parts on the host are untouched.
@@ -57,7 +58,7 @@ NODE_BINS=""
 case " $BINARIES " in *" cortex-core "*)
   rm -rf "$REPO/api/bin/node"
   for a in ${DEPLOY_NODE_ARCHS:-amd64 arm64}; do
-    for u in cortex-core cortex-networkd cortex-storaged; do
+    for u in cortex-core cortex-networkd cortex-storaged cortex-containersd; do
       echo "sync: building node program $u for linux/$a"
       ( cd "$REPO/api" && GOOS=linux GOARCH="$a" CGO_ENABLED=0 go build -o "bin/node/$u-linux-$a" "./cmd/$u" ) || exit 1
       NODE_BINS="$NODE_BINS $u-linux-$a"

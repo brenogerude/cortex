@@ -35,7 +35,7 @@ const (
 const moduleTimeout = 3 * time.Minute
 
 // Modules are the modules an instance can serve beside its core.
-var Modules = []string{string(node.Network), string(node.Storage)}
+var Modules = []string{string(node.Containers), string(node.Network), string(node.Storage)}
 
 // missingModules is Modules less the ones in have.
 func missingModules(have []string) []string {

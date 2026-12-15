@@ -16,11 +16,11 @@ func TestInfo(t *testing.T) {
 		want              []types.CapabilityBinding
 	}{
 		{"a master with every capability", "listed", "all local", "", "", "",
-			[]types.CapabilityBinding{{Name: "network", Location: Local, Available: true}, {Name: "storage", Location: Local, Available: true}}},
+			[]types.CapabilityBinding{{Name: "containers", Location: Local, Available: true}, {Name: "network", Location: Local, Available: true}, {Name: "storage", Location: Local, Available: true}}},
 		{"a master with storage only", "no agent linked", "network is remote and unavailable", "master", "storage", "",
-			[]types.CapabilityBinding{{Name: "network", Location: Remote, Nodes: []string{}}, {Name: "storage", Location: Local, Available: true}}},
+			[]types.CapabilityBinding{{Name: "containers", Location: Remote, Nodes: []string{}}, {Name: "network", Location: Remote, Nodes: []string{}}, {Name: "storage", Location: Local, Available: true}}},
 		{"a master with storage only", "an agent is linked", "network names it", "master", "storage", "gw",
-			[]types.CapabilityBinding{{Name: "network", Location: Remote, Node: "gw", Nodes: []string{"gw"}, Available: true}, {Name: "storage", Location: Local, Available: true}}},
+			[]types.CapabilityBinding{{Name: "containers", Location: Remote, Nodes: []string{}}, {Name: "network", Location: Remote, Node: "gw", Nodes: []string{"gw"}, Available: true}, {Name: "storage", Location: Local, Available: true}}},
 		{"an agent with network", "listed", "only its own capability", "agent", "network", "",
 			[]types.CapabilityBinding{{Name: "network", Location: Local, Available: true}}},
 		{"a node core with no capability", "its storage module is linked", "storage is remote and names the module", "agent", "", "",
@@ -119,6 +119,8 @@ func TestKindAndServes(t *testing.T) {
 		{"any node", "a path merely starting with node", "not internal", nil, nil, "/api/nodes", MasterOnly, false},
 		{"a joined core with no module", "the master restarts it", "internal: it serves it", nil, nil, "/api/power", Internal, true},
 		{"a node with disks", "all bays are powered", "its disks baseline serves it", nil, []string{"disks"}, "/api/bays/power", Baseline, true},
+		{"a containers agent", "a container is asked", "it serves it", []string{"containers"}, nil, "/api/containers/x/env/TZ", Advanced, true},
+		{"a storage-only node", "containers are asked", "they are not its", []string{"storage"}, []string{"disks"}, "/api/containers", Advanced, false},
 		{"an agent", "the agents list is asked", "master only", []string{"network", "storage"}, []string{"disks"}, "/api/agents", MasterOnly, false},
 		{"an agent", "the event stream is asked", "master only", []string{"network"}, nil, "/api/events", MasterOnly, false},
 	}
@@ -146,7 +148,7 @@ func TestMultipleAgentsPerCapability(t *testing.T) {
 	if a, on := r.Remote(node.Network); a != "b" || !on {
 		t.Fatalf("b online: default = %q %v", a, on)
 	}
-	if got := r.Info().Capabilities[0].Nodes; !reflect.DeepEqual(got, []string{"a", "b"}) {
+	if got := r.Info().Capabilities[1].Nodes; !reflect.DeepEqual(got, []string{"a", "b"}) {
 		t.Fatalf("nodes = %v", got)
 	}
 	r.Unlink("b")

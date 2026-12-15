@@ -26,6 +26,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -109,7 +110,10 @@ func Install(ctx context.Context, o Options) error {
 		o.Log = func(f string, a ...any) { fmt.Printf("cortex: "+f+"\n", a...) }
 	}
 	if o.Detect == nil {
-		o.Detect = func() []string { return DetectModules("/sys") }
+		o.Detect = func() []string {
+			_, err := exec.LookPath("docker")
+			return DetectModules("/sys", err == nil)
+		}
 	}
 	if o.Arch == "" {
 		o.Arch = runtime.GOARCH
@@ -302,11 +306,14 @@ func fetchProgram(ctx context.Context, o Options, unit, sum string) error {
 const maxProgram = 512 << 20
 
 // DetectModules lists the modules this machine can run, read from sysfs
-// under sys (/sys): network when it has two or more physical Ethernet ports
+// under sys (/sys): containers when Docker is installed, network when it has two or more physical Ethernet ports
 // (one WAN, one LAN: it can route), storage when it has a disk beside the
 // one it boots from (two or more real block disks).
-func DetectModules(sys string) []string {
+func DetectModules(sys string, docker bool) []string {
 	var out []string
+	if docker {
+		out = append(out, "containers")
+	}
 	if ethernetPorts(sys) >= 2 {
 		out = append(out, "network")
 	}

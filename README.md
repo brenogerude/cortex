@@ -31,6 +31,7 @@ the header picks which machine you are looking at.
 | Disks | bays and disks: SMART, temperature, spindown and power policy, SATA link speed cap, command timeout, locate, USB bridge mode (UAS or usb-storage), bay power, kernel storage events |
 | File Services | Samba global settings and the smbd/nmbd daemons |
 | Shared Folders | SMB shares: path, access, users, custom parameters, with the dangerous ones refused |
+| Containers | Docker containers and Compose stacks, live and read-only for now: state and what needs a look, published ports, storage, networks, environment (secrets hidden until asked for) and Docker's own record |
 | Services | systemd services: start, stop, restart, enable, disable, create and delete; essential units are protected |
 | Scheduler | cron jobs from user crontabs and /etc/crontab, plus systemd timers |
 | Backup | rsync jobs between pools on a schedule, paced so the disks and the USB bus stay usable; runs survive a Cortex restart; browse and restore |
@@ -101,10 +102,11 @@ browser --HTTPS--> cortex-core (master) --gRPC, mutual TLS--> cortex-core (node)
                        |                                          |
                   unix sockets                               unix sockets
                        |                                          |
-          cortex-networkd, cortex-storaged          cortex-networkd, cortex-storaged
+          cortex-networkd, cortex-storaged,         cortex-networkd, cortex-storaged,
+          cortex-containersd                        cortex-containersd
 ```
 
-- **Backend:** Go and gin. Three binaries, each its own systemd unit, all
+- **Backend:** Go and gin. Four binaries, each its own systemd unit, all
   built on `api/pkg/shared/base`:
   - `cortex-core`: API, embedded web UI, node registry and the baseline of its
     own machine (health, processes, services, scheduler, packages, disks, host
@@ -113,6 +115,8 @@ browser --HTTPS--> cortex-core (master) --gRPC, mutual TLS--> cortex-core (node)
   - `cortex-networkd`: router, DHCP/DNS, NAT, VPN policy, firewall, routes and
     auto-heal.
   - `cortex-storaged`: bays, pools, snapshots, scrub, mounts, SMB and backups.
+  - `cortex-containersd`: Docker containers and Compose stacks, read over
+    Docker's own socket.
 - **Routing:** `api/internal/capability` decides which part of which machine
   serves each `/api` path. The master forwards node requests over gRPC; a core
   reaches the daemons of its own machine over unix sockets
@@ -157,7 +161,8 @@ browser --HTTPS--> cortex-core (master) --gRPC, mutual TLS--> cortex-core (node)
 
 ```text
 api/                  Go module
-  cmd/                cortex-core, cortex-networkd, cortex-storaged
+  cmd/                cortex-core, cortex-networkd, cortex-storaged,
+                      cortex-containersd
   pkg/shared/         base (wiring), node (roles), pki (CA, certs), rpc (gRPC)
   internal/           httpapi, auth, webserver, capability, cluster, joinnode,
                       agentsrv, store, persist, provider, types, and one
@@ -195,7 +200,7 @@ Deploy, per part, so each machine runs only what it serves:
 
 ```bash
 DEPLOY_HOST=<ip> make deploy-core
-make deploy PARTS="core network storage"
+make deploy PARTS="core network storage containers"
 ```
 
 `infra/README.md` covers the deploy scripts, the server layout and the systemd

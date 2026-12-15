@@ -47,6 +47,8 @@ describe("navEntry", () => {
   const stoppedStore = { name: "storage", location: "remote", nodes: ["storaged"], available: false }
   const testCases: { given: string; when: string; then: string; node: NodeInfo | null; section: string; want: Pick<NavEntry, "tag" | "clickable"> }[] = [
     { given: "the node is not known yet", when: "Backup is drawn", then: "plain, clickable", node: null, section: "backup", want: { tag: "", clickable: true } },
+    { given: "a master whose containers daemon is stopped", when: "Containers is drawn", then: "disabled", section: "containers", want: { tag: "disabled", clickable: false },
+      node: { ...master, capabilities: [{ name: "containers", location: "remote", nodes: ["containersd"], available: false }] } },
     { given: "a master with every module", when: "Storage is drawn", then: "plain, clickable", node: master, section: "storage", want: { tag: "", clickable: true } },
     { given: "a master no node exports storage to", when: "Backup is drawn", then: "missing, not clickable",
       node: { ...master, capabilities: [local("network"), { name: "storage", location: "remote", available: false }] }, section: "backup", want: { tag: "missing", clickable: false } },

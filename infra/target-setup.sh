@@ -4,7 +4,7 @@
 #
 # Idempotent: safe to run before every deploy. It creates the deploy dir, the
 # server-side app config (.env) and the systemd units of the parts named on
-# the command line (core, network, storage) only when they are missing, so a
+# the command line (core, network, storage, containers) only when they are missing, so a
 # hand-edited config or unit on the target is never overwritten. Then it reloads
 # systemd. It neither starts nor boot-enables them: there is no binary until
 # sync.sh ships one, and sync.sh's agent starts them, enables them and hands
@@ -116,6 +116,7 @@ for u in $UNITS; do
     cortex-core) unit cortex-core "Cortex core (API, web UI, node registry)" "" "" ;;
     cortex-networkd) unit cortex-networkd "Cortex network daemon (router, firewall, routes, VPN policy)" "-baseline=false" "cortex-core.service" ;;
     cortex-storaged) unit cortex-storaged "Cortex storage daemon (pools, snapshots, shares, backups)" "-baseline=false" "cortex-core.service" ;;
+    cortex-containersd) unit cortex-containersd "Cortex containers daemon (what runs in Docker)" "-baseline=false" "cortex-core.service" ;;
   esac
 done
 

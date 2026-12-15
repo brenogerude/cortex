@@ -27,6 +27,7 @@ type handlers struct {
 	disks        DiskService
 	pools        PoolService
 	storage      StorageService
+	containers   ContainersService
 	smb          SmbService
 	health       *health.Settings
 	procs        ProcessService

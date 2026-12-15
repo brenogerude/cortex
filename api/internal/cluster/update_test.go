@@ -24,6 +24,8 @@ func TestProgramOfAndArch(t *testing.T) {
 			agent: Agent{Name: "opi5", Node: "opi5"}, arch: "aarch64", wantProgram: "cortex-core", wantArch: "arm64"},
 		{given: "a joined storage daemon", when: "its program is named", then: "cortex-storaged",
 			agent: Agent{Name: "opi5-storage", Node: "opi5"}, arch: "x86_64", wantProgram: "cortex-storaged", wantArch: "amd64"},
+		{given: "a joined containers daemon", when: "its program is named", then: "cortex-containersd",
+			agent: Agent{Name: "opi5-containers", Node: "opi5"}, arch: "x86_64", wantProgram: "cortex-containersd", wantArch: "amd64"},
 		{given: "a CPU Cortex is not built for", when: "its arch is read", then: "none",
 			agent: Agent{Name: "opi5-network", Node: "opi5"}, arch: "riscv64", wantProgram: "cortex-networkd", wantArch: ""},
 	}

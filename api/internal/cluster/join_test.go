@@ -204,6 +204,11 @@ func TestJoinFlow(t *testing.T) {
 				return s.ClaimJoin(ctx, token, "10.0.0.5", csrs(t, "core", "storage"))
 			},
 			want: []joined{{"nas", "10.0.0.5:9500", "", true}, {"nas-storage", "10.0.0.5:9502", "storage", false}}},
+		{given: "a node that detected Docker only", when: "it claims", then: "containers takes its fixed port",
+			claim: func(t *testing.T, s *Service, token string) (types.JoinBundle, error) {
+				return s.ClaimJoin(ctx, token, "10.0.0.5", csrs(t, "core", "containers"))
+			},
+			want: []joined{{"nas", "10.0.0.5:9500", "", true}, {"nas-containers", "10.0.0.5:9503", "containers", false}}},
 		{given: "a used command", when: "it is claimed again", then: "gone", wantErr: ErrJoinGone,
 			claim: func(t *testing.T, s *Service, token string) (types.JoinBundle, error) {
 				if _, err := s.ClaimJoin(ctx, token, "10.0.0.5", csrs(t, "core")); err != nil {

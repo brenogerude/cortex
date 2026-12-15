@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
-import { DeleteIcon, Icon, type IconGlyph } from "@/lib/icons"
+import { ChevronLeftIcon, DeleteIcon, Icon, type IconGlyph } from "@/lib/icons"
 import { cn } from "@/lib/utils"
 
 // DetailSheet is the right-hand panel that holds an item's full record (every
@@ -13,6 +13,9 @@ export function DetailSheet({
   subtitle,
   mark,
   badge,
+  wide,
+  onBack,
+  backLabel = "Back",
   onClose,
   children,
   testId,
@@ -21,14 +24,24 @@ export function DetailSheet({
   subtitle?: ReactNode
   mark?: ReactNode
   badge?: ReactNode
+  /** Room for lists of their own (720px). */
+  wide?: boolean
+  /** Shown when this sheet replaced another one. */
+  onBack?: () => void
+  backLabel?: string
   onClose: () => void
   children: ReactNode
   testId?: string
 }) {
   return (
     <Sheet open onOpenChange={(v) => !v && onClose()}>
-      <SheetContent side="right" className="surface w-full gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg" data-testid={testId}>
+      <SheetContent side="right" className={cn("surface w-full gap-0 overflow-y-auto p-0 data-[side=right]:w-full", wide ? "data-[side=right]:sm:max-w-[45rem]" : "data-[side=right]:sm:max-w-lg")} data-testid={testId}>
         <header className="flex items-start gap-3 border-b border-line px-5 pt-5 pb-4 pr-12">
+          {onBack && (
+            <Button variant="ghost" size="icon-sm" onClick={onBack} aria-label={backLabel} title={backLabel}>
+              <Icon icon={ChevronLeftIcon} size={16} />
+            </Button>
+          )}
           {mark}
           <div className="min-w-0 flex-1">
             <SheetTitle className="truncate text-base font-semibold text-foreground">{title}</SheetTitle>

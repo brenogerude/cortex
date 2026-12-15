@@ -4,7 +4,7 @@
 // daemons it sets up run as the cortex user), it downloads cortex-core
 // built for that machine's CPU, which detects the modules the machine can
 // run (network: two or more Ethernet ports; storage: a data disk beside the
-// system disk), fetches their programs, makes a key per process and sends
+// system disk; containers: Docker is installed), fetches their programs, makes a key per process and sends
 // the certificate requests back with the token. The master signs them,
 // records the node's core ([node] master = false: its own web UI, owning
 // the host baseline) and one daemon per detected module at the address the request
@@ -50,15 +50,16 @@ var Archs = []string{"amd64", "arm64"}
 const CoreModule = "core"
 
 // unitOf is the program of each part a node can claim.
-var unitOf = map[string]string{CoreModule: "cortex-core", string(node.Network): "cortex-networkd", string(node.Storage): "cortex-storaged"}
+var unitOf = map[string]string{CoreModule: "cortex-core", string(node.Containers): "cortex-containersd", string(node.Network): "cortex-networkd", string(node.Storage): "cortex-storaged"}
 
-// UnitOf is the program of a node part ("core", "network", "storage"); ""
-// for an unknown one.
+// UnitOf is the program of a node part ("core" or a module); "" for an
+// unknown one.
 func UnitOf(part string) string { return unitOf[part] }
 
 // portOffset places each part's gRPC port after the node's base port, so a
-// node's ports do not depend on which modules it has.
-var portOffset = map[string]int{CoreModule: 0, string(node.Network): 1, string(node.Storage): 2}
+// node's ports do not depend on which modules it has. A joined node's ports
+// are recorded with these, so one never changes.
+var portOffset = map[string]int{CoreModule: 0, string(node.Network): 1, string(node.Storage): 2, string(node.Containers): 3}
 
 // relayVia is where the master reaches a joined node's module: its node's
 // core (address and certificate name), which relays the calls over the module unix sockets.

@@ -1,9 +1,10 @@
 // Package node is the shared model of a Cortex node: its role and the
 // capabilities it serves. Each role is its own binary (pkg/shared/base):
 //
-//	cortex-core      role master: the UI and the node registry, no capability
-//	cortex-networkd  role agent, capability network
-//	cortex-storaged  role agent, capability storage
+//	cortex-core         role master: the UI and the node registry, no capability
+//	cortex-containersd  role agent, capability containers
+//	cortex-networkd     role agent, capability network
+//	cortex-storaged     role agent, capability storage
 //
 // The master serves the host baseline and reaches every capability on a
 // daemon, on its own host or another. Parse reads the role and capability
@@ -28,6 +29,8 @@ const (
 type Capability string
 
 const (
+	// Containers: what runs in Docker.
+	Containers Capability = "containers"
 	// Network: gateway, DHCP/DNS, VPN policy, firewall (gateway.json).
 	Network Capability = "network"
 	// Storage: disks, pools, snapshots, scrub, SMB shares, backups,
@@ -36,7 +39,7 @@ const (
 )
 
 // All lists every capability, sorted.
-var All = []Capability{Network, Storage}
+var All = []Capability{Containers, Network, Storage}
 
 // Spec is a node's role and its local capabilities.
 type Spec struct {

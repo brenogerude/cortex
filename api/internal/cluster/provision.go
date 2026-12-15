@@ -41,7 +41,7 @@ func (e *Exec) run(ctx context.Context, argv ...string) ([]byte, error) {
 }
 
 // AgentArgs is the command line of a node program (cortex-core as a node,
-// cortex-networkd, cortex-storaged: it serves its one capability) running as
+// cortex-networkd, cortex-storaged, cortex-containersd: it serves its one capability) running as
 // agent name with its files under root. baseline: it also manages the
 // host's baseline. listen is the core's gRPC address for the master; ""
 // for a module, which serves its core on its unix socket only

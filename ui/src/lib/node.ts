@@ -4,6 +4,7 @@ import type { NodeInfo, NodeSummary } from "@/lib/types"
 // core: every node serves them. "master" sections describe the cluster.
 export const SECTION_CAPABILITY: Record<string, string> = {
   topology: "master",
+  containers: "containers",
   firewall: "network",
   storage: "storage",
   "shared-folder": "storage",
@@ -14,6 +15,7 @@ export const SECTION_CAPABILITY: Record<string, string> = {
 
 // DAEMON_UNIT is the systemd unit of the daemon serving each capability.
 export const DAEMON_UNIT: Record<string, string> = {
+  containers: "cortex-containersd",
   network: "cortex-networkd",
   storage: "cortex-storaged",
 }
@@ -60,6 +62,10 @@ export const MODULES: Record<string, { label: string; features: string[] }> = {
     label: "Storage module",
     features: ["Btrfs pools and bays", "Scrubs", "Snapshots", "Shared folders", "File services (SMB)", "Backup and restore"],
   },
+  containers: {
+    label: "Containers module",
+    features: ["Docker containers and their state", "Compose stacks", "Published ports, storage and networks", "Environment of each container"],
+  },
 }
 
 // NavEntry is how a section reads in the navigation:
@@ -105,6 +111,7 @@ export const SECTION_SCOPE: Record<string, string> = {
   services: "core",
   scheduler: "core",
   dependencies: "core",
+  containers: "containers",
   storage: "storage",
   "shared-folder": "storage",
   "file-services": "storage",
@@ -114,7 +121,7 @@ export const SECTION_SCOPE: Record<string, string> = {
 }
 
 // SCOPE_CAPABILITY: the daemon capability that fills a scope best.
-const SCOPE_CAPABILITY: Record<string, string> = { net: "network", network: "network", storage: "storage" }
+const SCOPE_CAPABILITY: Record<string, string> = { net: "network", network: "network", storage: "storage", containers: "containers" }
 
 // Host is one machine of the cluster with the Cortex processes on it: the
 // master's own host carries the master and its daemons; another host its

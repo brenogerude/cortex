@@ -13,7 +13,7 @@ func TestParse(t *testing.T) {
 		want              Spec
 		wantErr           string
 	}{
-		{"no flags", "parsed", "a master with every capability", "", "", Spec{Master, []Capability{Network, Storage}}, ""},
+		{"no flags", "parsed", "a master with every capability", "", "", Spec{Master, []Capability{Containers, Network, Storage}}, ""},
 		{"a master", "given storage only", "storage local", "master", "storage", Spec{Master, []Capability{Storage}}, ""},
 		{"an agent", "given network|storage", "both, sorted", "agent", "storage|network", Spec{Agent, []Capability{Network, Storage}}, ""},
 		{"an agent", "given a repeated capability", "it once", "Agent", "network,network", Spec{Agent, []Capability{Network}}, ""},

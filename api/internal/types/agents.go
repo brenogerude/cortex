@@ -11,7 +11,7 @@ type AgentInfo struct {
 	// the real network or disks. For trying the cluster safely.
 	Simulated bool `json:"simulated"`
 	// Daemon is the systemd unit of a daemon installed on the master's own
-	// host (cortex-networkd, cortex-storaged): started, stopped and enabled
+	// host (cortex-networkd, cortex-storaged, cortex-containersd): started, stopped and enabled
 	// in Services > Cortex, never linked or unlinked here.
 	Daemon   string `json:"daemon,omitempty"`
 	LinkedAt string `json:"linkedAt"`
@@ -119,8 +119,8 @@ type NodeModuleRequest struct {
 	Daemon JoinDaemon `json:"daemon"`
 }
 
-// NodeProgram is one program of an update: cortex-core, cortex-networkd or
-// cortex-storaged, and the sha256 the download must have.
+// NodeProgram is one program of an update: cortex-core or a module's
+// daemon, and the sha256 the download must have.
 type NodeProgram struct {
 	Unit   string `json:"unit"`
 	SHA256 string `json:"sha256"`
@@ -196,7 +196,7 @@ type JoinBundle struct {
 type JoinDaemon struct {
 	Name       string `json:"name"`
 	Capability string `json:"capability"`
-	Unit       string `json:"unit"` // the program: cortex-core, cortex-networkd or cortex-storaged
+	Unit       string `json:"unit"` // the program: cortex-core or a module's daemon
 	Port       int    `json:"port"`
 	Baseline   bool   `json:"baseline"`
 	Cert       string `json:"cert"`

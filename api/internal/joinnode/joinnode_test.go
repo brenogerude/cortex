@@ -252,23 +252,25 @@ func fakeSys(t *testing.T, eth int, wifi bool, disks map[string]string) string {
 
 func TestDetectModules(t *testing.T) {
 	cases := []struct {
-		given string
-		eth   int
-		wifi  bool
-		disks map[string]string
-		want  string
+		given  string
+		eth    int
+		wifi   bool
+		docker bool
+		disks  map[string]string
+		want   string
 	}{
 		{given: "two Ethernet ports and a data disk beside the SD card", eth: 2,
 			disks: map[string]string{"mmcblk0": "62333952", "sda": "9767541168", "loop0": "1000"}, want: "network,storage"},
 		{given: "one Ethernet port, one wireless port and the system disk", eth: 1, wifi: true,
 			disks: map[string]string{"nvme0n1": "1000215216", "zram0": "100"}, want: ""},
+		{given: "a small machine with Docker", eth: 1, docker: true, disks: map[string]string{"sda": "100"}, want: "containers"},
 		{given: "one port and two disks", eth: 1, disks: map[string]string{"sda": "100", "sdb": "100"}, want: "storage"},
 		{given: "eMMC with boot partitions and an empty card reader", eth: 3,
 			disks: map[string]string{"mmcblk0": "100", "mmcblk0boot0": "8", "mmcblk0boot1": "8", "sdc": "0"}, want: "network"},
 	}
 	for _, c := range cases {
 		t.Run("GIVEN "+c.given+": WHEN detected -> THEN "+c.want, func(t *testing.T) {
-			if got := strings.Join(DetectModules(fakeSys(t, c.eth, c.wifi, c.disks)), ","); got != c.want {
+			if got := strings.Join(DetectModules(fakeSys(t, c.eth, c.wifi, c.disks), c.docker), ","); got != c.want {
 				t.Fatalf("modules = %q, want %q", got, c.want)
 			}
 		})

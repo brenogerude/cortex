@@ -119,7 +119,7 @@ var unitRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // shipped reports whether unit is a program a node can run.
 func shipped(unit string) bool {
-	for _, part := range []string{cluster.CoreModule, "network", "storage"} {
+	for _, part := range append([]string{cluster.CoreModule}, cluster.Modules...) {
 		if cluster.UnitOf(part) == unit {
 			return true
 		}

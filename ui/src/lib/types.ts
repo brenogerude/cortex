@@ -22,7 +22,7 @@ export interface AgentInfo {
   simulated: boolean;
   /**
    * Daemon is the systemd unit of a daemon installed on the master's own
-   * host (cortex-networkd, cortex-storaged): started, stopped and enabled
+   * host (cortex-networkd, cortex-storaged, cortex-containersd): started, stopped and enabled
    * in Services > Cortex, never linked or unlinked here.
    */
   daemon?: string;
@@ -156,8 +156,8 @@ export interface NodeModuleRequest {
   daemon: JoinDaemon;
 }
 /**
- * NodeProgram is one program of an update: cortex-core, cortex-networkd or
- * cortex-storaged, and the sha256 the download must have.
+ * NodeProgram is one program of an update: cortex-core or a module's
+ * daemon, and the sha256 the download must have.
  */
 export interface NodeProgram {
   unit: string;
@@ -245,7 +245,7 @@ export interface JoinBundle {
 export interface JoinDaemon {
   name: string;
   capability: string;
-  unit: string; // the program: cortex-core, cortex-networkd or cortex-storaged
+  unit: string; // the program: cortex-core or a module's daemon
   port: number /* int */;
   baseline: boolean;
   cert: string;
@@ -559,6 +559,130 @@ export const CardSnapshots: CardId = "snapshots";
 export const CardMounts: CardId = "mounts";
 export interface State {
   cards: { [key: CardId]: CardSlot};
+}
+
+//////////
+// source: containers.go
+/*
+internal/types/containers.go
+*/
+
+/**
+ * EngineState is whether Docker can be read on a machine.
+ */
+export type EngineState = string;
+export const EngineRunning: EngineState = "running";
+export const EngineStopped: EngineState = "stopped"; // installed, not running
+export const EngineMissing: EngineState = "missing"; // not installed
+export const EngineDenied: EngineState = "denied"; // Cortex may not open its socket
+/**
+ * ContainerEngine is the Docker of one machine. Error says why it cannot be
+ * read, beyond what State already says.
+ */
+export interface ContainerEngine {
+  state: EngineState;
+  version?: string;
+  error?: string;
+}
+/**
+ * ContainerPort is one published port. Address is the server address it is
+ * bound to: "" for every one, "127.0.0.1" for this server only.
+ */
+export interface ContainerPort {
+  address?: string;
+  host: number /* int */;
+  container: number /* int */;
+  proto: string;
+}
+/**
+ * ContainerMount is one mount. Source is a server path for a bind mount, the
+ * volume's name for a volume, and empty for memory (tmpfs).
+ */
+export interface ContainerMount {
+  kind: string; // bind, volume, tmpfs, ...
+  source?: string;
+  target: string;
+  readOnly: boolean;
+}
+/**
+ * ContainerNetwork is one network a container is on, with its address there.
+ */
+export interface ContainerNetwork {
+  name: string;
+  address?: string;
+}
+/**
+ * Container is one container as the lists show it. State is Docker's word
+ * (running, exited, paused, restarting, created, dead); Status its sentence
+ * ("Up 3 days"). Attention, when set, says what is wrong with it.
+ */
+export interface Container {
+  id: string;
+  name: string;
+  image: string;
+  stack?: string;
+  service?: string;
+  state: string;
+  status: string;
+  health?: string; // healthy, unhealthy, starting
+  exitCode: number /* int */;
+  attention?: string;
+  ports: ContainerPort[];
+  mounts: ContainerMount[];
+  networks: ContainerNetwork[];
+  /**
+   * HostNetwork: it uses the server's own network, with no port mapping.
+   */
+  hostNetwork: boolean;
+  /**
+   * NetworkOf names the container whose network it uses.
+   */
+  networkOf?: string;
+}
+/**
+ * ContainerStack is one Compose project. Portainer: Portainer deployed it.
+ */
+export interface ContainerStack {
+  name: string;
+  portainer: boolean;
+}
+/**
+ * ContainersData is the Containers page of one machine, sorted by name.
+ */
+export interface ContainersData {
+  engine: ContainerEngine;
+  stacks: ContainerStack[];
+  containers: Container[];
+}
+/**
+ * ContainerEnv is one environment variable. A secret's value is left out:
+ * the page asks for it by name.
+ */
+export interface ContainerEnv {
+  name: string;
+  value?: string;
+  secret: boolean;
+}
+/**
+ * ContainerDetail is what one container's sheet adds to its list entry.
+ * Inspect is Docker's own record, with secret values taken out.
+ */
+export interface ContainerDetail {
+  id: string;
+  command: string;
+  user?: string;
+  restart: string;
+  privileged: boolean;
+  startedAt?: string;
+  finishedAt?: string;
+  env: ContainerEnv[];
+  inspect: string;
+}
+/**
+ * ContainerSecret is one secret value, read on request.
+ */
+export interface ContainerSecret {
+  value: string;
 }
 
 //////////

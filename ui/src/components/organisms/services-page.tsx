@@ -164,7 +164,7 @@ export function ServicesPage() {
 
       {filter === "cortex" && (
         <p className="text-sm text-muted-foreground" data-testid="cortex-tab-hint">
-          The Cortex daemons of this host. Stopping cortex-networkd or cortex-storaged leaves what they set up in place; their
+          The Cortex daemons of this host. Stopping one leaves what it set up in place (containers keep running); its
           pages fall back to the host's own view, or say the daemon is stopped, until it runs again. Cortex never stops the
           process serving this page.
         </p>

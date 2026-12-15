@@ -5,7 +5,7 @@ GOBIN := $(shell go env GOPATH)/bin
 endif
 AIR := $(GOBIN)/air
 
-.PHONY: deps dev ui build test types tools kill-dev deploy deploy-core deploy-network deploy-storage clean
+.PHONY: deps dev ui build test types tools kill-dev deploy deploy-core deploy-network deploy-storage deploy-containers clean
 
 # deps installs both apps' dependencies: node modules for the UI, Go modules for
 # the API.
@@ -76,6 +76,7 @@ tools:
 #   make deploy-core      cortex-core: API, web UI, node registry
 #   make deploy-network   cortex-networkd: router, firewall, routes, VPN policy
 #   make deploy-storage   cortex-storaged: pools, snapshots, shares, backups
+#   make deploy-containers  cortex-containersd: what runs in Docker
 #   make deploy PARTS="core network"   several parts in one build and one run
 # Each runs infra/target-setup.sh (deploy dir, server .env, the parts' systemd
 # units, each only if missing; idempotent), then infra/sync.sh (builds linux
@@ -89,8 +90,10 @@ deploy-network:
 	@$(MAKE) --no-print-directory deploy PARTS=network
 deploy-storage:
 	@$(MAKE) --no-print-directory deploy PARTS=storage
+deploy-containers:
+	@$(MAKE) --no-print-directory deploy PARTS=containers
 deploy:
-	@[ -n "$(PARTS)" ] || { echo 'deploy: name the parts: make deploy-core, deploy-network, deploy-storage, or make deploy PARTS="core network"' >&2; exit 2; }
+	@[ -n "$(PARTS)" ] || { echo 'deploy: name the parts: make deploy-core, deploy-network, deploy-storage, deploy-containers, or make deploy PARTS="core network"' >&2; exit 2; }
 	./infra/target-setup.sh $(PARTS)
 	./infra/sync.sh $(PARTS)
 	@case " $(PARTS) " in *" core "*) ;; *) exit 0 ;; esac; \

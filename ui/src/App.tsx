@@ -8,6 +8,7 @@ import { Dashboard } from "@/components/organisms/dashboard"
 import { LoginForm } from "@/components/organisms/login-form"
 import { FileServicesPage } from "@/components/organisms/file-services-page"
 import { DependenciesPage } from "@/components/organisms/dependencies-page"
+import { ContainersPage } from "@/components/organisms/containers-page"
 import { NodesPage } from "@/components/organisms/nodes-page"
 import { FirewallPage } from "@/components/organisms/firewall-page"
 import { TopologyPage } from "@/components/organisms/topology-page"
@@ -117,6 +118,7 @@ function AuthedApp({ skipAuth }: { skipAuth: boolean }) {
           <Route path="disks" element={<DisksPage />} />
           <Route path="file-services" element={<FileServicesPage />} />
           <Route path="shared-folder" element={<SharedFolderPage />} />
+          <Route path="containers" element={<ContainersPage />} />
           <Route path="services" element={<ServicesPage />} />
           <Route path="scheduler" element={<SchedulerPage />} />
           <Route path="backup" element={<BackupPage />} />

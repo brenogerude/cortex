@@ -38,20 +38,21 @@ type FakeSystemctl struct {
 // package units, and a disabled admin unit in unitDir.
 func NewFakeSystemctl(unitDir string) *FakeSystemctl {
 	f := &FakeSystemctl{UnitDir: unitDir, FailOn: map[string]string{}, Units: map[string]*FakeUnit{
-		"cortex-core":      {Desc: "Cortex core", Active: true, UnitFile: "enabled"},
-		"cortex-networkd":  {Desc: "Cortex network daemon", Active: true, UnitFile: "enabled"},
-		"cortex-storaged":  {Desc: "Cortex storage daemon", Active: true, UnitFile: "enabled"},
-		"ssh":              {Desc: "OpenBSD Secure Shell server", Active: true, UnitFile: "enabled"},
-		"cron":             {Desc: "Regular background program processing daemon", Active: true, UnitFile: "enabled"},
-		"smbd":             {Desc: "Samba SMB Daemon", Active: true, UnitFile: "enabled"},
-		"nmbd":             {Desc: "Samba NMB Daemon", Active: false, UnitFile: "disabled"},
-		"smartmontools":    {Desc: "Self Monitoring and Reporting Technology (SMART) Daemon", Active: true, UnitFile: "enabled"},
-		"docker":           {Desc: "Docker Application Container Engine", Active: true, UnitFile: "enabled"},
-		"tailscaled":       {Desc: "Tailscale node agent", Active: true, UnitFile: "enabled"},
-		"systemd-journald": {Desc: "Journal Service", Active: true, UnitFile: "static"},
-		"apt-daily":        {Desc: "Daily apt download activities", Active: false, UnitFile: "static"},
-		"getty@":           {Desc: "Getty on %I", Active: false, UnitFile: "enabled"},
-		"bluetooth":        {Desc: "Bluetooth service", Active: false, UnitFile: "disabled", Failed: true},
+		"cortex-core":        {Desc: "Cortex core", Active: true, UnitFile: "enabled"},
+		"cortex-containersd": {Desc: "Cortex containers daemon", Active: true, UnitFile: "enabled"},
+		"cortex-networkd":    {Desc: "Cortex network daemon", Active: true, UnitFile: "enabled"},
+		"cortex-storaged":    {Desc: "Cortex storage daemon", Active: true, UnitFile: "enabled"},
+		"ssh":                {Desc: "OpenBSD Secure Shell server", Active: true, UnitFile: "enabled"},
+		"cron":               {Desc: "Regular background program processing daemon", Active: true, UnitFile: "enabled"},
+		"smbd":               {Desc: "Samba SMB Daemon", Active: true, UnitFile: "enabled"},
+		"nmbd":               {Desc: "Samba NMB Daemon", Active: false, UnitFile: "disabled"},
+		"smartmontools":      {Desc: "Self Monitoring and Reporting Technology (SMART) Daemon", Active: true, UnitFile: "enabled"},
+		"docker":             {Desc: "Docker Application Container Engine", Active: true, UnitFile: "enabled"},
+		"tailscaled":         {Desc: "Tailscale node agent", Active: true, UnitFile: "enabled"},
+		"systemd-journald":   {Desc: "Journal Service", Active: true, UnitFile: "static"},
+		"apt-daily":          {Desc: "Daily apt download activities", Active: false, UnitFile: "static"},
+		"getty@":             {Desc: "Getty on %I", Active: false, UnitFile: "enabled"},
+		"bluetooth":          {Desc: "Bluetooth service", Active: false, UnitFile: "disabled", Failed: true},
 	}}
 	_ = os.MkdirAll(unitDir, 0o755)
 	backup := filepath.Join(unitDir, "photo-sync.service")
@@ -94,7 +95,7 @@ func (f *FakeSystemctl) reload() {
 // seed they are the ones not listed by NewFakeSystemctl's literal.
 func (f *FakeSystemctl) isCustom(name string) bool {
 	switch name {
-	case "cortex-core", "cortex-networkd", "cortex-storaged", "ssh", "cron", "smbd", "nmbd", "smartmontools", "docker", "tailscaled", "systemd-journald", "apt-daily", "getty@", "bluetooth":
+	case "cortex-core", "cortex-containersd", "cortex-networkd", "cortex-storaged", "ssh", "cron", "smbd", "nmbd", "smartmontools", "docker", "tailscaled", "systemd-journald", "apt-daily", "getty@", "bluetooth":
 		return false
 	}
 	return true

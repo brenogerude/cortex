@@ -38,7 +38,7 @@ Two ways to iterate:
 
 ## One-time target setup
 
-`make deploy-core`, `deploy-network` and `deploy-storage` each run
+`make deploy-core`, `deploy-network`, `deploy-storage` and `deploy-containers` each run
 `target-setup.sh` first, which provisions what that part needs when missing
 (never overwriting a hand-edited file): the deploy dir `/srv/cortex`, its
 `.env` (only `API_ADDR`, from `DEPLOY_API_ADDR`, default `0.0.0.0:8080`), and
@@ -50,6 +50,7 @@ the part's admin-managed unit in
 | `cortex-core.service` | `/srv/cortex/cortex-core -env /srv/cortex/.env` | API, web UI, node registry, host baseline |
 | `cortex-networkd.service` | `/srv/cortex/cortex-networkd -env /srv/cortex/.env -baseline=false` | router, firewall, routes, VPN policy |
 | `cortex-storaged.service` | `/srv/cortex/cortex-storaged -env /srv/cortex/.env -baseline=false` | pools, snapshots, shares, backups |
+| `cortex-containersd.service` | `/srv/cortex/cortex-containersd -env /srv/cortex/.env -baseline=false` | Docker containers, Compose stacks |
 
 All run as `SYSTEMD_USER`:`SYSTEMD_GROUP` from the root `.env`, written as
 `User=` and `Group=`, kept in step with those values on every deploy
@@ -61,16 +62,21 @@ root-owned files (`api/lib/privfs`). The deploy connects and
 copies as `DEPLOY_SSH_USER`, a separate login. This privilege model is
 unchanged by HTTPS and the unix sockets. Only cortex-core serves the web UI,
 on `https://<host>:8080` (see the root README "Security": auto certificate,
-custom certificate, or proxy mode). cortex-networkd and cortex-storaged open
-no TCP port and serve no page of their own: each answers the core over gRPC
+custom certificate, or proxy mode). cortex-networkd, cortex-storaged and
+cortex-containersd open no TCP port and serve no page of their own: each answers the core over gRPC
 on its unix socket, `/srv/cortex/run/<name>.sock` (the `run/` directory
 beside setup.toml, created 0700, sockets 0600). Since only the owner can
-open them, all three units must keep the same `User=`, which the deploy
+open them, all units must keep the same `User=`, which the deploy
 does. The daemons order
 after the master, which writes their certificates on its first start, but do
 not require it: they keep their domain running while the master is down.
 `target-setup.sh` neither starts nor enables them; the deploy agent does, once
 the binaries are there.
+
+Docker's socket belongs to its own group. The first time cortex-containersd is
+refused, it adds `SYSTEMD_USER` to that group (`usermod -aG`) and exits, and
+systemd starts it again with the new membership. That group is as powerful as
+root, which the user already is through sudo. It is never added to root's.
 
 The SSH user needs to run `systemctl`/`journalctl` for the units: give it
 passwordless sudo for those, or use the per-deploy askpass (`DEPLOY_SSH_PASS`).
@@ -78,8 +84,8 @@ passwordless sudo for those, or use the per-deploy askpass (`DEPLOY_SSH_PASS`).
 ### From the single binary
 
 Earlier deploys ran one binary (`/srv/cortex/bin`) as `cortex.service`. The
-first deploy of the three stops it, starts the three, and only when all
-three run enables them and disables `cortex.service` (its unit file and
+first deploy of core, network and storage stops it, starts the three, and only
+when all three run enables them and disables `cortex.service` (its unit file and
 binary stay, for a manual rollback). If any of the three fails to start,
 the agent restores the previous binaries and starts `cortex.service` again.
 
@@ -92,7 +98,7 @@ root `.env`.
 
 ```bash
 cp .env.example .env   # fill in the DEPLOY section
-make deploy-core        # or deploy-network, deploy-storage
+make deploy-core        # or deploy-network, deploy-storage, deploy-containers
 # or: make deploy PARTS="core network"
 ```
 

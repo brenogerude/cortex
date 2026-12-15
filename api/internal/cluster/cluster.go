@@ -151,7 +151,7 @@ type Deps struct {
 	Caps      *capability.Registry
 	Provision Provisioner
 	// NodeBinary is the path of a daemon program (cortex-networkd,
-	// cortex-storaged) built for a CPU type (GOARCH), served to joining
+	// cortex-storaged, cortex-containersd) built for a CPU type (GOARCH), served to joining
 	// machines.
 	NodeBinary func(unit, arch string) (string, error)
 	Now        func() time.Time

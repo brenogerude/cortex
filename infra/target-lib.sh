@@ -70,19 +70,20 @@ target_scp() { if [ "$PASS_AUTH" = 1 ]; then sshpass -e scp "${SCP_OPTS[@]}" "$@
 TARGET="$DEPLOY_SSH_USER@$DEPLOY_HOST"
 
 # deploy_units PART...: the deployable parts are core (cortex-core), network
-# (cortex-networkd) and storage (cortex-storaged). Validates the names and sets
-# DEPLOY_UNITS to their units, core first: it writes the daemons' certificates.
+# (cortex-networkd), storage (cortex-storaged) and containers
+# (cortex-containersd). Validates the names and sets DEPLOY_UNITS to their
+# units, core first: it writes the daemons' certificates.
 deploy_units() {
-  [ $# -ge 1 ] || { echo "target: name at least one part: core, network, storage" >&2; exit 2; }
+  [ $# -ge 1 ] || { echo "target: name at least one part: core, network, storage, containers" >&2; exit 2; }
   local a p
   for a in "$@"; do
-    case "$a" in core|network|storage) ;; *) echo "target: unknown part '$a' (core, network, storage)" >&2; exit 2 ;; esac
+    case "$a" in core|network|storage|containers) ;; *) echo "target: unknown part '$a' (core, network, storage, containers)" >&2; exit 2 ;; esac
   done
   DEPLOY_UNITS=""
-  for p in core network storage; do
+  for p in core network storage containers; do
     for a in "$@"; do
       [ "$a" = "$p" ] || continue
-      case "$p" in core) DEPLOY_UNITS+=" cortex-core" ;; network) DEPLOY_UNITS+=" cortex-networkd" ;; storage) DEPLOY_UNITS+=" cortex-storaged" ;; esac
+      case "$p" in core) DEPLOY_UNITS+=" cortex-core" ;; network) DEPLOY_UNITS+=" cortex-networkd" ;; storage) DEPLOY_UNITS+=" cortex-storaged" ;; containers) DEPLOY_UNITS+=" cortex-containersd" ;; esac
       break
     done
   done

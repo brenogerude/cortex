@@ -120,7 +120,7 @@ export function JoinSteps({ ticket, onJoined }: { ticket: JoinTicket; onJoined: 
       <ul className="list-disc pl-4 text-xs text-muted-foreground">
         <li>It works once, until {until}. It needs curl and systemd there.</li>
         <li>It downloads Cortex for that machine's CPU (x86-64 or ARM64) into /srv/cortex-agent and runs it as a node ([node] master = false) as cortex-agent-{ticket.node}, with its own web UI on port 8080.</li>
-        <li>No modules to pick: the node detects them. Network when it has two or more Ethernet ports, Storage when it has a data disk beside its system disk; each runs as its own unit.</li>
+        <li>No modules to pick: the node detects them. Network when it has two or more Ethernet ports, Storage when it has a data disk beside its system disk, Containers when Docker is installed; each runs as its own unit.</li>
         <li>The machine makes its own keys; only their certificates come from this master. The master never logs in there.</li>
       </ul>
       <p className="text-sm" role="status">

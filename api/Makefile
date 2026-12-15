@@ -41,10 +41,10 @@ dev:
 
 # build compiles the SPA, copies it into the embed dir (Go embed cannot use
 # ".." to reach ../ui/dist), then builds the binaries: cortex-core,
-# cortex-networkd and cortex-storaged (only cortex-core serves the SPA; the
+# cortex-networkd, cortex-storaged and cortex-containersd (only cortex-core serves the SPA; the
 # daemons answer their core over gRPC). BINARIES=... on the command
 # line builds a subset (the per-part deploys use it).
-BINARIES := cortex-core cortex-networkd cortex-storaged
+BINARIES := cortex-core cortex-networkd cortex-storaged cortex-containersd
 build:
 	cd $(UI) && npm run build
 	rm -rf $(EMBED)

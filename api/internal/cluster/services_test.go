@@ -136,9 +136,9 @@ func TestMissingModules(t *testing.T) {
 		given, when, then string
 		have, want        []string
 	}{
-		{"a core only", "the missing modules are listed", "both", nil, []string{"network", "storage"}},
-		{"a storage node", "the missing modules are listed", "network", []string{"storage"}, []string{"network"}},
-		{"a node with both", "the missing modules are listed", "none", []string{"network", "storage"}, []string{}},
+		{"a core only", "the missing modules are listed", "all", nil, []string{"containers", "network", "storage"}},
+		{"a storage node", "the missing modules are listed", "the others", []string{"storage"}, []string{"containers", "network"}},
+		{"a node with all", "the missing modules are listed", "none", []string{"network", "storage", "containers"}, []string{}},
 	}
 	for _, c := range cases {
 		t.Run("GIVEN "+c.given+": WHEN "+c.when+" -> THEN "+c.then, func(t *testing.T) {

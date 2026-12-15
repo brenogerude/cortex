@@ -56,7 +56,7 @@ describe("joinError", () => {
 
 describe("joinPorts", () => {
   it.each([
-    { given: "a node", r: jreq({}), want: "9443-9445" },
+    { given: "a node", r: jreq({}), want: "9443-9446" },
   ])("GIVEN $given: WHEN named -> THEN its core and module ports, $want", ({ r, want }) => {
     expect(joinPorts(r)).toBe(want)
   })

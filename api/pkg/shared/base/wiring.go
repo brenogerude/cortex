@@ -26,6 +26,7 @@ import (
 	"cortex/api/internal/backup"
 	"cortex/api/internal/capability"
 	"cortex/api/internal/cluster"
+	"cortex/api/internal/containers"
 	"cortex/api/internal/disks"
 	"cortex/api/internal/gateway"
 	"cortex/api/internal/health"
@@ -45,6 +46,7 @@ import (
 	"cortex/api/internal/worker"
 	"cortex/api/lib/config"
 	"cortex/api/lib/cron"
+	"cortex/api/lib/docker"
 	"cortex/api/lib/env"
 	"cortex/api/lib/privfs"
 	"cortex/api/pkg/shared/node"
@@ -193,6 +195,47 @@ func newStorageCapability(st *store.Store, ps *persist.Store, cfg config.Config,
 		go bk.RunScheduler(context.Background())
 	}
 	return opts, bk, sv, start
+}
+
+// newContainersCapability builds the Containers page: it reads Docker on its
+// socket. mock swaps the engine for a fake one holding a demo machine.
+//
+// start reads Docker once. On a machine where the service user may not open
+// the socket yet, that adds the user to its group and ends this process:
+// groups are read at start only, so systemd (Restart=on-failure) brings it
+// back with the new one.
+func newContainersCapability(mock bool) (httpapi.Option, func()) {
+	if mock {
+		return httpapi.WithContainers(containers.New(containers.DemoDeps())), func() {}
+	}
+	access := docker.HostAccess(docker.Socket, btrfs.Run)
+	sv := containers.New(containers.Deps{
+		Client: docker.New(docker.Unix(docker.Socket)),
+		Installed: func() bool {
+			_, err := exec.LookPath("docker")
+			return err == nil
+		},
+		Stopped: func(ctx context.Context) bool {
+			out, err := btrfs.Run(ctx, []string{"systemctl", "show", "docker.service", "--property=LoadState,ActiveState"})
+			return err == nil && containers.UnitStopped(out)
+		},
+		Grant: func(ctx context.Context) error {
+			restart, err := access.Grant(ctx)
+			if restart {
+				log.Fatal("containers: joined the Docker socket's group; restarting to use it")
+			}
+			return err
+		},
+	})
+	return httpapi.WithContainers(sv), func() {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if e := sv.Data(ctx).Engine; e.State != types.EngineRunning {
+				log.Printf("containers: Docker is %s %s", e.State, e.Error)
+			}
+		}()
+	}
 }
 
 // startCollectors seeds each dataset (warm from disk, else one synchronous

@@ -3,9 +3,10 @@
 // Every node is a standalone Cortex: it serves the core pages (health,
 // services, scheduler, packages) and the baseline of its own host (its disks:
 // SMART, spindown, kernel storage events). The advanced capabilities are
-// domain-specific: network (home router: NAT, firewall, DHCP/DNS, VPN) and
-// storage (btrfs pools, bays, snapshots, shares, backups). Each runs in its own
-// daemon binary (cortex-networkd, cortex-storaged): the master serves none
+// domain-specific: network (home router: NAT, firewall, DHCP/DNS, VPN),
+// storage (btrfs pools, bays, snapshots, shares, backups) and containers
+// (what runs in Docker). Each runs in its own daemon binary
+// (cortex-networkd, cortex-storaged, cortex-containersd): the master serves none
 // itself and reaches every daemon, on its own host or another, over gRPC with
 // mutual TLS. Several daemons may serve one capability. A request can name
 // its node (X-Cortex-Node); otherwise it goes to the default daemon.
@@ -58,6 +59,7 @@ var prefixes = []struct {
 	prefix string
 	cap    node.Capability
 }{
+	{"/api/containers", node.Containers},
 	{"/api/gateway", node.Network},
 	{"/api/pools", node.Storage},
 	{"/api/scrub", node.Storage},

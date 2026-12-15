@@ -6,8 +6,8 @@ the third-party components listed below, each under its own license, reproduced
 here as those licenses require. Anyone who distributes a built binary must ship
 this file with it.
 
-Generated from api/go.mod (modules linked into the cortex-core, cortex-networkd and
-cortex-storaged binaries for linux) and from the packages Vite bundles into the web
+Generated from api/go.mod (modules linked into the cortex-core, cortex-networkd,
+cortex-storaged and cortex-containersd binaries for linux) and from the packages Vite bundles into the web
 UI (ui/package-lock.json), on 2026-12-09.
 
 ## Summary

@@ -11,6 +11,7 @@ import type {
   DiskPowerRequest, DiskPowerResult, PowerRequest,
   StorageResult, Leftovers, LeftoverCompare, SnapshotBrowse, ScrubSchedule, ScrubSchedules, MountCandidates, MountRequest,
   SnapshotPolicies, SnapshotPolicy, SnapshotPathInfo, PoolSubvolumes, PoolDevices, PoolDeviceRequest, PoolBalance, BalanceRequest,
+  ContainersData, ContainerDetail, ContainerSecret,
   HealthFrame, HealthThresholds, KillResult,
   ServicesData, ServiceDetail, ServiceSpec, ServiceAction,
   SchedulerData, CronJobRequest,
@@ -782,6 +783,37 @@ export async function browseFolder(path: string): Promise<BrowseData> {
   const res = await fetch(`/api/backups/browse?path=${encodeURIComponent(path)}`)
   if (!res.ok) throw await errorOf(res, `browse ${path}`)
   return (await res.json()) as BrowseData
+}
+
+// --- Containers (read-only) ---
+async function containersCall<T>(path: string, label: string): Promise<T> {
+  const res = await fetch(path)
+  if (!res.ok) throw await errorOf(res, label)
+  return (await res.json()) as T
+}
+export async function getContainers(): Promise<ContainersData> {
+  return containersCall("/api/containers", "containers")
+}
+export async function getContainer(id: string): Promise<ContainerDetail> {
+  return containersCall(`/api/containers/${id}`, "container")
+}
+export async function getContainerSecret(id: string, name: string): Promise<ContainerSecret> {
+  return containersCall(`/api/containers/${id}/env/${encodeURIComponent(name)}`, name)
+}
+// openContainersStream follows the Containers page: the whole page at once,
+// then again on every change. refused: the server answered with an error, so
+// EventSource gave up; otherwise it reconnects on its own.
+export function openContainersStream(h: { onData: (d: ContainersData) => void; onError: (refused: boolean) => void }): () => void {
+  const es = new EventSource(streamUrl("/api/containers/stream"))
+  es.addEventListener("containers", (e) => {
+    try {
+      h.onData(JSON.parse((e as MessageEvent).data) as ContainersData)
+    } catch {
+      // a malformed frame is skipped; the next one replaces it
+    }
+  })
+  es.onerror = () => h.onError(es.readyState === EventSource.CLOSED)
+  return () => es.close()
 }
 
 // --- Network gateway (LAN, NAT, VPN policy routing) ---

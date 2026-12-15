@@ -29,8 +29,9 @@ export function linkError(r: AgentLinkRequest): string {
 }
 
 // JOIN_MODULES are the modules a joining node may detect, in port order
-// after its core: core on Port, network on Port+1, storage on Port+2.
-const JOIN_MODULES = ["network", "storage"] as const
+// after its core: core on Port, network on Port+1, storage on Port+2,
+// containers on Port+3.
+const JOIN_MODULES = ["network", "storage", "containers"] as const
 
 // joinError checks a join request before it is sent (the server checks
 // again). The node's modules are detected when it joins, so the name must

@@ -12,7 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { agentTone } from "@/lib/agents"
 import type { PowerAction } from "@/lib/api"
 import { clip, formatBytes, formatUptime, relativeTime } from "@/lib/format"
-import { AlertIcon, AppsIcon, CheckIcon, ChevronRightIcon, ChipIcon, ClockIcon, CpuIcon, DeleteIcon, EditIcon, GpuIcon, HardDriveIcon, HeartbeatIcon, Icon, LoadingIcon, MasterIcon, NetworkIcon, NpuIcon, PlayIcon, PlusIcon, PowerIcon, RefreshIcon, RestartIcon, ServerStackIcon, SettingsIcon, UpdateIcon, type IconGlyph } from "@/lib/icons"
+import { AlertIcon, AppsIcon, CheckIcon, ChevronRightIcon, ChipIcon, ClockIcon, ContainerIcon, CpuIcon, DeleteIcon, EditIcon, GpuIcon, HardDriveIcon, HeartbeatIcon, Icon, LoadingIcon, MasterIcon, NetworkIcon, NpuIcon, PlayIcon, PlusIcon, PowerIcon, RefreshIcon, RestartIcon, ServerStackIcon, SettingsIcon, UpdateIcon, type IconGlyph } from "@/lib/icons"
 import { hostRole, hostState, type Host } from "@/lib/node"
 import type { DatasetSync, HostSpecs, NodeSummary, NodeSync, SyncStatus } from "@/lib/types"
 import { elapsed, type UpdateRun } from "@/lib/update-run"
@@ -123,6 +123,7 @@ export const SERVICE: Record<string, { label: string; icon: IconGlyph; hue: Tile
   core: { label: "Core", icon: ServerStackIcon, hue: "ink" },
   network: { label: "Network", icon: NetworkIcon, hue: "blue" },
   storage: { label: "Storage", icon: HardDriveIcon, hue: "green" },
+  containers: { label: "Containers", icon: ContainerIcon, hue: "purple" },
 }
 
 // serviceKind is what one process of an instance is: its core when it serves

@@ -58,7 +58,7 @@ const ICON = {
   globe: svg(<><circle cx="12" cy="12" r="9.5" /><ellipse cx="12" cy="12" rx="4.2" ry="9.5" /><path d="M2.5 12h19M4 7h16M4 17h16" /></>, 1.5),
 }
 const FORM_ICON: Record<string, ReactNode> = { desktop: ICON.desktop, laptop: ICON.laptop, server: ICON.server }
-const MODULE_TONE: Record<string, string> = { network: "tp-h-blue", storage: "tp-h-green" }
+const MODULE_TONE: Record<string, string> = { network: "tp-h-blue", storage: "tp-h-green", containers: "tp-h-purple" }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`
 const usbName = (v: string) => (v ? `USB ${v.replace(/\.0+$/, "")}` : "USB")

@@ -1,7 +1,7 @@
 # cortex/api - development
 
-Three Go binaries (cortex-core, cortex-networkd, cortex-storaged) built on
-`pkg/shared/base`. Gin in cortex-core serves the JSON API and the embedded,
+Four Go binaries (cortex-core, cortex-networkd, cortex-storaged,
+cortex-containersd) built on `pkg/shared/base`. Gin in cortex-core serves the JSON API and the embedded,
 Vite-built UI (`ui/`). The UI talks only to this API; there is no mock API on
 the frontend side.
 
@@ -9,7 +9,7 @@ the frontend side.
 
 ```
 api/                 module cortex/api (this)
-  cmd/cortex-{core,networkd,storaged}/  one main each: base.Main(...)
+  cmd/cortex-{core,networkd,storaged,containersd}/  one main each: base.Main(...)
   pkg/shared/base/   flags, wiring, the host baseline every binary shares
   pkg/shared/node/   node roles and capabilities
   pkg/shared/pki/    private CA, node certificates, mutual TLS configs
@@ -53,10 +53,16 @@ api/                 module cortex/api (this)
     Gluetun container on two networks and a fake upstream DHCP server;
   - dpkg-query and apt-get (`sysdeps.FakeApt`), output paced at 250 ms a
     line;
+  - Docker (`docker.Fake`), an in-memory engine with two stacks and a
+    standalone container (`containers.DemoDeps`);
   - pools mounted under `<storage>/mock-mnt`.
 
   The Services, Scheduler, Network, Dependencies and Storage pages then work
   off a server. Never set either flag on a real server.
+
+To read a real engine from the tests (read-only, skipped otherwise):
+`DOCKER_TEST_SOCKET=/var/run/docker.sock go test -run TestReal -v ./lib/docker
+./internal/containers`.
 
 ## Types (contract)
 
@@ -70,7 +76,8 @@ api/                 module cortex/api (this)
 ## Build
 
 - `make build` - vite build, copy `ui/dist` into `internal/assets/dist`,
-  embed, then `bin/cortex-core`, `bin/cortex-networkd`, `bin/cortex-storaged`.
+  embed, then `bin/cortex-core`, `bin/cortex-networkd`, `bin/cortex-storaged`,
+  `bin/cortex-containersd`.
   Go embed cannot reach `..`, hence the copy step.
 
 ## Tests

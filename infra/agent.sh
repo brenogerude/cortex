@@ -15,7 +15,7 @@ set -euo pipefail
 DEPLOY_DIR="$1"   # dir holding the live binaries
 SUDO_RAW="$2"     # "sudo", a wrapper command, or "none" for direct root
 STAGED_SETUP="${3:-}"  # staged setup.toml path (optional, uploaded by sync.sh)
-BINS="${4:-cortex-core cortex-networkd cortex-storaged}"  # units to deploy, core first
+BINS="${4:-cortex-core cortex-networkd cortex-storaged cortex-containersd}"  # units to deploy, core first
 
 # Each binary runs as the systemd unit of the same name.
 CORE=cortex-core
@@ -179,6 +179,13 @@ fi
 started() {
   run systemctl start "$1" || return 1
   sleep 2
+  run systemctl is-active --quiet "$1" && return 0
+  # cortex-containersd exits once on purpose, when it has just joined the
+  # group of Docker's socket; systemd starts it again after RestartSec (5 s).
+  # One that is down again by then is broken.
+  [ "$1" = cortex-containersd ] || return 1
+  echo "agent: $1 exited; waiting for systemd to start it again"
+  sleep 8
   run systemctl is-active --quiet "$1"
 }
 

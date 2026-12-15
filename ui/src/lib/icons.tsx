@@ -3,6 +3,8 @@
 // lucide-react directly.
 import {
   Archive,
+  Container,
+  Layers,
   ArrowLeftRight,
   Maximize2,
   BadgeCheck,
@@ -113,6 +115,8 @@ export const ArrowUpIcon = ArrowUp
 export const CancelCircleIcon = CircleX
 export const CopyIcon = Copy
 export const CheckIcon = Check
+export const ContainerIcon = Container
+export const StackIcon = Layers
 export const ChipIcon = CircuitBoard
 export const ClockIcon = Clock
 export const MasterIcon = Crown

@@ -5,7 +5,7 @@ import type { AccountGroup, AccountsData, AccountUser } from "./types"
 
 const user = (over: Partial<AccountUser>): AccountUser => ({
   name: "x", uid: 1000, fullName: "", home: "/home/x", shell: "/bin/bash", primaryGroup: over.name ?? "x", groups: [over.name ?? "x"], password: "set",
-  disabled: false, admin: false, sudoNoPassword: false, cortex: false, ssh: "password", keys: [], keysError: "", samba: false, system: false, protected: "", self: false, ...over,
+  disabled: false, admin: false, sudoNoPassword: false, cortex: false, ssh: "password", keys: [], keysError: "", samba: false, sambaStale: false, system: false, protected: "", self: false, ...over,
 })
 const group = (over: Partial<AccountGroup>): AccountGroup => ({ name: "x", gid: 1000, members: [], primary: [], system: false, note: "", protected: "", ...over })
 

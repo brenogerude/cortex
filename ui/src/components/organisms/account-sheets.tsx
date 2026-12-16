@@ -15,7 +15,7 @@ import type { AccountGroup, AccountsData, AccountUser, SSHAccess, SSHKey } from 
 // UserAsk is what a control of the sheet asks for; the page opens the dialog
 // or runs it.
 export type UserAsk =
-  | { kind: "edit" | "groups" | "password" | "samba" | "samba-off" | "keys" | "delete" | "lock" | "unlock" | "disable" | "enable" }
+  | { kind: "edit" | "groups" | "password" | "keys" | "delete" | "lock" | "unlock" | "disable" | "enable" }
   | { kind: "admin" | "cortex" | "nopasswd"; on: boolean }
   | { kind: "ssh"; access: SSHAccess }
   | { kind: "key-off"; key: SSHKey }
@@ -66,7 +66,7 @@ export function UserSheet({ u, data, locked, onAsk, onClose }: { u: AccountUser;
                 <Button variant="outline" size="sm" className="rounded-lg" disabled={locked} onClick={() => onAsk({ kind: "lock" })}>Lock</Button>
               )}
             </div>
-            <Note>A locked password is kept but refused. SSH keys keep working.</Note>
+            <Note>A locked password is kept but refused. SSH keys keep working.{u.samba && " File Sharing uses this same password."}</Note>
           </DetailSection>
 
           <DetailSection title="Rights">
@@ -121,16 +121,6 @@ export function UserSheet({ u, data, locked, onAsk, onClose }: { u: AccountUser;
               {!u.keysError && (
                 <div><Button variant="outline" size="sm" className="rounded-lg" disabled={locked} onClick={() => onAsk({ kind: "keys" })}><Icon icon={KeyIcon} size={14} /> Add a key</Button></div>
               )}
-            </DetailSection>
-          )}
-
-          {data.samba && !root && (
-            <DetailSection title="Samba">
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" className="rounded-lg" disabled={locked} onClick={() => onAsk({ kind: "samba" })}>{u.samba ? "Change Samba password" : "Give Samba access"}</Button>
-                {u.samba && <Button variant="outline" size="sm" className="rounded-lg" disabled={locked} onClick={() => onAsk({ kind: "samba-off" })}>Take it away</Button>}
-              </div>
-              <Note>Opens the shared folders over SMB, with a password of its own. Which folders, and how, is set in Shared Folders.</Note>
             </DetailSection>
           )}
         </>

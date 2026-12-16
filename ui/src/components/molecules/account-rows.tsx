@@ -26,7 +26,6 @@ export function UserRow({ u, onOpen }: { u: AccountUser; onOpen: () => void }) {
           {u.self && <Chip tone="brand">You</Chip>}
           {u.admin && <Chip icon={ShieldIcon} title="Runs anything as root">Administrator</Chip>}
           {u.cortex && <Chip title="Signs in to Cortex">Cortex</Chip>}
-          {u.samba && <Chip title="Opens the shared folders over SMB">Samba</Chip>}
           {u.password === "empty" && <Chip tone="bad">Empty password</Chip>}
           {u.protected && <Chip icon={LockIcon} title={`Protected: ${u.protected}`}>Protected</Chip>}
         </div>

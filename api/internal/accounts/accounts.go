@@ -10,6 +10,9 @@
 //     account they are signed in with.
 //   - A password goes to chpasswd or smbpasswd on stdin: never in an argument,
 //     a log or an answer. Hashes never leave the reader.
+//   - File Sharing takes the account's own password. Samba keeps its own hash
+//     of it, so whatever sets one here sets both; a change made elsewhere is
+//     noticed by the stamp of the last one given to Samba.
 //   - Files in a home folder are read and written as their owner, so a link
 //     planted there leads nowhere its owner could not already reach.
 //   - Taking SSH access away waits for Keep (ssh.go).
@@ -18,6 +21,7 @@ package accounts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -47,6 +51,9 @@ const (
 	minPassword, maxPassword = 8, 256
 	maxKeysText              = 64 << 10
 	opTimeout                = time.Minute
+
+	// chkpwd is pam_unix's own password check, as at the sign-in.
+	chkpwd = "/usr/sbin/unix_chkpwd"
 )
 
 var (
@@ -95,6 +102,7 @@ type Deps struct {
 	SSHConf                       string        // Cortex's own sshd drop-in
 	Sudoers                       string        // Cortex's own sudoers drop-in
 	State                         string        // an SSH change waiting for Keep
+	Synced                        string        // which password Samba was last given
 	Service                       string        // the account this process runs as
 	Confirm                       time.Duration // how long a change waits for Keep
 }
@@ -127,6 +135,7 @@ func New(d Deps) *Service {
 	def(&d.Shells, "/etc/shells")
 	def(&d.SSHConf, "/etc/ssh/sshd_config.d/10-cortex.conf")
 	def(&d.Sudoers, "/etc/sudoers.d/cortex-nopasswd")
+	def(&d.Synced, "/var/lib/cortex/samba-synced.json")
 	if d.Service == "" {
 		d.Service = LoginGroup
 		if u, err := user.Current(); err == nil && u.Uid != "0" {
@@ -543,7 +552,7 @@ func (s *Service) ChangeUser(ctx context.Context, self, name string, r types.Acc
 			if err := s.run(ctx, "usermod", "--expiredate", day, name); err != nil {
 				return err
 			}
-			if u.Samba {
+			if u.Samba && (flag == "-d" || u.Password == types.PasswordSet) {
 				if err := s.run(ctx, "smbpasswd", flag, name); err != nil {
 					return err
 				}
@@ -584,7 +593,54 @@ func (s *Service) setNoPassword(ctx context.Context, now []string, name string, 
 	return s.d.WriteFile(s.d.Sudoers, []byte(text), 0o440)
 }
 
-// SetPassword gives an account a new password, and unlocks it.
+// passwordChanged ends the account's Cortex sessions; the route spares the
+// caller's own.
+func (s *Service) passwordChanged(u *types.AccountUser) {
+	log.Printf("accounts: password of %s changed", u.Name)
+	if !u.Self {
+		s.endSessions(u.Name)
+	}
+}
+
+// giveSamba makes File Sharing take the password the account has now, and
+// remembers which one that was.
+func (s *Service) giveSamba(ctx context.Context, snap *snapshot, u *types.AccountUser, password string) error {
+	if o, err := s.d.RunInput(ctx, []string{"smbpasswd", "-s", "-a", u.Name}, password+"\n"+password+"\n"); err != nil {
+		return errors.New("File Sharing did not take the password: " + firstLine(o, errors.New("smbpasswd failed")))
+	}
+	flag := "-e" // adding it again leaves a disabled one disabled
+	if u.Disabled {
+		flag = "-d"
+	}
+	if err := s.run(ctx, "smbpasswd", flag, u.Name); err != nil {
+		return err
+	}
+	sh, err := s.d.Run(ctx, []string{"cat", s.d.Shadow})
+	if err != nil {
+		return err
+	}
+	snap.synced[u.Name] = parseShadow(sh, s.d.Now())[u.Name].stamp
+	return s.saveSynced(snap)
+}
+
+func (s *Service) dropSamba(ctx context.Context, snap *snapshot, name string) error {
+	if err := s.run(ctx, "pdbedit", "-x", "-u", name); err != nil {
+		return err
+	}
+	delete(snap.synced, name)
+	return s.saveSynced(snap)
+}
+
+func (s *Service) saveSynced(snap *snapshot) error {
+	b, err := json.Marshal(snap.synced)
+	if err != nil {
+		return err
+	}
+	return s.d.WriteFile(s.d.Synced, b, 0o600)
+}
+
+// SetPassword gives an account a new password, and unlocks it. File Sharing,
+// when the account is in it, gets the same one.
 func (s *Service) SetPassword(ctx context.Context, self, name, password string) (types.AccountsData, error) {
 	return s.change(ctx, self, false, func(ctx context.Context, snap *snapshot) error {
 		u, err := snap.person(name, true)
@@ -597,15 +653,16 @@ func (s *Service) SetPassword(ctx context.Context, self, name, password string) 
 		if err := s.setPassword(ctx, name, password); err != nil {
 			return err
 		}
-		log.Printf("accounts: password of %s changed", name)
-		if !u.Self { // the caller's own session is spared by the route
-			s.endSessions(name)
+		s.passwordChanged(u)
+		if u.Samba {
+			return s.giveSamba(ctx, snap, u, password)
 		}
 		return nil
 	})
 }
 
-// LockPassword refuses an account's password until it is unlocked; its SSH
+// LockPassword refuses an account's password, File Sharing included, until it
+// is unlocked; its SSH
 // keys keep working.
 func (s *Service) LockPassword(ctx context.Context, self, name string, locked bool) (types.AccountsData, error) {
 	return s.change(ctx, self, false, func(ctx context.Context, snap *snapshot) error {
@@ -617,7 +674,10 @@ func (s *Service) LockPassword(ctx context.Context, self, name string, locked bo
 			if u.Password != types.PasswordLocked {
 				return invalid("%s has no locked password", name)
 			}
-			return s.run(ctx, "usermod", "--unlock", name)
+			if err := s.run(ctx, "usermod", "--unlock", name); err != nil || !u.Samba || u.Disabled {
+				return err
+			}
+			return s.run(ctx, "smbpasswd", "-e", name)
 		}
 		if u.Password != types.PasswordSet && u.Password != types.PasswordEmpty {
 			return invalid("%s has no password to lock", name)
@@ -632,7 +692,10 @@ func (s *Service) LockPassword(ctx context.Context, self, name string, locked bo
 		}); err != nil {
 			return err
 		}
-		return s.run(ctx, "usermod", "--lock", name)
+		if err := s.run(ctx, "usermod", "--lock", name); err != nil || !u.Samba {
+			return err
+		}
+		return s.run(ctx, "smbpasswd", "-d", name)
 	})
 }
 
@@ -764,8 +827,10 @@ func (s *Service) RemoveKey(ctx context.Context, self, name, fingerprint string)
 	})
 }
 
-// SetSamba gives an account a Samba password, or takes it away when empty.
-func (s *Service) SetSamba(ctx context.Context, self, name, password string) (types.AccountsData, error) {
+// AddSamba lets an account open the shared folders, with the password it
+// already has or, with r.New, one it gets now for everything. Samba cannot read
+// the system's hash, so the password has to be typed once.
+func (s *Service) AddSamba(ctx context.Context, self, name string, r types.AccountSamba) (types.AccountsData, error) {
 	return s.change(ctx, self, false, func(ctx context.Context, snap *snapshot) error {
 		u, err := snap.person(name, false)
 		if err != nil {
@@ -774,19 +839,38 @@ func (s *Service) SetSamba(ctx context.Context, self, name, password string) (ty
 		if !snap.data.Samba {
 			return invalid("Samba is not installed on this machine")
 		}
-		if password == "" {
-			if !u.Samba {
-				return invalid("%s has no Samba access", name)
+		if r.New {
+			if err := checkPassword(r.Password); err != nil {
+				return err
 			}
-			return s.run(ctx, "smbpasswd", "-x", name)
+			if err := s.setPassword(ctx, name, r.Password); err != nil {
+				return err
+			}
+			s.passwordChanged(u)
+			return s.giveSamba(ctx, snap, u, r.Password)
 		}
-		if err := checkPassword(password); err != nil {
-			return err
+		if u.Password != types.PasswordSet {
+			return invalid("%s has no working password: give it a new one", name)
 		}
-		if o, err := s.d.RunInput(ctx, []string{"smbpasswd", "-s", "-a", name}, password+"\n"+password+"\n"); err != nil {
-			return errors.New("the Samba password was refused: " + firstLine(o, errors.New("smbpasswd failed")))
+		// smbpasswd reads lines, so a line break would give Samba another one.
+		if r.Password == "" || len(r.Password) > maxPassword || strings.ContainsAny(r.Password, "\r\n\x00") {
+			return invalid("that is not the password of %s", name)
 		}
-		return nil
+		if _, err := s.d.RunInput(ctx, []string{chkpwd, name, "nonull"}, r.Password+"\x00"); err != nil {
+			return invalid("that is not the password of %s", name)
+		}
+		return s.giveSamba(ctx, snap, u, r.Password)
+	})
+}
+
+// RemoveSamba takes the shared folders away; the account stays as it is.
+func (s *Service) RemoveSamba(ctx context.Context, self, name string) (types.AccountsData, error) {
+	return s.change(ctx, self, false, func(ctx context.Context, snap *snapshot) error {
+		u := snap.user(name)
+		if u == nil || !u.Samba {
+			return fmt.Errorf("%w: %s is not in File Sharing", ErrNotFound, name)
+		}
+		return s.dropSamba(ctx, snap, name)
 	})
 }
 
@@ -843,7 +927,7 @@ func (s *Service) DeleteUser(ctx context.Context, self, name string, removeHome 
 			}
 		}
 		if u.Samba {
-			return s.run(ctx, "pdbedit", "-x", "-u", name)
+			return s.dropSamba(ctx, snap, name)
 		}
 		return nil
 	})

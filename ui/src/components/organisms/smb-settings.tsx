@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 
 import { Chip } from "@/components/atoms/chip"
 import { Figure, FigureStrip } from "@/components/atoms/figure"
@@ -11,6 +11,7 @@ import { DangerZone, DetailList, DetailRow, DetailSection, DetailSheet } from "@
 import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { SettingRow } from "@/components/molecules/setting-row"
+import { SmbUsers } from "@/components/organisms/smb-users"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -118,16 +119,18 @@ function Summary({ st }: { st: SmbStatus }) {
   )
 }
 
-// SmbSettings is the live Samba service: daemon state and controls, then the
-// [global] settings of smb.conf. Shares are listed read-only; they are
+// SmbSettings is the live Samba service: daemon state and controls, who may
+// enter, then the [global] settings of smb.conf. Shares are listed read-only; they are
 // managed under Shared Folders.
 export function SmbSettings() {
   const [st, setSt] = useState<SmbStatus | null>(null)
   const [loadError, setLoadError] = useState("")
   const [loading, setLoading] = useState(false)
+  const [reads, setReads] = useState(0)
 
   const load = useCallback(async () => {
     setLoading(true)
+    setReads((n) => n + 1)
     try {
       setSt(await getSmb())
       setLoadError("")
@@ -155,7 +158,7 @@ export function SmbSettings() {
       </Panel>
     )
   }
-  return <SmbPanel st={st} onStatus={setSt} onRefresh={load} refreshing={loading} />
+  return <SmbPanel st={st} onStatus={setSt} onRefresh={load} refreshing={loading} users={<SmbUsers reload={reads} />} />
 }
 
 export function SmbPanel({
@@ -163,11 +166,13 @@ export function SmbPanel({
   onStatus,
   onRefresh,
   refreshing,
+  users,
 }: {
   st: SmbStatus
   onStatus: (s: SmbStatus) => void
   onRefresh: () => void
   refreshing: boolean
+  users?: ReactNode
 }) {
   const [busy, setBusy] = useState<string | null>(null) // "unit:action"
   const [confirming, setConfirming] = useState<{ unit: SmbDaemon; action: SmbAction } | null>(null)
@@ -228,6 +233,8 @@ export function SmbPanel({
           ))}
         </div>
       </Panel>
+
+      {users}
 
       <Panel>
         {st.error ? (

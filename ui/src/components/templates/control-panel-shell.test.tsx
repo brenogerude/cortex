@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { SECTIONS } from "@/lib/sections"
 import type { NodeInfo, NodeSummary, ResourceSnapshot } from "@/lib/types"
 
-const api = vi.hoisted(() => ({ getNode: vi.fn(), getNodes: vi.fn(), getNodeState: vi.fn(), setTargetNode: vi.fn() }))
+const api = vi.hoisted(() => ({ getNode: vi.fn(), getNodes: vi.fn(), getNodeState: vi.fn(), setTargetNode: vi.fn(), setCoreNode: vi.fn() }))
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), ...api }))
 
 import { HeaderActions } from "@/components/molecules/header-actions"
@@ -32,6 +32,7 @@ function renderAt(path: string, snapshot: ResourceSnapshot | null = null) {
           <Route path="disks" element={<p>disks page</p>} />
           <Route path="backup" element={<p>backup page</p>} />
           <Route path="storage" element={<p>storage page</p>} />
+          <Route path="file-services" element={<p>file sharing page</p>} />
           <Route path="firewall" element={<p>firewall page</p>} />
           <Route path="services" element={<p>services page</p>} />
           <Route path="topology" element={<p>topology page</p>} />
@@ -180,6 +181,17 @@ describe("ControlPanelShell node selector", () => {
     await waitFor(() => expect(api.setTargetNode).toHaveBeenLastCalledWith("gw"))
     await waitFor(() => expect(api.getNodeState).toHaveBeenCalledWith("gw"))
     expect(screen.getByTestId("search").textContent).toBe("?instance=router")
+  })
+
+  it("GIVEN storage on the router: WHEN File Sharing opens -> THEN its module answers, and its core for the accounts", async () => {
+    const core = { ...router, name: "router-core", capabilities: [] }
+    const storage = { ...router, name: "router-storage", capabilities: ["storage"], daemon: "cortex-storaged" }
+    api.getNode.mockResolvedValue(master(true, true))
+    api.getNodes.mockResolvedValue({ nodes: [self, networkd, storage, core] })
+    renderAt("/control-panel/file-services?instance=router")
+    await screen.findByTestId("node-selector")
+    await waitFor(() => expect(api.setTargetNode).toHaveBeenLastCalledWith("router-storage"))
+    expect(api.setCoreNode).toHaveBeenLastCalledWith("router-core")
   })
 
   const urlCases = [

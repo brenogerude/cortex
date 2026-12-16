@@ -699,6 +699,7 @@ func newAccounts(storage string) *accounts.Service {
 		d = accounts.NewFake().Deps()
 	} else {
 		d.State = filepath.Join(storage, "ssh-revert.json")
+		d.Synced = filepath.Join(storage, "samba-synced.json")
 	}
 	s := accounts.New(d)
 	go s.Recover(context.Background())

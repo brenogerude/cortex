@@ -9,7 +9,7 @@ GOOS=linux GOARCH="$(docker version -f '{{.Server.Arch}}')" CGO_ENABLED=0 go tes
 docker run -d --name "$name" "${IMAGE:-debian:13}" sleep 900 >/dev/null
 docker cp "$bin/accounts.test" "$name:/accounts.test"
 docker exec -e DEBIAN_FRONTEND=noninteractive "$name" bash -euc '
-apt-get update -qq >/dev/null && apt-get install -y -qq openssh-server sudo samba >/dev/null 2>&1
+apt-get update -qq >/dev/null && apt-get install -y -qq openssh-server sudo samba smbclient >/dev/null 2>&1
 useradd --system --user-group --shell /usr/sbin/nologin cortex
 echo "cortex ALL=(ALL:ALL) NOPASSWD: ALL" > /etc/sudoers.d/cortex; chmod 440 /etc/sudoers.d/cortex
 useradd -m -s /bin/bash -G sudo,cortex ana; echo "ana:ana password" | chpasswd'

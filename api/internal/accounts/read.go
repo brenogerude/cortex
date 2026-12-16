@@ -5,6 +5,9 @@ package accounts
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"path"
 	"slices"
@@ -69,10 +72,12 @@ func parseGroup(text string) []group {
 	return out
 }
 
-// secret is what the page needs from a shadow line; the hash is dropped here.
+// secret is what the page needs from a shadow line; the hash is dropped here,
+// but for a fingerprint of it.
 type secret struct {
 	state   types.PasswordState
 	expired bool
+	stamp   string // changes when the password does; says nothing about it
 }
 
 func parseShadow(text string, now time.Time) map[string]secret {
@@ -85,6 +90,8 @@ func parseShadow(text string, now time.Time) map[string]secret {
 		}
 		s := secret{state: types.PasswordSet}
 		rest := strings.TrimLeft(f[1], "!")
+		sum := sha256.Sum256([]byte(f[0] + ":" + rest))
+		s.stamp = hex.EncodeToString(sum[:])
 		switch {
 		case f[1] == "":
 			s.state = types.PasswordEmpty
@@ -141,6 +148,8 @@ func sudoRights(out string) (admin, noPassword bool) {
 type snapshot struct {
 	data    types.AccountsData
 	entries map[string]entry
+	secrets map[string]secret
+	synced  map[string]string // the password stamp Samba was last given, by name
 	sshd    sshdView
 	noPass  []string // the accounts in Cortex's own no-password sudoers file
 }
@@ -195,7 +204,12 @@ func (s *Service) read(ctx context.Context, self string) (*snapshot, error) {
 			in[m] = append(in[m], g.name)
 		}
 	}
-	out := &snapshot{entries: map[string]entry{}}
+	out := &snapshot{entries: map[string]entry{}, secrets: secrets, synced: map[string]string{}}
+	if b, err := s.d.ReadFile(s.d.Synced); err == nil {
+		if err := json.Unmarshal(b, &out.synced); err != nil || out.synced == nil {
+			out.synced = map[string]string{} // unreadable: every password asks to be synced again
+		}
+	}
 	d := &out.data
 	d.LoginGroup = LoginGroup
 	for _, n := range []string{"sudo", "wheel"} {
@@ -227,6 +241,7 @@ func (s *Service) read(ctx context.Context, self string) (*snapshot, error) {
 		sort.Strings(u.Groups)
 		if x, ok := secrets[e.name]; ok {
 			u.Password, u.Disabled = x.state, x.expired
+			u.SambaStale = u.Samba && out.synced[e.name] != x.stamp
 		}
 		if e.name == s.d.Service || e.name == LoginGroup {
 			u.Protected = "Cortex itself runs as it"
@@ -291,7 +306,7 @@ func (s *Service) shells() []string {
 	return append(out, NoLogin)
 }
 
-// sambaUsers are the accounts with a Samba password, and whether Samba is
+// sambaUsers are the accounts Samba knows, and whether Samba is
 // here at all.
 func (s *Service) sambaUsers(ctx context.Context) (map[string]bool, bool) {
 	o, err := s.d.Run(ctx, []string{"pdbedit", "-L"})

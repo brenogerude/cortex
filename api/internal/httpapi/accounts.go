@@ -30,7 +30,8 @@ type AccountsService interface {
 	SetSSH(ctx context.Context, self, name string, a types.SSHAccess) (types.AccountsData, error)
 	AddKeys(ctx context.Context, self, name, text string) (types.AccountsData, error)
 	RemoveKey(ctx context.Context, self, name, fingerprint string) (types.AccountsData, error)
-	SetSamba(ctx context.Context, self, name, password string) (types.AccountsData, error)
+	AddSamba(ctx context.Context, self, name string, r types.AccountSamba) (types.AccountsData, error)
+	RemoveSamba(ctx context.Context, self, name string) (types.AccountsData, error)
 	Confirm(ctx context.Context, self string) (types.AccountsData, error)
 	Revert(ctx context.Context, self string) (types.AccountsData, error)
 	CreateGroup(ctx context.Context, self string, r types.NewGroup) (types.AccountsData, error)
@@ -61,6 +62,12 @@ func registerAccounts(api *gin.RouterGroup, h *handlers) {
 		}
 		return c.GetString("user")
 	}
+	// After you change your own password, every other browser signs in again.
+	spareSelf := func(c *gin.Context) {
+		if name := self(c); name != "" && name == c.Param("name") {
+			h.auth.RevokeUser(name, c)
+		}
+	}
 	g := api.Group("/accounts", func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, accountsBodyMax)
 	})
@@ -82,8 +89,8 @@ func registerAccounts(api *gin.RouterGroup, h *handlers) {
 	})
 	g.PUT("/users/:name/password", withBody(func(c *gin.Context, r types.AccountPassword) {
 		v, err := s.SetPassword(c.Request.Context(), self(c), c.Param("name"), r.Password)
-		if err == nil && self(c) == c.Param("name") {
-			h.auth.RevokeUser(self(c), c) // every other browser signs in again
+		if err == nil {
+			spareSelf(c)
 		}
 		respondAccounts(c, v, err)
 	}))
@@ -103,16 +110,15 @@ func registerAccounts(api *gin.RouterGroup, h *handlers) {
 		v, err := s.RemoveKey(c.Request.Context(), self(c), c.Param("name"), c.Query("fingerprint"))
 		respondAccounts(c, v, err)
 	})
-	g.PUT("/users/:name/samba", withBody(func(c *gin.Context, r types.AccountPassword) {
-		if r.Password == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "the Samba password is empty"})
-			return
+	g.PUT("/users/:name/samba", withBody(func(c *gin.Context, r types.AccountSamba) {
+		v, err := s.AddSamba(c.Request.Context(), self(c), c.Param("name"), r)
+		if err == nil && r.New {
+			spareSelf(c)
 		}
-		v, err := s.SetSamba(c.Request.Context(), self(c), c.Param("name"), r.Password)
 		respondAccounts(c, v, err)
 	}))
 	g.DELETE("/users/:name/samba", func(c *gin.Context) {
-		v, err := s.SetSamba(c.Request.Context(), self(c), c.Param("name"), "")
+		v, err := s.RemoveSamba(c.Request.Context(), self(c), c.Param("name"))
 		respondAccounts(c, v, err)
 	})
 	g.POST("/ssh/confirm", func(c *gin.Context) {

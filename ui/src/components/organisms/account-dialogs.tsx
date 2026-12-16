@@ -9,7 +9,7 @@ import { AccountForm } from "@/components/organisms/account-form"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { choosableGroups, keyProblem, MIN_PASSWORD, secondaryGroups, SSH_LABEL, toggled, usersOf } from "@/lib/accounts"
-import { addUserKeys, changeUser, createGroup, createUser, deleteUser, setGroupMembers, setUserPassword, setUserSamba } from "@/lib/api"
+import { addUserKeys, changeUser, createGroup, createUser, deleteUser, setGroupMembers, setUserPassword } from "@/lib/api"
 import type { AccountGroup, AccountsData, AccountUser, NewAccount, SSHAccess } from "@/lib/types"
 
 type Props = { data: AccountsData; onData: (d: AccountsData) => void; onClose: () => void }
@@ -117,14 +117,13 @@ export function UserGroupsDialog({ u, data, onData, onClose }: UserProps) {
   )
 }
 
-export function PasswordDialog({ u, samba, onData, onClose }: UserProps & { samba?: boolean }) {
+export function PasswordDialog({ u, onData, onClose }: UserProps) {
   const [password, setPassword] = useState("")
+  const body = [u.samba ? "File Sharing takes the new one too." : "", u.cortex ? `Every other Cortex session of ${u.name} ends.` : ""].filter(Boolean).join(" ")
   return (
-    <AccountForm title={samba ? `Samba password of ${u.name}` : `New password for ${u.name}`}
-      body={samba ? "Used only to open the shared folders from Windows, macOS or a phone. It can be different from the account's own." :
-        u.cortex ? `Every other Cortex session of ${u.name} ends. The Samba password, if any, does not change.` : "The Samba password, if any, does not change."}
-      button="Set password" ready={password.length >= MIN_PASSWORD} save={() => (samba ? setUserSamba(u.name, password) : setUserPassword(u.name, password))}
-      done={`${samba ? "Samba password" : "Password"} of ${u.name} set`} onData={onData} onClose={onClose} testId="user-password">
+    <AccountForm title={`New password for ${u.name}`} body={body || "It replaces the old one at once."}
+      button="Set password" ready={password.length >= MIN_PASSWORD} save={() => setUserPassword(u.name, password)}
+      done={`Password of ${u.name} set`} onData={onData} onClose={onClose} testId="user-password">
       <PasswordField value={password} onChange={setPassword} label="New password" />
     </AccountForm>
   )
@@ -144,7 +143,7 @@ export function KeysDialog({ u, onData, onClose }: UserProps) {
 export function UserDeleteDialog({ u, onData, onClose }: UserProps) {
   const [home, setHome] = useState(false)
   return (
-    <AccountForm title={`Remove ${u.name}?`} body="The account, its password, its SSH and Samba access and its place in every group go away. Files it owns elsewhere stay, with no owner."
+    <AccountForm title={`Remove ${u.name}?`} body="The account, its password, its SSH and File Sharing access and its place in every group go away. Files it owns elsewhere stay, with no owner."
       button={home ? "Remove user and files" : "Remove user"} danger save={() => deleteUser(u.name, home)} done={`User ${u.name} removed`} onData={onData} onClose={onClose} testId="user-delete">
       <SettingRow label="Delete its home folder too" hint={home ? `Everything in ${u.home} is lost. This cannot be undone.` : `${u.home} stays on the disk.`} htmlFor="del-home">
         <ToggleSwitch id="del-home" checked={home} onChange={setHome} />

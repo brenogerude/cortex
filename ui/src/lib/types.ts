@@ -41,7 +41,8 @@ export const PasswordEmpty: PasswordState = "empty";
 /**
  * AccountUser is one Linux account. Groups holds every group it is in, its
  * primary one included. Admin means it can run anything as root. System marks
- * a package's account, shown only. Protected, when set, says why it can be
+ * a package's account, shown only. SambaStale means File Sharing may still take
+ * another password: this one was changed outside Cortex, or Samba's was set there. Protected, when set, says why it can be
  * neither changed nor removed. KeysError says why its keys cannot be read.
  */
 export interface AccountUser {
@@ -61,6 +62,7 @@ export interface AccountUser {
   keys: SSHKey[];
   keysError: string;
   samba: boolean;
+  sambaStale: boolean;
   system: boolean;
   protected: string;
   self: boolean;
@@ -132,6 +134,14 @@ export interface AccountChange {
  */
 export interface AccountPassword {
   password: string;
+}
+/**
+ * AccountSamba is the body of PUT /api/accounts/users/:name/samba: the
+ * account's own password, or, with New, the one it gets from now on.
+ */
+export interface AccountSamba {
+  password: string;
+  new: boolean;
 }
 /**
  * AccountLock is the body of PUT /api/accounts/users/:name/lock.

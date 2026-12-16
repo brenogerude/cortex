@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ACCOUNT_VIEWS, groupsOf, isGroupView, secondaryGroups, SSH_LABEL, toggled, usersOf, type AccountView } from "@/lib/accounts"
 import {
-  AccountsError, changeUser, confirmSSH, deleteGroup, getAccounts, lockUserPassword, removeUserKey, removeUserSamba, revertSSH, setUserSSH,
+  AccountsError, changeUser, confirmSSH, deleteGroup, getAccounts, lockUserPassword, removeUserKey, revertSSH, setUserSSH,
 } from "@/lib/api"
 import { secondsLeft } from "@/lib/gateway"
 import { paginate } from "@/lib/health"
@@ -68,15 +68,13 @@ function confirmOf(u: AccountUser, a: UserAsk, d: AccountsData): Confirm | null 
       }
     }
     case "lock":
-      return { title: `Lock the password of ${n}?`, body: `It is refused everywhere until you unlock it${u.cortex ? ", and its Cortex sessions end" : ""}. SSH keys keep working.`, button: "Lock", danger: true, done: `Password of ${n} locked`, save: () => lockUserPassword(n, true) }
+      return { title: `Lock the password of ${n}?`, body: `It is refused everywhere${u.samba ? ", File Sharing included," : ""} until you unlock it${u.cortex ? ", and its Cortex sessions end" : ""}. SSH keys keep working.`, button: "Lock", danger: true, done: `Password of ${n} locked`, save: () => lockUserPassword(n, true) }
     case "unlock":
       return { title: `Unlock the password of ${n}?`, body: "The old password works again.", button: "Unlock", done: `Password of ${n} unlocked`, save: () => lockUserPassword(n, false) }
     case "disable":
       return { title: `Disable ${n}?`, body: "It can no longer enter: not here, not over SSH, not on the shared folders. Its files stay, and you can enable it again.", button: "Disable", danger: true, done: `${n} disabled`, save: () => changeUser(n, { disabled: true }) }
     case "enable":
       return { title: `Enable ${n}?`, body: "It enters again with the password, keys and rights it had.", button: "Enable", done: `${n} enabled`, save: () => changeUser(n, { disabled: false }) }
-    case "samba-off":
-      return { title: `Take Samba access from ${n}?`, body: "It can no longer open the shared folders over SMB. The account itself does not change.", button: "Take away", danger: true, done: `${n} has no Samba access`, save: () => removeUserSamba(n) }
   }
   return null
 }
@@ -181,7 +179,6 @@ export function AccountsPage() {
       case "edit": return <UserEditDialog {...p} u={u} />
       case "groups": return <UserGroupsDialog {...p} u={u} />
       case "password": return <PasswordDialog {...p} u={u} />
-      case "samba": return <PasswordDialog {...p} u={u} samba />
       case "keys": return <KeysDialog {...p} u={u} />
       case "delete": return <UserDeleteDialog {...p} u={u} />
     }

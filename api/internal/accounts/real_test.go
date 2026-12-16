@@ -24,7 +24,7 @@ func TestRealMachine(t *testing.T) {
 		t.Fatalf("must run as cortex, is %v", u)
 	}
 	ctx := context.Background()
-	s := New(Deps{State: filepath.Join(t.TempDir(), "ssh-revert.json"), Confirm: 2 * time.Second})
+	s := New(Deps{State: filepath.Join(t.TempDir(), "ssh-revert.json"), Synced: filepath.Join(t.TempDir(), "samba-synced.json"), Confirm: 2 * time.Second})
 	must := func(d types.AccountsData, err error) types.AccountsData {
 		t.Helper()
 		if err != nil {
@@ -100,10 +100,40 @@ func TestRealMachine(t *testing.T) {
 	_, _ = s.AddKeys(ctx, "ana", "carl", keyB)
 	expect("root's keys", sh("cat /root/.ssh/authorized_keys"), "keep")
 
-	d = must(s.SetSamba(ctx, "ana", "carl", "samba pass"))
-	if !find(d, "carl").Samba {
-		t.Fatal("no Samba access")
+	// One password for the account and File Sharing.
+	if _, err := s.AddSamba(ctx, "ana", "carl", types.AccountSamba{Password: "wrong"}); err == nil {
+		t.Fatal("a wrong password was taken")
 	}
+	d = must(s.AddSamba(ctx, "ana", "carl", types.AccountSamba{Password: "first pass:word"}))
+	if c := find(d, "carl"); !c.Samba || c.SambaStale {
+		t.Fatalf("carl = %+v", c)
+	}
+	smb := func(pass string) string {
+		// carl's own folder: an unknown name may still list the shares as a guest.
+		return sh("smbclient //localhost/carl -U 'carl%" + pass + "' -c quit >/dev/null 2>&1 && echo in || echo out")
+	}
+	sh("smbd -D")
+	time.Sleep(2 * time.Second)
+	expect("the shares with the account's password", smb("first pass:word"), "in")
+	d = must(s.SetPassword(ctx, "ana", "carl", "second password"))
+	expect("the shares with the new one", smb("second password"), "in")
+	expect("the shares with the old one", smb("first pass:word"), "out")
+	must(s.LockPassword(ctx, "ana", "carl", true))
+	expect("the shares, locked", smb("second password"), "out")
+	must(s.LockPassword(ctx, "ana", "carl", false))
+	expect("the shares, unlocked", smb("second password"), "in")
+	must(s.ChangeUser(ctx, "ana", "carl", types.AccountChange{Disabled: ptr(true)}))
+	expect("the shares, disabled", smb("second password"), "out")
+	must(s.ChangeUser(ctx, "ana", "carl", types.AccountChange{Disabled: ptr(false)}))
+	sh("echo 'carl:from a terminal' | chpasswd")
+	if d = must(s.Data(ctx, "ana")); !find(d, "carl").SambaStale {
+		t.Fatal("a password changed outside was not noticed")
+	}
+	d = must(s.AddSamba(ctx, "ana", "carl", types.AccountSamba{Password: "from a terminal"}))
+	expect("the shares, synced again", smb("from a terminal"), "in")
+	d = must(s.RemoveSamba(ctx, "ana", "carl"))
+	expect("the shares, taken away", smb("from a terminal"), "out")
+	must(s.AddSamba(ctx, "ana", "carl", types.AccountSamba{Password: "third password", New: true}))
 	must(s.CreateGroup(ctx, "ana", types.NewGroup{Name: "photos", Members: []string{"carl", "ana"}}))
 	must(s.SetMembers(ctx, "ana", "photos", []string{"ana"}))
 	expect("the group", sh("getent group photos | cut -d: -f4"), "ana")

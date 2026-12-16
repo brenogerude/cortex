@@ -37,7 +37,8 @@ const (
 
 // AccountUser is one Linux account. Groups holds every group it is in, its
 // primary one included. Admin means it can run anything as root. System marks
-// a package's account, shown only. Protected, when set, says why it can be
+// a package's account, shown only. SambaStale means File Sharing may still take
+// another password: this one was changed outside Cortex, or Samba's was set there. Protected, when set, says why it can be
 // neither changed nor removed. KeysError says why its keys cannot be read.
 type AccountUser struct {
 	Name           string        `json:"name"`
@@ -56,6 +57,7 @@ type AccountUser struct {
 	Keys           []SSHKey      `json:"keys"`
 	KeysError      string        `json:"keysError"`
 	Samba          bool          `json:"samba"`
+	SambaStale     bool          `json:"sambaStale"`
 	System         bool          `json:"system"`
 	Protected      string        `json:"protected"`
 	Self           bool          `json:"self"`
@@ -121,6 +123,13 @@ type AccountChange struct {
 // AccountPassword is the body of the password routes.
 type AccountPassword struct {
 	Password string `json:"password"`
+}
+
+// AccountSamba is the body of PUT /api/accounts/users/:name/samba: the
+// account's own password, or, with New, the one it gets from now on.
+type AccountSamba struct {
+	Password string `json:"password"`
+	New      bool   `json:"new"`
 }
 
 // AccountLock is the body of PUT /api/accounts/users/:name/lock.

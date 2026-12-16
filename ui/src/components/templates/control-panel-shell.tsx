@@ -21,7 +21,7 @@ import { useAttention } from "@/hooks/use-attention"
 import { useNodeState } from "@/hooks/use-node-state"
 import { HeaderActionsSlot } from "@/components/molecules/header-actions"
 import { NodeSelector } from "@/components/molecules/node-selector"
-import { setTargetNode } from "@/lib/api"
+import { setCoreNode, setTargetNode } from "@/lib/api"
 import { ModuleRequired } from "@/components/molecules/module-required"
 import { SECTIONS } from "@/lib/sections"
 import { instanceParam, MODULES, navEntry, type NavEntry, resolveSection, routeHost, SECTION_CAPABILITY, SECTION_SCOPE, sectionHosts, sectionPlace } from "@/lib/node"
@@ -302,7 +302,11 @@ export function ControlPanelShell({
   // Set while rendering, before the page mounts: its first request already
   // names the node (child effects run before this component's own).
   setTargetNode(target)
-  useEffect(() => () => setTargetNode(null), [])
+  setCoreNode(host ? resolveSection(host, "users").target : null)
+  useEffect(() => () => {
+    setTargetNode(null)
+    setCoreNode(null)
+  }, [])
   const remote = target !== null && target !== "local"
   const nodeState = useNodeState(remote ? target : null)
   const shown = remote ? nodeState : state

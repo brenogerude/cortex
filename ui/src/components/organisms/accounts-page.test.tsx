@@ -11,7 +11,7 @@ const api = vi.hoisted(() => {
       this.data = d
     }
   }
-  const names = ["getAccounts", "createUser", "changeUser", "deleteUser", "setUserPassword", "lockUserPassword", "setUserSSH", "addUserKeys", "removeUserKey", "setUserSamba", "removeUserSamba", "confirmSSH", "revertSSH", "createGroup", "setGroupMembers", "deleteGroup"]
+  const names = ["getAccounts", "createUser", "changeUser", "deleteUser", "setUserPassword", "lockUserPassword", "setUserSSH", "addUserKeys", "removeUserKey", "confirmSSH", "revertSSH", "createGroup", "setGroupMembers", "deleteGroup"]
   return { AccountsError, ...(Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<string, ReturnType<typeof vi.fn>>) }
 })
 vi.mock("@/lib/api", () => api)
@@ -25,7 +25,7 @@ const fns = api as unknown as Record<string, ReturnType<typeof vi.fn>>
 
 const user = (over: Partial<AccountUser>): AccountUser => ({
   name: "x", uid: 1000, fullName: "", home: "/home/x", shell: "/bin/bash", primaryGroup: "x", groups: ["x"], password: "set", disabled: false, admin: false,
-  sudoNoPassword: false, cortex: false, ssh: "password", keys: [], keysError: "", samba: false, system: false, protected: "", self: false, ...over,
+  sudoNoPassword: false, cortex: false, ssh: "password", keys: [], keysError: "", samba: false, sambaStale: false, system: false, protected: "", self: false, ...over,
 })
 const group = (over: Partial<AccountGroup>): AccountGroup => ({ name: "x", gid: 1000, members: [], primary: [], system: false, note: "", protected: "", ...over })
 const key = { type: "ssh-ed25519", bits: 256, comment: "bob@desk", fingerprint: "SHA256:abc", restricted: false }
@@ -52,6 +52,13 @@ describe("AccountsPage", () => {
     for (const f of Object.values(fns)) if ("mockReset" in f) f.mockReset().mockResolvedValue(data)
   })
 
+  it("GIVEN bob in File Sharing: WHEN his password is changed here -> THEN no second password is offered, and it says both change", async () => {
+    const sheet = await openUser("bob")
+    expect(sheet.textContent).not.toContain("Samba")
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }))
+    expect((await screen.findByTestId("user-password")).textContent).toContain("File Sharing takes the new one too")
+  })
+
   it("GIVEN the accounts: WHEN loaded -> THEN people show, packages' ones wait in their own view", async () => {
     render(<AccountsPage />)
     expect((await screen.findAllByTestId("user-row")).map((r) => r.textContent)).toHaveLength(3)
@@ -69,7 +76,6 @@ describe("AccountsPage", () => {
     { when: "left without its key", act: () => void fireEvent.click(screen.getByRole("button", { name: "Remove key bob@desk" })), button: "Remove key", call: "removeUserKey", args: ["bob", "SHA256:abc"] },
     { when: "disabled", act: () => void fireEvent.click(screen.getByRole("button", { name: "Disable bob" })), button: "Disable", call: "changeUser", args: ["bob", { disabled: true }] },
     { when: "locked", act: () => void fireEvent.click(screen.getByRole("button", { name: "Lock" })), button: "Lock", call: "lockUserPassword", args: ["bob", true] },
-    { when: "taken off Samba", act: () => void fireEvent.click(screen.getByRole("button", { name: "Take it away" })), button: "Take away", call: "removeUserSamba", args: ["bob"] },
   ]
   it.each(asks)("GIVEN bob: WHEN $when -> THEN it asks first, then calls the server", async ({ act, button, call, args }) => {
     await openUser("bob")

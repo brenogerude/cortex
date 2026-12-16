@@ -6,7 +6,7 @@ import { AccountsError } from "@/lib/api"
 import { toast } from "@/lib/toast"
 import type { AccountsData } from "@/lib/types"
 
-// AccountForm is the dialog every change of the Users and Groups page goes
+// AccountForm is the dialog every change of an account goes
 // through: it runs the call, hands the fresh accounts over (failures carry
 // them too) and stays open with the error when the server refuses.
 export function AccountForm({

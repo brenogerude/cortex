@@ -340,8 +340,70 @@ func TestChanges(t *testing.T) {
 			}
 		}},
 		{name: "GIVEN no Samba: WHEN access is given -> THEN refused", setup: func(f *FakeHost) { f.NoSamba = true },
-			do: func(s *Service) (types.AccountsData, error) { return s.SetSamba(ctx, "ana", "bob", "long enough") }, wantErr: ErrInvalid, wantMsg: "not installed"},
+			do: func(s *Service) (types.AccountsData, error) {
+				return s.AddSamba(ctx, "ana", "bob", types.AccountSamba{Password: "password"})
+			}, wantErr: ErrInvalid, wantMsg: "not installed"},
 	}
+	addSamba := func(name string, r types.AccountSamba) do {
+		return func(s *Service) (types.AccountsData, error) { return s.AddSamba(ctx, "ana", name, r) }
+	}
+	sambaIs := func(name string, in, stale bool) func(t *testing.T, f *FakeHost, d types.AccountsData) {
+		return func(t *testing.T, f *FakeHost, d types.AccountsData) {
+			if u := find(d, name); u.Samba != in || u.SambaStale != stale {
+				t.Fatalf("samba %v stale %v, calls %q", u.Samba, u.SambaStale, f.Calls)
+			}
+			if strings.Contains(strings.Join(f.Calls, "\n"), "password\x00") {
+				t.Fatal("a password was in a command")
+			}
+		}
+	}
+	called := func(want string) func(t *testing.T, f *FakeHost, d types.AccountsData) {
+		return func(t *testing.T, f *FakeHost, _ types.AccountsData) {
+			if !slices.Contains(f.Calls, want) {
+				t.Fatalf("no %q in %q", want, f.Calls)
+			}
+		}
+	}
+	testCases = append(testCases, []struct {
+		name    string
+		setup   func(f *FakeHost)
+		do      do
+		wantErr error
+		wantMsg string
+		check   func(t *testing.T, f *FakeHost, d types.AccountsData)
+	}{
+		{name: "GIVEN ana: WHEN put in File Sharing with her password -> THEN both are the same one", do: addSamba("ana", types.AccountSamba{Password: "password"}), check: sambaIs("ana", true, false)},
+		{name: "GIVEN ana: WHEN the password typed is not hers -> THEN refused", do: addSamba("ana", types.AccountSamba{Password: "other one"}), wantErr: ErrInvalid, wantMsg: "not the password", check: sambaIs("ana", false, false)},
+		{name: "GIVEN ana: WHEN the password hides a second line -> THEN refused", do: addSamba("ana", types.AccountSamba{Password: "password\nx"}), wantErr: ErrInvalid, wantMsg: "not the password"},
+		{name: "GIVEN an account with no password: WHEN put in with a new one -> THEN it gets it for everything", setup: func(f *FakeHost) { f.user("ana").Hash = "!" },
+			do: addSamba("ana", types.AccountSamba{Password: "brand new", New: true}), check: func(t *testing.T, f *FakeHost, d types.AccountsData) {
+				sambaIs("ana", true, false)(t, f, d)
+				if f.user("ana").Hash != "$y$brand new" {
+					t.Fatal("the account did not get it")
+				}
+			}},
+		{name: "GIVEN an account with no password: WHEN put in with an old one -> THEN refused", setup: func(f *FakeHost) { f.user("ana").Hash = "!" }, do: addSamba("ana", types.AccountSamba{Password: "password"}), wantErr: ErrInvalid, wantMsg: "new one"},
+		{name: "GIVEN bob, whose Samba password was set outside: WHEN read after any change -> THEN it is stale", do: edit("bob", types.AccountChange{FullName: ptr("B")}), check: sambaIs("bob", true, true)},
+		{name: "GIVEN bob in File Sharing: WHEN his password changes -> THEN Samba's does too", do: func(s *Service) (types.AccountsData, error) { return s.SetPassword(ctx, "ana", "bob", "long enough") }, check: func(t *testing.T, f *FakeHost, d types.AccountsData) {
+			sambaIs("bob", true, false)(t, f, d)
+			if !slices.Contains(f.Stdin, "long enough\nlong enough\n") {
+				t.Fatalf("stdin %q", f.Stdin)
+			}
+		}},
+		{name: "GIVEN Samba refusing: WHEN bob's password changes -> THEN it says so and stays stale", setup: func(f *FakeHost) { f.FailOn["smbpasswd"] = "Failed to modify entry" },
+			do: func(s *Service) (types.AccountsData, error) { return s.SetPassword(ctx, "ana", "bob", "long enough") }, wantMsg: "File Sharing did not take", check: sambaIs("bob", true, true)},
+		{name: "GIVEN bob in both: WHEN his password is changed in a terminal -> THEN it is stale", do: func(s *Service) (types.AccountsData, error) {
+			if _, err := s.SetPassword(ctx, "ana", "bob", "long enough"); err != nil {
+				return types.AccountsData{}, err
+			}
+			_, _ = s.d.RunInput(ctx, []string{"chpasswd"}, "bob:elsewhere\n")
+			return s.Data(ctx, "ana")
+		}, check: sambaIs("bob", true, true)},
+		{name: "GIVEN bob: WHEN his password is locked -> THEN File Sharing refuses him", do: func(s *Service) (types.AccountsData, error) { return s.LockPassword(ctx, "ana", "bob", true) }, check: called("smbpasswd -d bob")},
+		{name: "GIVEN bob locked: WHEN unlocked -> THEN File Sharing takes him again", setup: func(f *FakeHost) { f.user("bob").Hash = "!$y$password" }, do: func(s *Service) (types.AccountsData, error) { return s.LockPassword(ctx, "ana", "bob", false) }, check: called("smbpasswd -e bob")},
+		{name: "GIVEN bob: WHEN taken out of File Sharing -> THEN his account stays", do: func(s *Service) (types.AccountsData, error) { return s.RemoveSamba(ctx, "ana", "bob") }, check: sambaIs("bob", false, false)},
+		{name: "GIVEN ana: WHEN taken out without being in -> THEN not found", do: func(s *Service) (types.AccountsData, error) { return s.RemoveSamba(ctx, "ana", "ana") }, wantErr: ErrNotFound},
+	}...)
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			f, s := newTest(t, tc.setup)

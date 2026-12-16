@@ -27,12 +27,12 @@ the header picks which machine you are looking at.
 | Page | What it does |
 | --- | --- |
 | System Health | live CPU, memory, temperature, network and disk I/O; process list with kill; health thresholds; restart and shutdown |
-| Users and Groups | the Linux accounts: create, disable and remove; password set or locked; administrator, with or without a sudo password; who enters over SSH and how, and their public keys; who signs in to Cortex; Samba passwords; groups and members |
+| Users and Groups | the Linux accounts: create, disable and remove; password set or locked; administrator, with or without a sudo password; who enters over SSH and how, and their public keys; who signs in to Cortex; groups and members |
 | Dependencies | the apt packages Cortex relies on: install, uninstall, live output |
 | Disks | bays and disks: SMART, temperature, spindown and power policy, SATA link speed cap, command timeout, locate, USB bridge mode (UAS or usb-storage), bay power, kernel storage events |
 | Storage Pools | btrfs pools (create, add disks, convert profile, mount, lock, delete), snapshots, scrub and its schedule, mounts (mount, remount, unmount, fstab) |
 | Shared Folders | SMB shares: path, access, users, custom parameters, with the dangerous ones refused |
-| File Sharing | Samba global settings and the smbd/nmbd daemons |
+| File Sharing | who opens the shares, with the same password as their account; Samba global settings and the smbd/nmbd daemons |
 | Backup and Restore | rsync jobs between pools on a schedule, paced so the disks and the USB bus stay usable; runs survive a Cortex restart; browse and restore |
 | Containers | Docker containers and Compose stacks, live: state and what needs a look, CPU, memory, network and disk; start, stop, restart, kill and remove; logs of a container or a whole stack; a terminal. Stacks from a `compose.yaml` and `.env`, checked before the deploy, with history; import from Portainer. Images, volumes, networks and private registries. Newer images with a way back, btrfs snapshots before a deploy, port reach and limits, and a notice when a container keeps crashing. Moving a stack, some of its services or a container to another machine, with the files you pick: it picks the ports there, and goes from the first machine once it runs on the second |
 | Background Services | systemd services: start, stop, restart, enable, disable, create and delete; essential units are protected |

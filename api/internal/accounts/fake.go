@@ -57,6 +57,7 @@ const (
 	fakeSSH  = "/fake/10-cortex.conf"
 	fakeSudo = "/fake/cortex-nopasswd"
 	fakeWait = "/fake/ssh-revert.json"
+	fakeSync = "/fake/samba-synced.json"
 )
 
 // NewFake is a home server: root, an administrator, a plain account, Cortex's
@@ -64,13 +65,13 @@ const (
 func NewFake() *FakeHost {
 	return &FakeHost{
 		Users: []*FakeUser{
-			{Name: "root", Full: "root", Home: "/root", Shell: "/bin/bash", Hash: "$y$x"},
+			{Name: "root", Full: "root", Home: "/root", Shell: "/bin/bash", Hash: "$y$password"},
 			{Name: "daemon", Full: "daemon", UID: 1, Home: "/usr/sbin", Shell: NoLogin, Hash: "*"},
 			{Name: "sshd", UID: 100, Home: "/run/sshd", Shell: NoLogin, Hash: "!"},
 			{Name: "git", UID: 110, Home: "/srv/git", Shell: "/usr/bin/git-shell", Hash: "!"},
-			{Name: "ana", Full: "Ana Souza", UID: 1000, Home: "/home/ana", Shell: "/bin/bash", Hash: "$y$x"},
+			{Name: "ana", Full: "Ana Souza", UID: 1000, Home: "/home/ana", Shell: "/bin/bash", Hash: "$y$password"},
 			{Name: "cortex", UID: 1001, Home: "/home/cortex", Shell: NoLogin, Hash: "!"},
-			{Name: "bob", Full: "Bob", UID: 1002, Home: "/home/bob", Shell: "/bin/bash", Hash: "$y$x"},
+			{Name: "bob", Full: "Bob", UID: 1002, Home: "/home/bob", Shell: "/bin/bash", Hash: "$y$password"},
 		},
 		Groups:  map[string]int{"root": 0, "daemon": 1, "adm": 4, "sudo": 27, "users": 100, "sshd": 101, "git": 110, "docker": 989, "ana": 1000, "cortex": 1001, "bob": 1002, "media": 1100},
 		Members: map[string][]string{"sudo": {"ana"}, "docker": {"ana", "cortex"}, "cortex": {"ana"}, "media": {"bob"}},
@@ -83,7 +84,7 @@ func NewFake() *FakeHost {
 // Deps are the service's, answered by the fake.
 func (f *FakeHost) Deps() Deps {
 	return Deps{Run: f.run, RunInput: f.runInput, ReadFile: f.readFile, Service: "cortex",
-		SSHConf: fakeSSH, Sudoers: fakeSudo, State: fakeWait,
+		SSHConf: fakeSSH, Sudoers: fakeSudo, State: fakeWait, Synced: fakeSync,
 		WriteFile: func(p string, b []byte, _ os.FileMode) error {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -177,7 +178,7 @@ func (f *FakeHost) runInput(ctx context.Context, argv []string, stdin string) (s
 	f.mu.Lock()
 	f.Stdin = append(f.Stdin, stdin)
 	f.mu.Unlock()
-	if argv[0] == "chpasswd" || argv[0] == "smbpasswd" {
+	if argv[0] == "chpasswd" || argv[0] == "smbpasswd" || argv[0] == chkpwd {
 		argv = append(slices.Clone(argv), "\x00"+stdin)
 	}
 	return f.run(ctx, argv)
@@ -225,8 +226,6 @@ func (f *FakeHost) run(_ context.Context, argv []string) (string, error) {
 		return out, nil
 	case "smbpasswd":
 		switch argv[1] {
-		case "-x":
-			delete(f.Samba, last)
 		case "-s":
 			f.Samba[argv[3]] = true
 		}
@@ -253,7 +252,12 @@ func (f *FakeHost) run(_ context.Context, argv []string) (string, error) {
 		if u == nil || p == "" {
 			return fail("chpasswd: no such account")
 		}
-		u.Hash = "$y$new"
+		u.Hash = "$y$" + p
+		return "", nil
+	case chkpwd: // the fake's hash is the password itself
+		if u := f.user(argv[1]); u == nil || u.Hash != "$y$"+strings.Trim(last, "\x00") {
+			return fail("")
+		}
 		return "", nil
 	case "useradd":
 		return f.useradd(argv[1:])

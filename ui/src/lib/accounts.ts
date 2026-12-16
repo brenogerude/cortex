@@ -34,6 +34,9 @@ export function groupsOf(d: AccountsData, view: AccountView, query = ""): Accoun
 export const choosableGroups = (d: AccountsData, u?: AccountUser) =>
   d.groups.filter((g) => g.name !== u?.primaryGroup && g.name !== "root" && !(g.primary.length > 0 && g.members.length === 0 && g.name === g.primary[0] && g.name !== d.loginGroup))
 
+// smbCandidates are the people who can be put in File Sharing.
+export const smbCandidates = (d: AccountsData) => usersOf(d, "people").filter((u) => !u.samba && u.uid !== 0 && !u.protected)
+
 export const SSH_LABEL: Record<SSHAccess, string> = { off: "No access", key: "Key only", password: "Password or key" }
 
 export const PASSWORD_LABEL: Record<AccountUser["password"], string> = {

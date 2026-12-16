@@ -37,6 +37,13 @@ export function setTargetNode(name: string | null) {
   targetNode = name === "local" ? null : name
 }
 
+// The same machine's core, which keeps its accounts: a page of another module
+// (File Sharing) reads them too, and modules do not serve them.
+let coreNode: string | null = null
+export function setCoreNode(name: string | null) {
+  coreNode = name === "local" ? null : name
+}
+
 // getTargetNode is that machine's name, null for the one that serves the page.
 export const getTargetNode = () => targetNode
 
@@ -57,9 +64,10 @@ export function onUnauthorized(cb: () => void): () => void {
 // user just clicked (spinner, fallback toast).
 async function fetch(input: string, init?: RequestInit): Promise<Response> {
   let headers = init?.headers
-  if (targetNode) {
+  const node = input.startsWith("/api/accounts") ? coreNode : targetNode
+  if (node) {
     const h = new Headers(init?.headers)
-    h.set("X-Cortex-Node", targetNode)
+    h.set("X-Cortex-Node", node)
     headers = h
   }
   const res = await track(init?.method ?? "GET", input, globalThis.fetch(input, headers === init?.headers ? init : { ...init, headers }))
@@ -717,8 +725,9 @@ export const setUserSSH = (name: string, access: SSHAccess) => accountsCall("PUT
 export const addUserKeys = (name: string, keys: string) => accountsCall("POST", userPath(name, "/keys"), { keys })
 export const removeUserKey = (name: string, fingerprint: string) =>
   accountsCall("DELETE", userPath(name, `/keys?fingerprint=${encodeURIComponent(fingerprint)}`))
-export const setUserSamba = (name: string, password: string) => accountsCall("PUT", userPath(name, "/samba"), { password })
-export const removeUserSamba = (name: string) => accountsCall("DELETE", userPath(name, "/samba"))
+// isNew: password becomes the account's; otherwise it is the one it has.
+export const addSmbUser = (name: string, password: string, isNew: boolean) => accountsCall("PUT", userPath(name, "/samba"), { password, new: isNew })
+export const removeSmbUser = (name: string) => accountsCall("DELETE", userPath(name, "/samba"))
 export const confirmSSH = () => accountsCall("POST", "/ssh/confirm")
 export const revertSSH = () => accountsCall("POST", "/ssh/revert")
 export const createGroup = (g: NewGroup) => accountsCall("POST", "/groups", g)

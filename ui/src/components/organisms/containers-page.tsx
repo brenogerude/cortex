@@ -50,7 +50,7 @@ function EngineNotice({ engine }: { engine: ContainerEngine }) {
     },
     stopped: {
       title: "Docker is stopped",
-      body: <>No container runs until it starts. Start the docker service on the <Link className={LINK} to="/control-panel/services">Services page</Link>.</>,
+      body: <>No container runs until it starts. Start the docker service on the <Link className={LINK} to="/control-panel/services">Background Services page</Link>.</>,
     },
     denied: {
       title: "Cortex cannot open Docker's socket",

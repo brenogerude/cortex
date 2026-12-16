@@ -63,7 +63,7 @@ describe("navigation", () => {
       </TelemetryProvider>,
     )
     const labels = within(screen.getByRole("navigation")).getAllByRole("link").map((a) => a.textContent?.trim())
-    expect(labels).toEqual(["System Health", "Disks", "Storage", "Shared Folders", "File Services", "Containers", "Services", "Scheduler", "Backup and Restore", "Network", "Firewall", "Dependencies", "Topology", "Nodes", "Security"])
+    expect(labels).toEqual(["System Health", "Users and Groups", "Dependencies", "Disks", "Storage Pools", "Shared Folders", "File Sharing", "Backup and Restore", "Containers", "Background Services", "Scheduled Tasks", "Connections", "Firewall", "Security", "Nodes", "Topology"])
   })
 })
 

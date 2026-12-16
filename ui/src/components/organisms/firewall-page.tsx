@@ -146,7 +146,7 @@ function RouteDialog({ links, onCancel, onSave }: { links: string[]; onCancel: (
 // FirewallPage is the router's firewall: aliases, ordered rules with their
 // hit counts, one switch per LAN device to isolate it, and static routes.
 // Every change applies at once and is undone unless kept, like the rest of
-// the Network page.
+// the Connections page.
 export function FirewallPage() {
   const [fw, setFw] = useState<FirewallData | null>(null)
   const [gw, setGw] = useState<GatewayData | null>(null)

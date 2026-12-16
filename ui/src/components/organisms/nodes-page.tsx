@@ -549,7 +549,7 @@ export function NodesPage() {
               The master's copy replaces what {restoring?.node} holds now
               ({restoring?.ds.map((d) => `${d.name}: v${d.daemonVersion} -> v${d.copyVersion}`).join(", ")}).
               {restoring?.ds.some((d) => d.module === "network")
-                ? " The router applies it at once and keeps it only when you press Keep on the Network page within 90 s; otherwise it goes back."
+                ? " The router applies it at once and keeps it only when you press Keep on the Connections page within 90 s; otherwise it goes back."
                 : " The backup run history on the service stays as it is."}
             </DialogDescription>
           </DialogHeader>

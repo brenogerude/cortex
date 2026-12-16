@@ -6,6 +6,7 @@ package base
 import (
 	"bytes"
 	"context"
+	"cortex/api/internal/accounts"
 	"cortex/api/internal/pools"
 	"cortex/api/lib/btrfs"
 	"cortex/api/lib/lsblk"
@@ -686,6 +687,22 @@ func newSystem(storage, unit string) (*services.Service, *scheduler.Service) {
 	}
 	return services.New(services.Deps{Run: btrfs.Run, BackupDir: filepath.Join(backups, "units"), Self: unit}),
 		scheduler.New(scheduler.Deps{Run: btrfs.Run, RunInput: cron.RunInput, BackupDir: filepath.Join(backups, "crontabs")})
+}
+
+// newAccounts builds the Users and Groups page. SYSTEM_MOCK=1 (dev only) gives
+// it a made-up machine in memory. An SSH change nobody kept before the last
+// stop is undone now.
+func newAccounts(storage string) *accounts.Service {
+	var d accounts.Deps
+	if env.Bool("SYSTEM_MOCK") {
+		log.Printf("system: SYSTEM_MOCK=1, using fake accounts")
+		d = accounts.NewFake().Deps()
+	} else {
+		d.State = filepath.Join(storage, "ssh-revert.json")
+	}
+	s := accounts.New(d)
+	go s.Recover(context.Background())
+	return s
 }
 
 // newGateway builds the Network page. Its stored config (with the VPN private

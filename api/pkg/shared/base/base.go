@@ -229,11 +229,11 @@ func run(b Binary, setupPath string, d daemonFlags) {
 		httpapi.WithHealth(health.NewSettings(ps), procs.New(procs.Deps{Self: os.Getpid()})),
 		httpapi.WithSystem(newSystem(cfg.StorageDir(), b.Unit)), httpapi.WithDeps(newDeps(func() []string { return instanceModules(master, cl, d) })), httpapi.WithNode(caps),
 	}
-	// Restart or shut down this machine: every core (master or node), on
+	// Restart or shut down this machine, and its accounts: every core (master or node), on
 	// its web UI and on the engine the master reaches; never a module.
 	hostPower := powerOf(&power.Switch{Simulated: mock})
 	if !b.Daemon() {
-		opts = append(opts, httpapi.WithPower(hostPower))
+		opts = append(opts, httpapi.WithPower(hostPower), httpapi.WithAccounts(newAccounts(cfg.StorageDir())))
 	}
 
 	var extraCards []provider.Provider

@@ -15,6 +15,7 @@ import { TopologyPage } from "@/components/organisms/topology-page"
 import { NetworkPage } from "@/components/organisms/network-page"
 import { SchedulerPage } from "@/components/organisms/scheduler-page"
 import { BackupPage } from "@/components/organisms/backup-page"
+import { AccountsPage } from "@/components/organisms/accounts-page"
 import { ServicesPage } from "@/components/organisms/services-page"
 import { SharedFolderPage } from "@/components/organisms/shared-folder-page"
 import { StoragePage } from "@/components/organisms/storage-page"
@@ -119,6 +120,7 @@ function AuthedApp({ skipAuth }: { skipAuth: boolean }) {
           <Route path="file-services" element={<FileServicesPage />} />
           <Route path="shared-folder" element={<SharedFolderPage />} />
           <Route path="containers" element={<ContainersPage />} />
+          <Route path="users" element={<AccountsPage />} />
           <Route path="services" element={<ServicesPage />} />
           <Route path="scheduler" element={<SchedulerPage />} />
           <Route path="backup" element={<BackupPage />} />

@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 
 // SettingRow lays out one setting: a label (+ optional hint) on the left and a
 // control on the right. When both do not fit (a text field on a phone) the
-// control wraps under the label. Used by the File Services SMB panel.
+// control wraps under the label. Used by the File Sharing SMB panel.
 export function SettingRow({
   label,
   hint,

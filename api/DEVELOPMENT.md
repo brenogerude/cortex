@@ -55,10 +55,15 @@ api/                 module cortex/api (this)
     line;
   - Docker (`docker.Fake`), an in-memory engine with two stacks and a
     standalone container (`containers.DemoDeps`);
+  - the Linux accounts, sudo, sshd and Samba (`accounts.FakeHost`);
   - pools mounted under `<storage>/mock-mnt`.
 
-  The Services, Scheduler, Network, Dependencies and Storage pages then work
-  off a server. Never set either flag on a real server.
+  The Users and Groups, Background Services, Scheduled Tasks, Connections,
+  Dependencies and Storage Pools pages then work off a server. Never set either
+  flag on a real server.
+
+`api/internal/accounts/real_test.sh` runs the Users and Groups service with the
+real tools in a throwaway Debian container (Docker needed).
 
 To read a real engine from the tests (read-only, skipped otherwise):
 `DOCKER_TEST_SOCKET=/var/run/docker.sock go test -run TestReal -v ./lib/docker

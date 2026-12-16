@@ -121,7 +121,7 @@ describe("ContainersPage", () => {
 
   it.each([
     { given: "no Docker", engine: { state: "missing" }, says: "Docker is not installed here", link: "Dependencies page" },
-    { given: "a stopped Docker", engine: { state: "stopped" }, says: "Docker is stopped", link: "Services page" },
+    { given: "a stopped Docker", engine: { state: "stopped" }, says: "Docker is stopped", link: "Background Services page" },
     { given: "a refused socket", engine: { state: "denied", error: "the socket belongs to root's group" }, says: "the socket belongs to root's group", link: "" },
   ])("GIVEN $given: WHEN loaded -> THEN it says '$says'", async ({ engine, says, link }) => {
     api.getContainers.mockResolvedValue({ engine, stacks: [], containers: [] })

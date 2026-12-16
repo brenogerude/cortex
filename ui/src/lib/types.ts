@@ -2,6 +2,170 @@
 // Regenerate with `make types` (from api/). Source: cortex/api/internal/types.
 
 //////////
+// source: accounts.go
+/*
+internal/types/accounts.go - the Users and Groups page: the Linux accounts
+of one machine, what each may do (sudo, SSH, Cortex, Samba) and its groups.
+*/
+
+/**
+ * SSHAccess is how an account may enter over SSH: not at all, with a key
+ * only, or with a password as well as a key.
+ */
+export type SSHAccess = string;
+export const SSHOff: SSHAccess = "off";
+export const SSHKeyOnly: SSHAccess = "key";
+export const SSHPassword: SSHAccess = "password";
+/**
+ * SSHKey is one public key in an account's authorized_keys. Restricted marks
+ * a line with options (a forced command, an address), which Cortex shows but
+ * never writes.
+ */
+export interface SSHKey {
+  type: string;
+  bits: number /* int */;
+  comment: string;
+  fingerprint: string;
+  restricted: boolean;
+}
+/**
+ * PasswordState is what /etc/shadow says of a password, never the hash:
+ * set, locked (kept but refused), none (nothing to type) or empty (anyone
+ * gets in without one).
+ */
+export type PasswordState = string;
+export const PasswordSet: PasswordState = "set";
+export const PasswordLocked: PasswordState = "locked";
+export const PasswordNone: PasswordState = "none";
+export const PasswordEmpty: PasswordState = "empty";
+/**
+ * AccountUser is one Linux account. Groups holds every group it is in, its
+ * primary one included. Admin means it can run anything as root. System marks
+ * a package's account, shown only. Protected, when set, says why it can be
+ * neither changed nor removed. KeysError says why its keys cannot be read.
+ */
+export interface AccountUser {
+  name: string;
+  uid: number /* int */;
+  fullName: string;
+  home: string;
+  shell: string;
+  primaryGroup: string;
+  groups: string[];
+  password: PasswordState;
+  disabled: boolean;
+  admin: boolean;
+  sudoNoPassword: boolean;
+  cortex: boolean;
+  ssh: SSHAccess;
+  keys: SSHKey[];
+  keysError: string;
+  samba: boolean;
+  system: boolean;
+  protected: string;
+  self: boolean;
+}
+/**
+ * AccountGroup is one Linux group. Members are the accounts listed in it,
+ * Primary the ones it is the main group of. Note says what being in it
+ * grants, when that is not obvious. Protected, when set, says why it cannot
+ * be removed.
+ */
+export interface AccountGroup {
+  name: string;
+  gid: number /* int */;
+  members: string[];
+  primary: string[];
+  system: boolean;
+  note: string;
+  protected: string;
+}
+/**
+ * SSHState is the SSH server as the page sees it. Managed means Cortex's own
+ * list says who may enter; before that, every account with a login shell and
+ * a credential may. Foreign, when set, says why Cortex leaves the list alone.
+ */
+export interface SSHState {
+  installed: boolean;
+  managed: boolean;
+  foreign: string;
+  pending?: PendingChange;
+}
+/**
+ * AccountsData is the Users and Groups page.
+ */
+export interface AccountsData {
+  users: AccountUser[];
+  groups: AccountGroup[];
+  shells: string[];
+  adminGroup: string;
+  loginGroup: string;
+  ssh: SSHState;
+  samba: boolean;
+}
+/**
+ * NewAccount is the body of POST /api/accounts/users. Password empty creates
+ * an account with none; Keys is the text of one or more public keys.
+ */
+export interface NewAccount {
+  name: string;
+  fullName: string;
+  shell: string;
+  groups: string[];
+  password: string;
+  ssh: SSHAccess;
+  keys: string;
+}
+/**
+ * AccountChange is the body of PUT /api/accounts/users/:name: only the fields
+ * that are set change. Groups is the whole list, without the primary one.
+ */
+export interface AccountChange {
+  fullName?: string;
+  shell?: string;
+  groups?: string[];
+  sudoNoPassword?: boolean;
+  disabled?: boolean;
+}
+/**
+ * AccountPassword is the body of the password routes.
+ */
+export interface AccountPassword {
+  password: string;
+}
+/**
+ * AccountLock is the body of PUT /api/accounts/users/:name/lock.
+ */
+export interface AccountLock {
+  locked: boolean;
+}
+/**
+ * AccountSSH is the body of PUT /api/accounts/users/:name/ssh.
+ */
+export interface AccountSSH {
+  access: SSHAccess;
+}
+/**
+ * AccountKeys is the body of POST /api/accounts/users/:name/keys.
+ */
+export interface AccountKeys {
+  keys: string;
+}
+/**
+ * NewGroup is the body of POST /api/accounts/groups.
+ */
+export interface NewGroup {
+  name: string;
+  members: string[];
+}
+/**
+ * GroupMembers is the body of PUT /api/accounts/groups/:name.
+ */
+export interface GroupMembers {
+  members: string[];
+}
+
+//////////
 // source: agents.go
 /*
 internal/types/agents.go

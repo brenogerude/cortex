@@ -60,7 +60,7 @@ export const MODULES: Record<string, { label: string; features: string[] }> = {
   },
   storage: {
     label: "Storage module",
-    features: ["Btrfs pools and bays", "Scrubs", "Snapshots", "Shared folders", "File services (SMB)", "Backup and restore"],
+    features: ["Btrfs pools and bays", "Scrubs", "Snapshots", "Shared folders", "File sharing (SMB)", "Backup and restore"],
   },
   containers: {
     label: "Containers module",
@@ -111,6 +111,7 @@ export const SECTION_SCOPE: Record<string, string> = {
   services: "core",
   scheduler: "core",
   dependencies: "core",
+  users: "core",
   containers: "containers",
   storage: "storage",
   "shared-folder": "storage",

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { SECTIONS } from "@/lib/sections"
 import type { NodeInfo, NodeSummary, ResourceSnapshot } from "@/lib/types"
 
 const api = vi.hoisted(() => ({ getNode: vi.fn(), getNodes: vi.fn(), getNodeState: vi.fn(), setTargetNode: vi.fn() }))
@@ -75,19 +76,19 @@ const master = (net: boolean, sto: boolean): NodeInfo => ({
 describe("ControlPanelShell on a node", () => {
   const testCases: { given: string; when: string; then: string; node: NodeInfo; nodes: NodeSummary[]; path: string; show: string; nav: [string, string][] }[] = [
     {
-      given: "a master whose daemons run", when: "Network is open", then: "the page shows, no banner",
+      given: "a master whose daemons run", when: "Connections is open", then: "the page shows, no banner",
       node: master(true, true), nodes: [self, networkd, storaged],
       path: "/control-panel/network", show: "network page", nav: [],
     },
     {
-      given: "a master whose network daemon is stopped", when: "Network is open", then: "the host network shows, a degraded chip in the context bar",
+      given: "a master whose network daemon is stopped", when: "Connections is open", then: "the host network shows, a degraded chip in the context bar",
       node: master(false, true), nodes: [self, off(networkd), storaged],
-      path: "/control-panel/network", show: "degraded-chip", nav: [["Network", "basic"]],
+      path: "/control-panel/network", show: "degraded-chip", nav: [["Connections", "basic"]],
     },
     {
-      given: "a master whose storage daemon is stopped", when: "Storage is open", then: "a calm stopped notice replaces the page",
+      given: "a master whose storage daemon is stopped", when: "Storage Pools is open", then: "a calm stopped notice replaces the page",
       node: master(true, false), nodes: [self, networkd, off(storaged)],
-      path: "/control-panel/storage", show: "stopped-notice", nav: [["Storage", "disabled"], ["Backup", "disabled"]],
+      path: "/control-panel/storage", show: "stopped-notice", nav: [["Storage Pools", "disabled"], ["Backup", "disabled"]],
     },
     {
       given: "a master with no storage module anywhere", when: "Backup is open", then: "the Storage module card, Backup greyed out as missing",
@@ -124,7 +125,7 @@ describe("ControlPanelShell on a node", () => {
     for (const [section, tag] of nav) {
       const el = within(screen.getByRole("navigation")).getAllByRole("link").find((a) => (a.textContent ?? "").startsWith(section))
       expect(el?.getAttribute("aria-disabled") === "true").toBe(tag === "missing" || tag === "disabled")
-      expect(el?.getAttribute("href") ?? null).toBe(tag === "missing" || tag === "disabled" ? null : `/control-panel/${section.toLowerCase()}`)
+      expect(el?.getAttribute("href") ?? null).toBe(tag === "missing" || tag === "disabled" ? null : `/control-panel/${SECTIONS.find((s) => s.label === section)?.to}`)
     }
     if (node.role === "agent") {
       expect(links.some((l) => l.startsWith("Backup"))).toBe(false)
@@ -137,11 +138,11 @@ const router = summary("gw", { host: "192.168.1.2", hostname: "router", baseline
 
 describe("ControlPanelShell node selector", () => {
   const testCases = [
-    { given: "the master host and a gateway node", when: "Network is open", then: "both hosts are offered, the master's picked", path: "/control-panel/network",
+    { given: "the master host and a gateway node", when: "Connections is open", then: "both hosts are offered, the master's picked", path: "/control-panel/network",
       nodes: [self, networkd, storaged, router], want: ["nas (Master Node)", "router (Gateway Node)"], picked: "nas" },
     { given: "the master host and a gateway node", when: "Backup is open", then: "only the master's host stores: the picker is fixed on it", path: "/control-panel/backup",
       nodes: [self, networkd, storaged, router], want: [], picked: "nas (Master Node)", page: "backup page" },
-    { given: "a single machine", when: "Network is open", then: "the picker is fixed on it, its page shows", path: "/control-panel/network",
+    { given: "a single machine", when: "Connections is open", then: "the picker is fixed on it, its page shows", path: "/control-panel/network",
       nodes: [self, networkd, storaged], want: [], picked: "nas (Master Node)", page: "network page" },
   ]
   it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ path, nodes, want, picked, page }) => {

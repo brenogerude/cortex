@@ -532,3 +532,36 @@ func TestSessionsFor(t *testing.T) {
 		t.Run(title(tc.given, tc.when, tc.then), func(t *testing.T) { tc.check(t, m.SessionsFor(c)) })
 	}
 }
+
+func TestRevokeUser(t *testing.T) {
+	testCases := []struct {
+		given, when, then string
+		spare             bool
+		want              [3]int // alice here, alice elsewhere, bob
+	}{
+		{"alice in two browsers and bob", "alice is revoked", "both of hers end, bob stays", false, [3]int{401, 401, 200}},
+		{"alice in two browsers and bob", "alice changes her own password", "only the other one ends", true, [3]int{200, 401, 200}},
+	}
+	for _, tc := range testCases {
+		t.Run(title(tc.given, tc.when, tc.then), func(t *testing.T) {
+			m, err := Open(t.TempDir(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			here, _ := m.Issue("alice", true, "")
+			there, _ := m.Issue("alice", true, "")
+			bob, _ := m.Issue("bob", true, "")
+			var c *gin.Context
+			if tc.spare {
+				c = plainReq()
+				c.Request.AddCookie(&http.Cookie{Name: cookieName, Value: here})
+			}
+			m.RevokeUser("alice", c)
+			for i, tok := range []string{here, there, bob} {
+				if w := call(m, http.MethodGet, "/api/x", tok); w.Code != tc.want[i] {
+					t.Fatalf("session %d: %d, want %d", i, w.Code, tc.want[i])
+				}
+			}
+		})
+	}
+}

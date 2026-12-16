@@ -404,6 +404,24 @@ func (m *Manager) RevokeAll() {
 	m.mu.Unlock()
 }
 
+// RevokeUser ends every session of one account, sparing the request's own
+// when c is given (its user just changed their own password).
+func (m *Manager) RevokeUser(user string, c *gin.Context) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.loadLocked()
+	spare := ""
+	if c != nil {
+		_, spare, _ = m.currentLocked(c)
+	}
+	for k, s := range m.sess {
+		if s.User == user && k != spare {
+			delete(m.sess, k)
+		}
+	}
+	m.saveLocked()
+}
+
 // SessionsFor lists the live sessions, newest first, marking the request's own.
 func (m *Manager) SessionsFor(c *gin.Context) []SessionInfo {
 	m.mu.Lock()

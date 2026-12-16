@@ -48,6 +48,7 @@ func New(st *store.Store, am *auth.Manager, ps *persist.Store, spa fs.FS, opts .
 	registerShares(api, h)
 	registerHealth(api, h)
 	registerSystem(api, h)
+	registerAccounts(api, h)
 	registerGateway(api, h)
 	registerDeps(api, h)
 	registerBackup(api, h)

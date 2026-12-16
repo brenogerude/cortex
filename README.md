@@ -27,20 +27,21 @@ the header picks which machine you are looking at.
 | Page | What it does |
 | --- | --- |
 | System Health | live CPU, memory, temperature, network and disk I/O; process list with kill; health thresholds; restart and shutdown |
-| Storage | btrfs pools (create, add disks, convert profile, mount, lock, delete), snapshots, scrub and its schedule, mounts (mount, remount, unmount, fstab) |
-| Disks | bays and disks: SMART, temperature, spindown and power policy, SATA link speed cap, command timeout, locate, USB bridge mode (UAS or usb-storage), bay power, kernel storage events |
-| File Services | Samba global settings and the smbd/nmbd daemons |
-| Shared Folders | SMB shares: path, access, users, custom parameters, with the dangerous ones refused |
-| Containers | Docker containers and Compose stacks, live: state and what needs a look, CPU, memory, network and disk; start, stop, restart, kill and remove; logs of a container or a whole stack; a terminal. Stacks from a `compose.yaml` and `.env`, checked before the deploy, with history; import from Portainer. Images, volumes, networks and private registries. Newer images with a way back, btrfs snapshots before a deploy, port reach and limits, and a notice when a container keeps crashing. Moving a stack, some of its services or a container to another machine, with the files you pick: it picks the ports there, and goes from the first machine once it runs on the second |
-| Services | systemd services: start, stop, restart, enable, disable, create and delete; essential units are protected |
-| Scheduler | cron jobs from user crontabs and /etc/crontab, plus systemd timers |
-| Backup | rsync jobs between pools on a schedule, paced so the disks and the USB bus stay usable; runs survive a Cortex restart; browse and restore |
-| Network | turns a server into a router: WAN and LAN ports, DHCP and DNS (dnsmasq, with a container such as AdGuard as its upstream, followed by name, and a backup), reservations, clients, VPN clients (containers or WireGuard configs, several container ones at once) for the whole LAN or one device each, mDNS name, USB NIC mode switch, and auto-heal of the setup |
-| Firewall | forwarding rules for the traffic the router passes |
+| Users and Groups | the Linux accounts: create, disable and remove; password set or locked; administrator, with or without a sudo password; who enters over SSH and how, and their public keys; who signs in to Cortex; Samba passwords; groups and members |
 | Dependencies | the apt packages Cortex relies on: install, uninstall, live output |
-| Topology | a live map of the machines and their links |
-| Nodes | join a new machine with one command, rename, update, restart, shut down, and choose which daemons each node runs |
+| Disks | bays and disks: SMART, temperature, spindown and power policy, SATA link speed cap, command timeout, locate, USB bridge mode (UAS or usb-storage), bay power, kernel storage events |
+| Storage Pools | btrfs pools (create, add disks, convert profile, mount, lock, delete), snapshots, scrub and its schedule, mounts (mount, remount, unmount, fstab) |
+| Shared Folders | SMB shares: path, access, users, custom parameters, with the dangerous ones refused |
+| File Sharing | Samba global settings and the smbd/nmbd daemons |
+| Backup and Restore | rsync jobs between pools on a schedule, paced so the disks and the USB bus stay usable; runs survive a Cortex restart; browse and restore |
+| Containers | Docker containers and Compose stacks, live: state and what needs a look, CPU, memory, network and disk; start, stop, restart, kill and remove; logs of a container or a whole stack; a terminal. Stacks from a `compose.yaml` and `.env`, checked before the deploy, with history; import from Portainer. Images, volumes, networks and private registries. Newer images with a way back, btrfs snapshots before a deploy, port reach and limits, and a notice when a container keeps crashing. Moving a stack, some of its services or a container to another machine, with the files you pick: it picks the ports there, and goes from the first machine once it runs on the second |
+| Background Services | systemd services: start, stop, restart, enable, disable, create and delete; essential units are protected |
+| Scheduled Tasks | cron jobs from user crontabs and /etc/crontab, plus systemd timers |
+| Connections | turns a server into a router: WAN and LAN ports, DHCP and DNS (dnsmasq, with a container such as AdGuard as its upstream, followed by name, and a backup), reservations, clients, VPN clients (containers or WireGuard configs, several container ones at once) for the whole LAN or one device each, mDNS name, USB NIC mode switch, and auto-heal of the setup |
+| Firewall | forwarding rules for the traffic the router passes |
 | Security | HTTPS mode and certificate, trusted proxies, sessions |
+| Nodes | join a new machine with one command, rename, update, restart, shut down, and choose which daemons each node runs |
+| Topology | a live map of the machines and their links |
 
 Changes go through the UI and are stored by Cortex, so a reinstall with the
 same disks re-applies them. Anything that rewrites a system file keeps a backup
@@ -66,7 +67,8 @@ degraded, red unhealthy).
 ![System Health](.github/screenshots/system-health.png)
 
 Cmd+K (or `/`) opens one palette on every screen. It searches page names and
-keywords, so "smb" or "sftp" lands on File Services and "cron" on Scheduler.
+keywords, so "smb" or "sftp" lands on File Sharing and "cron" on Scheduled
+Tasks.
 Pages a node cannot serve stay listed, dimmed, with the reason.
 
 ![Command palette](.github/screenshots/command-palette.png)

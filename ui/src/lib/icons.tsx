@@ -56,6 +56,8 @@ import {
   LoaderCircle,
   Lock,
   User,
+  Users,
+  KeyRound,
   Eye,
   EyeOff,
   LogOut,
@@ -184,3 +186,5 @@ export const RestartIcon = RotateCcw
 export const FileTextIcon = FileText
 export const FilterIcon = ListFilter
 export const CloseIcon = X
+export const UsersIcon = Users
+export const KeyIcon = KeyRound

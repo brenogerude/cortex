@@ -2,7 +2,7 @@
 // word has to match the item somewhere: its name first, then its keywords
 // (the protocols, tools and terms its page deals with), then its hint (the
 // group). The best field each word hits decides its points, so "smb" finds
-// File Services through its keyword while "file" still ranks the page whose
+// File Sharing through its keyword while "file" still ranks the page whose
 // name starts with it above one that only mentions it.
 
 export interface Searchable {

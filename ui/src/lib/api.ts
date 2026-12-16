@@ -1,5 +1,6 @@
 import { track } from "@/lib/pending"
 import type {
+  AccountChange, AccountsData, NewAccount, NewGroup, SSHAccess,
   JoinRequest,
   JoinTicket,
   NodeUpdate,
@@ -689,6 +690,40 @@ export async function getServiceDetail(name: string): Promise<ServiceDetail> {
   if (!res.ok) throw await errorOf(res, `service ${name}`)
   return (await res.json()) as ServiceDetail
 }
+
+// --- Users and groups ---
+// As above: every answer carries the fresh accounts.
+export class AccountsError extends Error {
+  readonly data?: AccountsData
+  constructor(message: string, data?: AccountsData) {
+    super(message)
+    this.data = data
+  }
+}
+async function accountsCall(method: string, path: string, body?: unknown): Promise<AccountsData> {
+  const res = await send(method, `/api/accounts${path}`, body)
+  const b = (await res.json().catch(() => ({}))) as { accounts?: AccountsData; error?: string }
+  if (!res.ok || !b.accounts) throw new AccountsError(b.error ?? `${method} /api/accounts${path}: ${res.status}`, b.accounts)
+  return b.accounts
+}
+const userPath = (name: string, rest = "") => `/users/${encodeURIComponent(name)}${rest}`
+export const getAccounts = () => accountsCall("GET", "")
+export const createUser = (u: NewAccount) => accountsCall("POST", "/users", u)
+export const changeUser = (name: string, c: AccountChange) => accountsCall("PUT", userPath(name), c)
+export const deleteUser = (name: string, home: boolean) => accountsCall("DELETE", userPath(name, home ? "?home=1" : ""))
+export const setUserPassword = (name: string, password: string) => accountsCall("PUT", userPath(name, "/password"), { password })
+export const lockUserPassword = (name: string, locked: boolean) => accountsCall("PUT", userPath(name, "/lock"), { locked })
+export const setUserSSH = (name: string, access: SSHAccess) => accountsCall("PUT", userPath(name, "/ssh"), { access })
+export const addUserKeys = (name: string, keys: string) => accountsCall("POST", userPath(name, "/keys"), { keys })
+export const removeUserKey = (name: string, fingerprint: string) =>
+  accountsCall("DELETE", userPath(name, `/keys?fingerprint=${encodeURIComponent(fingerprint)}`))
+export const setUserSamba = (name: string, password: string) => accountsCall("PUT", userPath(name, "/samba"), { password })
+export const removeUserSamba = (name: string) => accountsCall("DELETE", userPath(name, "/samba"))
+export const confirmSSH = () => accountsCall("POST", "/ssh/confirm")
+export const revertSSH = () => accountsCall("POST", "/ssh/revert")
+export const createGroup = (g: NewGroup) => accountsCall("POST", "/groups", g)
+export const setGroupMembers = (name: string, members: string[]) => accountsCall("PUT", `/groups/${encodeURIComponent(name)}`, { members })
+export const deleteGroup = (name: string) => accountsCall("DELETE", `/groups/${encodeURIComponent(name)}`)
 
 // --- Scheduler (cron + timers) ---
 export class SchedulerError extends Error {

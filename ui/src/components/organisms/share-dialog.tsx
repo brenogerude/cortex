@@ -174,7 +174,7 @@ export function ShareDialog({
             <SettingRow label="Visible when browsing" hint="browseable: off hides it from the share list; it still opens by name." htmlFor="share-browse">
               <ToggleSwitch id="share-browse" checked={s.browseable} onChange={(v) => set("browseable", v)} />
             </SettingRow>
-            <SettingRow label="Guest access" hint="guest ok: connect without a password (needs guest mapping in File Services)." htmlFor="share-guest">
+            <SettingRow label="Guest access" hint="guest ok: connect without a password (needs guest mapping in File Sharing)." htmlFor="share-guest">
               <ToggleSwitch id="share-guest" checked={s.guestOk} onChange={(v) => set("guestOk", v)} />
             </SettingRow>
             <div className="flex flex-col gap-1.5">

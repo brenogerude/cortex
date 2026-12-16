@@ -15,6 +15,7 @@ import {
   ServicesIcon,
   ShareIcon,
   ShieldIcon,
+  UsersIcon,
   type IconGlyph,
 } from "@/lib/icons"
 
@@ -30,23 +31,25 @@ export interface Section {
 }
 
 // SECTIONS are the Control Panel sections: they drive its sidebar, in this
-// exact order, under their group heading, and the command palette.
+// exact order, under their group heading, and the command palette. No group
+// shares its name with a page, so a name always means one thing.
 // `to` is relative to /control-panel. `hue` picks the section's glyph tile
 // color.
 export const SECTIONS: Section[] = [
   { to: "system-health", label: "System Health", icon: DashboardSpeedIcon, hue: "purple", group: "System", keywords: ["CPU", "Memory", "RAM", "GPU", "Temperature", "Load", "Uptime", "Accelerator", "Monitoring"] },
-  { to: "disks", label: "Disks", icon: HardDriveIcon, hue: "ink", group: "Storage", keywords: ["SMART", "Drive", "HDD", "SSD", "NVMe", "Partition", "Format", "Wipe"] },
-  { to: "storage", label: "Storage", icon: DatabaseIcon, hue: "blue", group: "Storage", keywords: ["Btrfs", "Pool", "RAID", "Volume", "Filesystem", "Snapshot", "Capacity"] },
-  { to: "shared-folder", label: "Shared Folders", icon: FolderSharedIcon, hue: "green", group: "Storage", keywords: ["Share", "Folder", "Permissions", "Access"] },
-  { to: "file-services", label: "File Services", icon: ShareIcon, hue: "orange", group: "Storage", keywords: ["SMB", "Samba", "CIFS", "SFTP", "FTP", "NFS", "WebDAV", "AFP", "Time Machine", "File sharing", "Windows share"] },
-  { to: "containers", label: "Containers", icon: ContainerIcon, hue: "blue", group: "Services", keywords: ["Docker", "Compose", "Stack", "Image", "Portainer", "App", "Port"] },
-  { to: "services", label: "Services", icon: ServicesIcon, hue: "orange", group: "Services", keywords: ["systemd", "Unit", "Daemon", "SSH", "Start", "Stop", "Restart", "Process"] },
-  { to: "scheduler", label: "Scheduler", icon: SchedulerIcon, hue: "purple", group: "Services", keywords: ["Cron", "Crontab", "Timer", "Job", "Task", "Schedule"] },
-  { to: "backup", label: "Backup and Restore", icon: BackupIcon, hue: "green", group: "Services", keywords: ["rsync", "Restore", "Snapshot", "Sync", "Archive", "Copy"] },
-  { to: "network", label: "Network", icon: GlobalIcon, hue: "blue", group: "Network", keywords: ["IP", "DHCP", "DNS", "Gateway", "Route", "Interface", "Ethernet", "Bridge", "VPN", "WireGuard", "Hostname"] },
+  { to: "users", label: "Users and Groups", icon: UsersIcon, hue: "pink", group: "System", keywords: ["User", "Group", "Account", "Password", "sudo", "Admin", "root", "SSH", "SSH key", "authorized_keys", "Login", "Permissions"] },
+  { to: "dependencies", label: "Dependencies", icon: PackageIcon, hue: "ink", group: "System", keywords: ["Package", "Module", "Install", "Update", "Upgrade"] },
+  { to: "disks", label: "Disks", icon: HardDriveIcon, hue: "ink", group: "Files", keywords: ["SMART", "Drive", "HDD", "SSD", "NVMe", "Partition", "Format", "Wipe"] },
+  { to: "storage", label: "Storage Pools", icon: DatabaseIcon, hue: "blue", group: "Files", keywords: ["Btrfs", "Pool", "RAID", "Volume", "Filesystem", "Snapshot", "Capacity", "Storage"] },
+  { to: "shared-folder", label: "Shared Folders", icon: FolderSharedIcon, hue: "green", group: "Files", keywords: ["Share", "Folder", "Permissions", "Access"] },
+  { to: "file-services", label: "File Sharing", icon: ShareIcon, hue: "orange", group: "Files", keywords: ["SMB", "Samba", "CIFS", "SFTP", "FTP", "NFS", "WebDAV", "AFP", "Time Machine", "File sharing", "Windows share"] },
+  { to: "backup", label: "Backup and Restore", icon: BackupIcon, hue: "green", group: "Files", keywords: ["rsync", "Restore", "Snapshot", "Sync", "Archive", "Copy"] },
+  { to: "containers", label: "Containers", icon: ContainerIcon, hue: "blue", group: "Apps and Tasks", keywords: ["Docker", "Compose", "Stack", "Image", "Portainer", "App", "Port"] },
+  { to: "services", label: "Background Services", icon: ServicesIcon, hue: "orange", group: "Apps and Tasks", keywords: ["systemd", "Service", "Unit", "Daemon", "SSH", "Start", "Stop", "Restart", "Process"] },
+  { to: "scheduler", label: "Scheduled Tasks", icon: SchedulerIcon, hue: "purple", group: "Apps and Tasks", keywords: ["Scheduler", "Cron", "Crontab", "Timer", "Job", "Task", "Schedule"] },
+  { to: "network", label: "Connections", icon: GlobalIcon, hue: "blue", group: "Network", keywords: ["LAN", "IP", "DHCP", "DNS", "Gateway", "Route", "Interface", "Ethernet", "Bridge", "VPN", "WireGuard", "Hostname"] },
   { to: "firewall", label: "Firewall", icon: LockIcon, hue: "pink", group: "Network", keywords: ["Port", "iptables", "nftables", "Rule", "NAT", "Forward", "Allow", "Block"] },
-  { to: "dependencies", label: "Dependencies", icon: PackageIcon, hue: "ink", group: "Cluster", keywords: ["Package", "Module", "Install", "Update", "Upgrade"] },
-  { to: "topology", label: "Topology", icon: NetworkIcon, hue: "purple", group: "Cluster", keywords: ["Map", "Link", "Latency", "Graph", "Cluster"] },
+  { to: "security", label: "Security", icon: ShieldIcon, hue: "green", group: "Network", keywords: ["Certificate", "TLS", "SSL", "HTTPS", "Session", "Login", "Token"] },
   { to: "nodes", label: "Nodes", icon: ServerStackIcon, hue: "blue", group: "Cluster", keywords: ["Node", "Master", "Worker", "Cluster", "Join", "Pair"] },
-  { to: "security", label: "Security", icon: ShieldIcon, hue: "green", group: "Cluster", keywords: ["Certificate", "TLS", "SSL", "HTTPS", "Password", "User", "Login", "Token"] },
+  { to: "topology", label: "Topology", icon: NetworkIcon, hue: "purple", group: "Cluster", keywords: ["Map", "Link", "Latency", "Graph", "Cluster"] },
 ]

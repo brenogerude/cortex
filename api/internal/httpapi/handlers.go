@@ -34,6 +34,7 @@ type handlers struct {
 	procs        ProcessService
 	services     ServicesService
 	scheduler    SchedulerService
+	accounts     AccountsService
 	gateway      GatewayService
 	deps         DepsService
 	backup       BackupService

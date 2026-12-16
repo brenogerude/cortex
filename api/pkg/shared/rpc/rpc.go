@@ -186,6 +186,11 @@ type AttachFrame struct {
 	Cols int    `json:"cols,omitempty"`
 	Rows int    `json:"rows,omitempty"`
 	End  string `json:"end,omitempty"`
+	// Note is a word between the two daemons of a copy, beside its bytes.
+	Note json.RawMessage `json:"note,omitempty"`
+	// Raw sends Data alone and as it is, not as JSON: a copy of many files.
+	// Only for an agent known to understand it.
+	Raw bool `json:"-"`
 }
 
 // AttachStream is either side of an Attach call.
@@ -224,9 +229,25 @@ func Attached(ctx context.Context) AttachStream {
 // codec carries the messages as JSON (content-subtype "json").
 type codec struct{}
 
-func (codec) Marshal(v any) ([]byte, error)   { return json.Marshal(v) }
-func (codec) Unmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
-func (codec) Name() string                    { return "json" }
+func (codec) Marshal(v any) ([]byte, error) {
+	if f, ok := v.(*AttachFrame); ok && f.Raw {
+		return append([]byte{rawFrame}, f.Data...), nil
+	}
+	return json.Marshal(v)
+}
+
+func (codec) Unmarshal(b []byte, v any) error {
+	if f, ok := v.(*AttachFrame); ok && len(b) > 0 && b[0] == rawFrame {
+		f.Data, f.Raw = b[1:], true
+		return nil
+	}
+	return json.Unmarshal(b, v)
+}
+
+func (codec) Name() string { return "json" }
+
+// rawFrame starts an AttachFrame that is only data; JSON never starts so.
+const rawFrame = 0
 
 func init() { encoding.RegisterCodec(codec{}) }
 

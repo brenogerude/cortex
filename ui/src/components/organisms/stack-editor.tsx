@@ -45,7 +45,7 @@ function EnvTableRow({ r, onSet, onRemove }: { r: EnvRow; onSet: (name: string, 
 }
 
 // EnvEditor shows the .env file as a table, or as text to paste into.
-function EnvEditor({ text, onChange }: { text: string; onChange: (v: string) => void }) {
+export function EnvEditor({ text, onChange }: { text: string; onChange: (v: string) => void }) {
   const [asText, setAsText] = useState(false)
   const [name, setName] = useState("")
   const [value, setValue] = useState("")
@@ -91,10 +91,13 @@ function EnvEditor({ text, onChange }: { text: string; onChange: (v: string) => 
 // NoteList is what to know about a stack's files.
 export function NoteList({ notes }: { notes: StackNote[] }) {
   if (notes.length === 0) return null
+  // Two ports can have the same thing said of them: it is said once. The
+  // text is the key, and React leaves rows behind when a key comes twice.
+  const once = new Map(notes.map((n) => [`${n.service}${n.text}`, n]))
   return (
     <ul className="flex flex-col gap-1.5 well px-3.5 py-3 text-xs">
-      {notes.map((n) => (
-        <li key={`${n.service}${n.text}`} className={cn("flex gap-2", n.stop ? "text-danger" : "text-foreground")}>
+      {[...once].map(([key, n]) => (
+        <li key={key} className={cn("flex gap-2", n.stop ? "text-danger" : "text-foreground")}>
           <Icon icon={AlertIcon} size={14} className={cn("mt-px shrink-0", !n.stop && "text-warning")} />
           <span className="min-w-0 break-words">{n.service && <b className="font-medium">{n.service} </b>}{n.text}</span>
         </li>

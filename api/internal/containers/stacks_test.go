@@ -18,10 +18,10 @@ import (
 
 func demoService(t *testing.T) *Service {
 	t.Helper()
-	old := demoPace
-	demoPace = 0
-	t.Cleanup(func() { demoPace = old })
-	return New(DemoDeps(t.TempDir()))
+	old := DemoPace
+	DemoPace = 0
+	t.Cleanup(func() { DemoPace = old })
+	return New(DemoDeps(t.TempDir(), false))
 }
 
 // finish follows a stack's job to its end.

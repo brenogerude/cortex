@@ -63,6 +63,7 @@ type ContainersService interface {
 	RemoveRegistry(host, from string) error
 	Terminal(ctx context.Context, id string, sh containers.Shell, from string, con containers.Console) error
 	Logs(ctx context.Context, ids []string, tail int, emit func(types.ContainerLogs)) error
+	MovingService
 }
 
 // WithContainers mounts the Containers routes.
@@ -123,6 +124,7 @@ func registerContainers(api *gin.RouterGroup, h *handlers) {
 		respondStack(c, v, err)
 	})
 	registerThings(api, s)
+	registerMoving(api, s)
 	stack := api.Group("/containers/stacks/:name")
 	stack.GET("/proposal", func(c *gin.Context) {
 		v, err := s.Propose(c.Request.Context(), c.Param("name"))

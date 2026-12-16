@@ -43,6 +43,7 @@ func New(st *store.Store, am *auth.Manager, ps *persist.Store, spa fs.FS, opts .
 	registerPools(api, h)
 	registerStorage(api, h)
 	registerContainers(api, h)
+	registerMoves(api, h)
 	registerSmb(api, h)
 	registerShares(api, h)
 	registerHealth(api, h)

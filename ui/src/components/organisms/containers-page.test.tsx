@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({ getContainers: vi.fn(), getContainer: vi.fn(), g
   readPortainer: vi.fn(), proposeStack: vi.fn(), proposeContainer: vi.fn(), adoptStack: vi.fn(),
   getImages: vi.fn(), getVolumes: vi.fn(), getVolumeSizes: vi.fn(), getNetworks: vi.fn(), getRegistries: vi.fn(), removeThing: vi.fn(), pullImage: vi.fn(), openPullJob: vi.fn(),
   createVolume: vi.fn(), createNetwork: vi.fn(), addRegistry: vi.fn(), removeRegistry: vi.fn(),
+  getMoves: vi.fn(), lookMove: vi.fn(), sizeMove: vi.fn(), checkMove: vi.fn(), findPointers: vi.fn(), startMove: vi.fn(), actMove: vi.fn(), forgetMove: vi.fn(),
+  getFoldersOf: vi.fn(), stopForward: vi.fn(), getTargetNode: vi.fn(() => "old"),
   tuneStack: vi.fn(), checkUpdates: vi.fn(), updateStack: vi.fn(), goBackStack: vi.fn(),
 }))
 const terminal = vi.hoisted(() => ({ props: null as null | { id: string; user: string; onEnd: (why: string) => void } }))
@@ -56,6 +58,7 @@ describe("ContainersPage", () => {
     api.getContainerSize.mockReset().mockResolvedValue({ written: 10, total: 2048 })
     api.getContainerActivity.mockReset().mockResolvedValue({ events: [{ at: new Date().toISOString(), action: "stop", name: "jellyfin", stack: "media", from: "10.42.0.7", error: "it hangs" }] })
     for (const f of [api.actContainer, api.actStack, api.protectContainer]) f.mockReset().mockResolvedValue(undefined)
+    api.getMoves.mockReset().mockResolvedValue(null)
     api.openContainerLogs.mockReset()
     api.openContainersStream.mockReset().mockImplementation((h: Stream) => {
       stream = h

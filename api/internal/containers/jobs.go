@@ -79,6 +79,13 @@ func (s *Service) begin(stack, action, from string) (*job, error) {
 
 // Deploy checks d, keeps it as the stack's files and starts deploying it.
 func (s *Service) Deploy(ctx context.Context, d types.StackDraft, from string) (types.StackJob, error) {
+	if err := s.atRest(d.Name, d.Replaces, "deploy"); err != nil {
+		return types.StackJob{}, err
+	}
+	return s.deploy(ctx, d, from)
+}
+
+func (s *Service) deploy(ctx context.Context, d types.StackDraft, from string) (types.StackJob, error) {
 	c, dr, err := s.check(ctx, d)
 	if err != nil {
 		return types.StackJob{}, err
@@ -147,6 +154,13 @@ func takeOver(argv []string, stack, old string) []string {
 // RemoveStack takes a stack down: its containers and networks, and what opts
 // asks for. It needs no Compose file, so it works on any stack.
 func (s *Service) RemoveStack(ctx context.Context, stack string, opts types.StackRemoval, from string) (types.StackJob, error) {
+	if err := s.atRest(stack, "", "remove"); err != nil {
+		return types.StackJob{}, err
+	}
+	return s.removeStack(ctx, stack, opts, from)
+}
+
+func (s *Service) removeStack(ctx context.Context, stack string, opts types.StackRemoval, from string) (types.StackJob, error) {
 	if err := s.readable(ctx); err != nil {
 		return types.StackJob{}, err
 	}
@@ -276,6 +290,19 @@ func (s *Service) Resume() {
 			s.run(j, nil, secretValues(vars...), nil)
 		}()
 	}
+}
+
+// JobNow is a stack's last job and the end of what it printed.
+func (s *Service) JobNow(stack string) (types.StackJobNow, error) {
+	s.mu.Lock()
+	j := s.jobs[stack]
+	s.mu.Unlock()
+	if j == nil {
+		return types.StackJobNow{}, ErrNotFound
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return types.StackJobNow{Job: j.v, Lines: append([]string{}, j.lines[max(0, len(j.lines)-20):]...)}, nil
 }
 
 // FollowJob hands over a stack's last job and what it prints, until it ends.

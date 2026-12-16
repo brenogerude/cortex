@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,8 +158,14 @@ func TestRealAdopt(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%s\n%s", p.Compose, p.Env)
-	picked := `{{json .Config.Env}} {{json .Config.Cmd}} {{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{json .HostConfig.CapAdd}} {{json .HostConfig.PortBindings}} {{json .HostConfig.ExtraHosts}} {{.HostConfig.RestartPolicy.Name}} {{index .Config.Labels "mine"}} {{json .Config.Healthcheck}} {{range .Mounts}}{{.Type}} {{.Source}} {{.Destination}} {{.RW}},{{end}}`
-	before := run("inspect", "-f", picked, one)
+	picked := `{{json .Config.Cmd}} {{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{json .HostConfig.CapAdd}} {{json .HostConfig.PortBindings}} {{json .HostConfig.ExtraHosts}} {{.HostConfig.RestartPolicy.Name}} {{index .Config.Labels "mine"}} {{json .Config.Healthcheck}} {{range .Mounts}}{{.Type}} {{.Source}} {{.Destination}} {{.RW}},{{end}}`
+	// Compose does not keep the order of the variables.
+	inspect := func() string {
+		env := strings.Split(run("inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", one), "\n")
+		slices.Sort(env)
+		return strings.Join(env, "\n") + "\n" + run("inspect", "-f", picked, one)
+	}
+	before := inspect()
 
 	// What does not stay up leaves the old one in place.
 	bad := types.StackDraft{Name: one, Compose: strings.Replace(p.Compose, "exec sleep 600", "exit 3", 1), Env: p.Env, Replaces: id}
@@ -178,7 +185,7 @@ func TestRealAdopt(t *testing.T) {
 	if j, lines := finish(t, s, one); j.State != "done" {
 		t.Fatalf("%+v %v", j, lines)
 	}
-	if after := run("inspect", "-f", picked, one); after != before {
+	if after := inspect(); after != before {
 		t.Errorf("not the same container:\n%s\n%s", before, after)
 	}
 	if n := run("ps", "-aq", "--filter", "name="+one); strings.Contains(n, "\n") || n == id[:12] {

@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -688,6 +689,24 @@ func (s *Service) clientFor(name string) (*rpc.Client, *types.AgentInfo, bool) {
 	}
 	info := l.info
 	return l.client, &info, l.client != nil && info.State == "online"
+}
+
+// Daemon is the connection to a named daemon, what it is, and whether it is
+// online.
+func (s *Service) Daemon(name string) (*rpc.Client, *types.AgentInfo, bool) { return s.clientFor(name) }
+
+// Serving names the daemons that serve c.
+func (s *Service) Serving(c node.Capability) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for n, l := range s.live {
+		if n != rpc.LocalNode && slices.Contains(l.info.Capabilities, string(c)) {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // StartLocal serves srv (the master's own node) on a gRPC server on its

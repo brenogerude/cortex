@@ -35,26 +35,46 @@ func (c *Client) RemoveImage(ctx context.Context, ref string) error {
 // RemoteDigest is the content a registry has under ref now. The engine asks
 // it; nothing is downloaded. auth is a login as the engine takes it, or "".
 func (c *Client) RemoteDigest(ctx context.Context, ref, auth string) (string, error) {
+	v, err := c.Remote(ctx, ref, auth)
+	return v.Digest, err
+}
+
+// Remote is what a registry has under a name: its content, and the CPU types
+// it is made for ("linux/arm64").
+type Remote struct {
+	Digest    string
+	Platforms []string
+}
+
+func (c *Client) Remote(ctx context.Context, ref, auth string) (Remote, error) {
+	var out Remote
 	p, err := c.prefix(ctx)
 	if err != nil {
-		return "", err
+		return out, err
 	}
 	u := url.URL{Scheme: "http", Host: "docker", Path: p + "/distribution/" + ref + "/json"}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return "", err
+		return out, err
 	}
 	if auth != "" {
 		req.Header.Set("X-Registry-Auth", auth)
 	}
 	res, err := c.send(req)
 	if err != nil {
-		return "", err
+		return out, err
 	}
 	defer res.Body.Close()
-	var v struct{ Descriptor struct{ Digest string } }
+	var v struct {
+		Descriptor struct{ Digest string }
+		Platforms  []struct{ OS, Architecture string }
+	}
 	err = json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&v)
-	return v.Descriptor.Digest, err
+	out.Digest = v.Descriptor.Digest
+	for _, p := range v.Platforms {
+		out.Platforms = append(out.Platforms, p.OS+"/"+p.Architecture)
+	}
+	return out, err
 }
 
 // Volume is one entry of the volume list.
@@ -64,6 +84,7 @@ type Volume struct {
 	Path      string            `json:"Mountpoint"`
 	CreatedAt string            `json:"CreatedAt"`
 	Labels    map[string]string `json:"Labels"`
+	Options   map[string]string `json:"Options"`             // of its driver: an NFS share has some
 	Usage     *VolumeUsage      `json:"UsageData,omitempty"` // only from VolumeSizes
 }
 

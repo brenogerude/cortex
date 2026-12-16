@@ -10,16 +10,20 @@ import { Pager } from "@/components/molecules/pager"
 import { SectionHead } from "@/components/molecules/section-head"
 import { ContainerSheet, StackSheet } from "@/components/organisms/container-sheets"
 import { ThingsTab, UpdatesBar } from "@/components/organisms/container-things"
+import { MoveSheet, MovesPanel } from "@/components/organisms/move-view"
 import { AdoptContainerSheet, PortainerSheet } from "@/components/organisms/stack-import"
+import { StackMoveSheet } from "@/components/organisms/stack-move"
 import { NewStackSheet } from "@/components/organisms/stack-sheets"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useContainers } from "@/hooks/use-containers"
+import { useMoves } from "@/hooks/use-moves"
 import { UsageContext } from "@/hooks/use-usage"
+import { getTargetNode } from "@/lib/api"
 import { CONTAINER_FILTERS, filterContainers, stackViews, type ContainerFilter, type StackView } from "@/lib/containers"
 import { paginate } from "@/lib/health"
 import { AlertIcon, ContainerIcon, DownloadIcon, Icon, LoadingIcon, PlusIcon, RefreshIcon, StackIcon } from "@/lib/icons"
-import type { Container, ContainerEngine, ContainersData } from "@/lib/types"
+import type { Container, ContainerEngine, ContainersData, MoveWhat } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 // PAGE_SIZE is how many rows one page of a list shows.
@@ -198,6 +202,12 @@ export function ContainersPage() {
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
   const [adopting, setAdopting] = useState<Container | null>(null)
+  const { moves, reload: reloadMoves } = useMoves()
+  const [moving, setMoving] = useState<{ what: MoveWhat; title: string } | null>(null)
+  const [move, setMove] = useState("")
+  const here = moves?.machines.find((m) => m.name === getTargetNode())
+  const canMove = Boolean(here && moves && moves.machines.length > 1)
+  const openMove = moves?.moves.find((m) => m.id === move)
 
   const pickTab = (key: TabKey) =>
     setParams((p) => {
@@ -258,6 +268,12 @@ export function ContainersPage() {
               </Button>
             ))}
           </div>
+          {tab === "stacks" && (
+            <MovesPanel
+              moves={here && moves ? moves.moves.filter((m) => m.from === here.name || m.to === here.name) : []}
+              onOpen={setMove}
+            />
+          )}
           {tab === "stacks" ? (
             <StacksTab data={data} stacks={stacks} onStack={setStack} onContainer={setContainer} />
           ) : tab === "containers" ? (
@@ -270,7 +286,23 @@ export function ContainersPage() {
           )}
         </>
       )}
-      {adding ? (
+      {openMove ? (
+        <MoveSheet m={openMove} onChange={reloadMoves} onClose={() => setMove("")} />
+      ) : moving && here && moves ? (
+        <StackMoveSheet
+          what={moving.what}
+          title={moving.title}
+          from={here}
+          machines={moves.machines}
+          onClose={() => setMoving(null)}
+          onStarted={(m) => {
+            setMoving(null)
+            close()
+            setMove(m.id)
+            void reloadMoves()
+          }}
+        />
+      ) : adding ? (
         <NewStackSheet
           onClose={() => setAdding(false)}
           onOpen={(name) => {
@@ -291,9 +323,10 @@ export function ContainersPage() {
           }}
         />
       ) : openContainer ? (
-        <ContainerSheet key={openContainer.name} c={openContainer} all={data?.containers ?? []} onBack={openStack && (() => setContainer(""))} onAdopt={() => setAdopting(openContainer)} onClose={close} />
+        <ContainerSheet key={openContainer.name} c={openContainer} all={data?.containers ?? []} onBack={openStack && (() => setContainer(""))} onAdopt={() => setAdopting(openContainer)} onClose={close}
+          onMove={canMove ? () => setMoving({ what: openContainer.stack ? { stack: openContainer.stack, service: openContainer.service } : { container: openContainer.id }, title: openContainer.name }) : undefined} />
       ) : (
-        openStack && <StackSheet key={openStack.name} stack={openStack} onOpen={setContainer} onClose={close} />
+        openStack && <StackSheet key={openStack.name} stack={openStack} onOpen={setContainer} onClose={close} onMove={canMove ? () => setMoving({ what: { stack: openStack.name }, title: openStack.name }) : undefined} />
       )}
     </div>
     </UsageContext>

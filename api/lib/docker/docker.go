@@ -72,6 +72,7 @@ func New(dial Dial) *Client {
 type Version struct {
 	Version string `json:"Version"`
 	API     string `json:"ApiVersion"`
+	Arch    string `json:"Arch"`
 }
 
 // Version asks the engine for its version and settles the API version.

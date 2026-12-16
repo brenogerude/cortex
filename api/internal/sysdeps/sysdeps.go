@@ -85,6 +85,9 @@ var Catalog = []Item{
 	{ID: "docker", Name: "Docker", Binary: "docker", Packages: []string{"docker.io", "docker-ce"}, Uses: map[string]bool{"containers": true, "network": false},
 		Role: "Runs containers. The gateway can route the VPN through a gluetun container, and hooks its LAN rules into Docker's firewall chains when Docker is there.",
 		Note: "Reinstalling restarts every container, so it is not offered here."},
+	{ID: "rsync", Name: "rsync", Binary: "rsync", Packages: []string{"rsync"}, Uses: map[string]bool{"containers": false}, Reinstall: true,
+		Role: "Copies the folders and volumes of a stack that moves to another machine.",
+		Note: "Both machines need it, and only when files are copied."},
 }
 
 // place is the block an entry lands in on an instance running the given

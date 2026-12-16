@@ -41,26 +41,48 @@ type Host struct {
 
 // model is the part of Compose's reading of a file that Cortex uses.
 type model struct {
-	Services map[string]struct {
-		Image       string             `json:"image"`
-		Build       json.RawMessage    `json:"build"`
-		Container   string             `json:"container_name"`
-		Privileged  bool               `json:"privileged"`
-		NetworkMode string             `json:"network_mode"`
-		Pid         string             `json:"pid"`
-		Environment map[string]*string `json:"environment"`
-		Ports       []struct {
-			IP        string `json:"host_ip"`
-			Published string `json:"published"`
-			Proto     string `json:"protocol"`
-		} `json:"ports"`
-		Volumes []struct {
-			Type     string `json:"type"`
-			Source   string `json:"source"`
-			Target   string `json:"target"`
-			ReadOnly bool   `json:"read_only"`
-		} `json:"volumes"`
-	} `json:"services"`
+	Services map[string]composeService `json:"services"`
+	Volumes  map[string]named          `json:"volumes"`
+	Networks map[string]named          `json:"networks"`
+	Configs  map[string]named          `json:"configs"`
+	Secrets  map[string]named          `json:"secrets"`
+}
+
+// composeService is one service of it.
+type composeService struct {
+	Image       string             `json:"image"`
+	Build       json.RawMessage    `json:"build"`
+	Container   string             `json:"container_name"`
+	Privileged  bool               `json:"privileged"`
+	NetworkMode string             `json:"network_mode"`
+	Pid         string             `json:"pid"`
+	Environment map[string]*string `json:"environment"`
+	Networks    map[string]any     `json:"networks"`
+	Devices     []json.RawMessage  `json:"devices"`
+	Gpus        json.RawMessage    `json:"gpus"`
+	Runtime     string             `json:"runtime"`
+	Ports       []port             `json:"ports"`
+	Volumes     []struct {
+		Type     string `json:"type"`
+		Source   string `json:"source"`
+		Target   string `json:"target"`
+		ReadOnly bool   `json:"read_only"`
+	} `json:"volumes"`
+}
+
+// port is one published port of a service.
+type port struct {
+	IP        string `json:"host_ip"`
+	Published string `json:"published"`
+	Target    int    `json:"target"`
+	Proto     string `json:"protocol"`
+}
+
+// named is a volume, network, config or secret at the end of a file.
+type named struct {
+	Name     string `json:"name"`
+	External bool   `json:"external"`
+	File     string `json:"file"`
 }
 
 func (m model) env() map[string]string {

@@ -57,6 +57,12 @@ type Deps struct {
 	Runner Runner
 	// Host is what a deploy is checked against.
 	Host Host
+	// Root goes before a command that needs to be root.
+	Root []string
+	// Copier copies folders to another machine; nil: rsync.
+	Copier Copier
+	// CanCopy reports whether this machine can copy folders.
+	CanCopy func() bool
 }
 
 // Service reads the engine.
@@ -141,8 +147,10 @@ func (s *Service) Data(ctx context.Context) types.ContainersData {
 	marked := s.settings().Protected
 	update, back := s.newer(ctx, list)
 	out.UpdatesAt, out.UpdatesFailed = s.newest().At, s.newest().Failed
+	away := s.away()
 	for _, c := range list {
 		v := view(c, names)
+		v.MovedTo = away[c.ID]
 		v.Protected = protected(marked, v)
 		v.Attention = s.attention(ctx, v)
 		v.Image, v.Update = s.imageName(ctx, c), update[c.ID]
@@ -278,6 +286,8 @@ var endpointRe = regexp.MustCompile(`^.*\([0-9a-f]{64}\): `)
 // attention says what is wrong with a container, "" when nothing is.
 func (s *Service) attention(ctx context.Context, c types.Container) string {
 	switch {
+	case c.MovedTo != "":
+		return ""
 	case c.State == "restarting":
 		return "Keeps restarting, last exit code " + strconv.Itoa(c.ExitCode)
 	case c.State == "dead":

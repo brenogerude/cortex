@@ -207,9 +207,9 @@ func newStorageCapability(st *store.Store, ps *persist.Store, cfg config.Config,
 // the socket yet, that adds the user to its group and ends this process:
 // groups are read at start only, so systemd (Restart=on-failure) brings it
 // back with the new one.
-func newContainersCapability(mock bool, dir string) (httpapi.Option, func()) {
+func newContainersCapability(mock, other bool, dir string) (httpapi.Option, func()) {
 	if mock {
-		return httpapi.WithContainers(containers.New(containers.DemoDeps(dir))), func() {}
+		return httpapi.WithContainers(containers.New(containers.DemoDeps(dir, other))), func() {}
 	}
 	var prefix []string
 	if os.Geteuid() != 0 {
@@ -220,6 +220,11 @@ func newContainersCapability(mock bool, dir string) (httpapi.Option, func()) {
 		Client: docker.New(docker.Unix(docker.Socket)),
 		Dir:    dir,
 		Exec:   execOutput,
+		Root:   prefix,
+		CanCopy: func() bool {
+			_, err := exec.LookPath("rsync")
+			return err == nil
+		},
 		Runner: &detach.Runner{Dir: filepath.Join(dir, "runs"), Prefix: prefix, Unit: "cortex-stack-", About: "Cortex stack", Systemd: hasSystemd()},
 		Host:   containers.Host{Listening: host.Listening, Mounts: mountPoints, Addresses: ownAddresses, Links: ownLinks, Subvolume: subvolumeOf},
 		Installed: func() bool {

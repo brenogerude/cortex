@@ -5,6 +5,7 @@ import type { Container, ContainerLogLine, ContainerPort, ContainersData, Contai
 
 // containerState is the state pill: tone and words.
 export function containerState(c: Container): { tone: Tone; label: string } {
+  if (c.movedTo && c.state !== "running") return { tone: "idle", label: "Moving" }
   switch (c.state) {
     case "running":
       if (c.health === "unhealthy") return { tone: "bad", label: "Unhealthy" }
@@ -48,6 +49,7 @@ export function stackState(s: StackView): { tone: Tone; label: string } {
   if (s.job?.state === "running") return { tone: "warn", label: s.job.action === "remove" ? "Removing" : s.job.action === "update" ? "Updating" : "Deploying" }
   if (s.attention > 0 || s.job?.state === "failed") return { tone: "bad", label: "Needs a look" }
   if (s.containers.length === 0) return { tone: "idle", label: "Not deployed" }
+  if (s.running === 0 && s.containers.every((c) => c.movedTo)) return { tone: "idle", label: "Moving" }
   if (s.running === 0) return { tone: "idle", label: "Stopped" }
   return { tone: "ok", label: "Running" }
 }

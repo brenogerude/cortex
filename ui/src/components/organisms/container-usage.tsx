@@ -61,7 +61,8 @@ const DID: Record<string, string> = {
   deploy: "Deployed", adopt: "Files brought to Cortex", update: "Updated", back: "Went back to the old image", pull: "Got the image",
   "remove image": "Image removed", "create volume": "Volume made", "remove volume": "Volume removed",
   "create network": "Network made", "remove network": "Network removed", "add registry": "Registry added", "remove registry": "Registry forgotten",
-   terminal: "Terminal opened", "terminal closed": "Terminal closed",
+  "move here": "Moved here",
+  terminal: "Terminal opened", "terminal closed": "Terminal closed",
 }
 
 // ActivitySection is what was done through Cortex to a container or a

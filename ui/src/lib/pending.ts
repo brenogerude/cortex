@@ -44,7 +44,8 @@ export function installPending(): () => void {
 
 // these paths change the session, or only read what they are sent: their
 // screens give the feedback.
-const quiet = new Set(["/api/login", "/api/logout", "/api/containers/stacks/check", "/api/containers/stacks/tune"])
+const quiet = new Set(["/api/login", "/api/logout", "/api/containers/stacks/check", "/api/containers/stacks/tune",
+  "/api/moves/look", "/api/moves/check", "/api/moves/sizes", "/api/moves/pointers"])
 
 async function outcome(res: Response): Promise<{ write: boolean; error: string }> {
   let body: { dryRun?: boolean; error?: string } = {}

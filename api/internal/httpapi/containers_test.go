@@ -15,7 +15,7 @@ import (
 func containersServer(t *testing.T) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	registerContainers(r.Group("/api"), &handlers{containers: containers.New(containers.DemoDeps(t.TempDir()))})
+	registerContainers(r.Group("/api"), &handlers{containers: containers.New(containers.DemoDeps(t.TempDir(), false))})
 	return r
 }
 

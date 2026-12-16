@@ -3,6 +3,7 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -23,8 +24,12 @@ import (
 type Fake struct {
 	API string // its API version
 	// Remote is the digest the registries have, by image name.
-	Remote  map[string]string
-	NoShell string // images with this in their name have no shell
+	Remote map[string]string
+	// Elsewhere is the digest of a name Remote does not have; nil: none.
+	Elsewhere func(ref string) string
+	Archs     map[string][]string // the CPU types of an image there
+	Arch      string              // of its machine, amd64 when empty
+	NoShell   string              // images with this in their name have no shell
 
 	mu      sync.Mutex
 	list    []Container
@@ -138,7 +143,7 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(v)
 	}
 	if r.URL.Path == "/version" {
-		answer(http.StatusOK, Version{Version: "29.10.2", API: f.API})
+		answer(http.StatusOK, Version{Version: "29.10.2", API: f.API, Arch: cmp.Or(f.Arch, "amd64")})
 		return
 	}
 	path, ok := strings.CutPrefix(r.URL.Path, "/v")
@@ -161,7 +166,7 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(path, "exec/"), strings.HasSuffix(path, "/exec"):
 		f.exec(w, r, path, answer)
 	case r.Method != http.MethodGet:
-		f.change(w, r.Method, strings.TrimPrefix(path, "containers/"), answer)
+		f.change(w, r, strings.TrimPrefix(path, "containers/"), answer)
 	case strings.HasSuffix(path, "/logs"):
 		f.logs(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "containers/"), "/logs"))
 	case strings.HasSuffix(path, "/stats"):
@@ -191,10 +196,15 @@ func (f *Fake) Write(id, at, text string) {
 
 // change runs a lifecycle verb the way the engine does: the state and its
 // sentence follow, a container that runs is not removed.
-func (f *Fake) change(w http.ResponseWriter, method, path string, answer func(int, any)) {
+func (f *Fake) change(w http.ResponseWriter, r *http.Request, path string, answer func(int, any)) {
 	id, verb, _ := strings.Cut(path, "/")
+	method := r.Method
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	var update struct{ RestartPolicy map[string]any }
+	if verb == "update" {
+		_ = json.NewDecoder(r.Body).Decode(&update)
+	}
 	i := slices.IndexFunc(f.list, func(c Container) bool { return c.ID == id })
 	if i < 0 {
 		answer(http.StatusNotFound, map[string]string{"message": "No such container: " + id})
@@ -203,6 +213,17 @@ func (f *Fake) change(w http.ResponseWriter, method, path string, answer func(in
 	c := &f.list[i]
 	runs := c.State == "running"
 	switch {
+	case verb == "update":
+		if rec, ok := f.records[id].(map[string]any); ok {
+			h, _ := rec["HostConfig"].(map[string]any)
+			if h == nil {
+				h = map[string]any{}
+				rec["HostConfig"] = h
+			}
+			h["RestartPolicy"] = update.RestartPolicy
+		}
+		answer(http.StatusOK, map[string]any{"Warnings": nil})
+		return
 	case method == http.MethodDelete && runs:
 		answer(http.StatusConflict, map[string]string{"message": "cannot remove container: container is running: stop the container before removing or force remove"})
 		return

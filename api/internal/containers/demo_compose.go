@@ -22,7 +22,10 @@ import (
 	"cortex/api/lib/docker"
 )
 
-type demoCompose struct{ f *docker.Fake }
+type demoCompose struct {
+	f    *docker.Fake
+	disk *demoDisk
+}
 
 // demoArgs takes the command line apart: the project, the file, the verb.
 func demoArgs(argv []string) (stack, file string, verb []string) {
@@ -35,8 +38,11 @@ func demoArgs(argv []string) (stack, file string, verb []string) {
 }
 
 func (c *demoCompose) exec(_ context.Context, argv []string) (string, string, error) {
-	_, file, verb := demoArgs(argv)
-	m, err := demoModel(file)
+	if out, ok := c.disk.answer(argv); ok {
+		return out, "", nil
+	}
+	stack, file, verb := demoArgs(argv)
+	m, err := demoModel(file, stack)
 	if err != nil {
 		return "", err.Error(), errors.New("exit status 1")
 	}
@@ -58,7 +64,7 @@ func demoHash(sv any) string {
 }
 
 // demoModel reads a Compose file the way `config --format json` answers.
-func demoModel(file string) (map[string]any, error) {
+func demoModel(file, stack string) (map[string]any, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
@@ -72,6 +78,7 @@ func demoModel(file string) (map[string]any, error) {
 	vars := parseEnv(string(env))
 	var in struct {
 		Services map[string]map[string]any `yaml:"services"`
+		Volumes  map[string]map[string]any `yaml:"volumes"`
 	}
 	text := os.Expand(string(b), func(k string) string {
 		k, def, _ := strings.Cut(k, ":-")
@@ -102,7 +109,8 @@ func demoModel(file string) (map[string]any, error) {
 		for _, p := range list {
 			at, proto, _ := strings.Cut(fmt.Sprint(p), "/")
 			f := strings.Split(at, ":")
-			v := map[string]any{"target": f[len(f)-1], "protocol": "tcp"}
+			target, _ := strconv.Atoi(f[len(f)-1])
+			v := map[string]any{"target": target, "protocol": "tcp"}
 			if proto != "" {
 				v["protocol"] = proto
 			}
@@ -129,7 +137,18 @@ func demoModel(file string) (map[string]any, error) {
 		out["ports"], out["volumes"] = ports, volumes
 		services[n] = out
 	}
-	return map[string]any{"services": services}, nil
+	volumes := map[string]any{}
+	for n, v := range in.Volumes {
+		out := map[string]any{"name": stack + "_" + n}
+		for k, set := range v {
+			out[k] = set
+		}
+		if v["external"] == true && v["name"] == nil {
+			out["name"] = n
+		}
+		volumes[n] = out
+	}
+	return map[string]any{"services": services, "volumes": volumes}, nil
 }
 
 func demoEnv(sv map[string]any, vars map[string]string) map[string]any {
@@ -191,7 +210,7 @@ func (c *demoCompose) retag(from, to string) {
 func (c *demoCompose) Stream(_ context.Context, _ string, argv []string, line func(string), _ func(int)) error {
 	say := func(format string, a ...any) {
 		line(fmt.Sprintf(format, a...))
-		time.Sleep(demoPace)
+		time.Sleep(DemoPace)
 	}
 	if i := slices.Index(argv, "pull"); i > 0 && argv[i-1] == "docker" {
 		ref := argv[i+1]
@@ -222,10 +241,21 @@ func (c *demoCompose) Stream(_ context.Context, _ string, argv []string, line fu
 		say("Network %s_default Removed", stack)
 		return nil
 	}
-	m, err := demoModel(file)
+	m, err := demoModel(file, stack)
 	if err != nil {
 		return err
 	}
+	if slices.Contains(argv, "pull") {
+		for _, sv := range m["services"].(map[string]any) {
+			ref := fmt.Sprint(sv.(map[string]any)["image"])
+			say("Image %s Pulling", ref)
+			c.image(ref)
+			say("Image %s Pulled", ref)
+		}
+		return nil
+	}
+	c.demoVolumes(m, stack)
+	made := slices.Contains(verb, "--no-start")
 	if i := slices.Index(argv, takeOverScript); i > 0 {
 		old := argv[i+3]
 		say("Stopping %s", old)
@@ -282,6 +312,19 @@ func (c *demoCompose) Stream(_ context.Context, _ string, argv []string, line fu
 			d.mounts = append(d.mounts, docker.Mount{Type: fmt.Sprint(p["type"]), Name: src, Source: src, Destination: fmt.Sprint(p["target"]), RW: p["read_only"] != true})
 		}
 		d.imageID = c.image(d.image)
+		for i, v := range d.mounts {
+			if v.Type == "volume" {
+				d.mounts[i].Name = demoVolumeName(m, v.Name)
+			} else if !made {
+				c.disk.fill(v.Source)
+			}
+		}
+		if made {
+			d.state, d.status = "created", "Created"
+			c.f.Put(d.entry(), d.record())
+			say("Container %s Created", name)
+			continue
+		}
 		c.f.Put(d.entry(), d.record())
 		c.f.Write(demoID(name), demoTime(time.Now()), "starting "+name)
 		say("Container %s Started", name)
@@ -289,5 +332,12 @@ func (c *demoCompose) Stream(_ context.Context, _ string, argv []string, line fu
 	return nil
 }
 
-// demoPace is the pause between two lines of a demo deploy.
-var demoPace = 400 * time.Millisecond
+func demoVolumeName(m map[string]any, key string) string {
+	if v, ok := m["volumes"].(map[string]any)[key].(map[string]any); ok {
+		return fmt.Sprint(v["name"])
+	}
+	return key
+}
+
+// DemoPace is the pause between two lines of a demo deploy.
+var DemoPace = 400 * time.Millisecond

@@ -92,7 +92,7 @@ func TestActStack(t *testing.T) {
 }
 
 func TestActSharedNetwork(t *testing.T) {
-	s := New(DemoDeps(t.TempDir()))
+	s := New(DemoDeps(t.TempDir(), false))
 	if err := s.Act(t.Context(), demoID("gluetun"), "restart", "gluetun", "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestActSharedNetwork(t *testing.T) {
 
 func TestProtected(t *testing.T) {
 	dir := t.TempDir()
-	s := New(DemoDeps(dir))
+	s := New(DemoDeps(dir, false))
 	cases := []struct {
 		given, then string
 		image       string
@@ -130,7 +130,7 @@ func TestProtected(t *testing.T) {
 	if err := s.Protect(t.Context(), demoID("grafana"), true, "test"); err != nil {
 		t.Fatal(err)
 	}
-	err := New(DemoDeps(dir)).Act(t.Context(), demoID("grafana"), "stop", "", "test")
+	err := New(DemoDeps(dir, false)).Act(t.Context(), demoID("grafana"), "stop", "", "test")
 	if !errors.Is(err, ErrConfirm) {
 		t.Fatalf("after a restart of Cortex: %v", err)
 	}

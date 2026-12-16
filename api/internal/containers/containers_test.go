@@ -15,7 +15,7 @@ import (
 )
 
 func TestDemoPage(t *testing.T) {
-	d := New(DemoDeps(t.TempDir())).Data(t.Context())
+	d := New(DemoDeps(t.TempDir(), false)).Data(t.Context())
 	if d.Engine.State != types.EngineRunning || d.Engine.Version == "" {
 		t.Fatalf("engine = %+v", d.Engine)
 	}

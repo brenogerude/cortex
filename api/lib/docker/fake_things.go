@@ -90,10 +90,17 @@ func (f *Fake) things(w http.ResponseWriter, r *http.Request, path string, answe
 		f.mu.Lock()
 		d := f.Remote[ref]
 		f.mu.Unlock()
+		if d == "" && f.Elsewhere != nil {
+			d = f.Elsewhere(ref)
+		}
 		if d == "" {
 			answer(http.StatusForbidden, map[string]string{"message": "no such image: " + ref})
 		} else {
-			answer(http.StatusOK, map[string]any{"Descriptor": map[string]string{"digest": d}})
+			platforms := []map[string]string{}
+			for _, a := range f.Archs[ref] {
+				platforms = append(platforms, map[string]string{"os": "linux", "architecture": a})
+			}
+			answer(http.StatusOK, map[string]any{"Descriptor": map[string]string{"digest": d}, "Platforms": platforms})
 		}
 		return true
 	}

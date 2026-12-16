@@ -246,6 +246,9 @@ func scripted(argv []string, script string, args ...string) []string {
 // gives its containers and Compose's reading of its files.
 func (s *Service) updatable(ctx context.Context, stack, confirm string, services []string) ([]docker.Container, types.StackFiles, draft, error) {
 	var none draft
+	if err := s.atRest(stack, "", "update"); err != nil {
+		return nil, types.StackFiles{}, none, err
+	}
 	if !s.managed(stack) {
 		return nil, types.StackFiles{}, none, ErrNotFound
 	}

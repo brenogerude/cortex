@@ -37,12 +37,14 @@ import (
 	"cortex/api/internal/backup"
 	"cortex/api/internal/capability"
 	"cortex/api/internal/cluster"
+	"cortex/api/internal/containers"
 	"cortex/api/internal/gateway"
 	"cortex/api/internal/health"
 	hostctl "cortex/api/internal/hostname"
 	"cortex/api/internal/httpapi"
 	"cortex/api/internal/kernlog"
 	"cortex/api/internal/modules"
+	"cortex/api/internal/moves"
 	"cortex/api/internal/persist"
 	"cortex/api/internal/power"
 	"cortex/api/internal/procs"
@@ -106,6 +108,10 @@ func Main(b Binary) {
 	if len(os.Args) > 1 && os.Args[1] == "join" {
 		// Run by a join command's install script on a new machine.
 		os.Exit(joinnode.Main(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "pipe" {
+		// Run by rsync in place of ssh, for a stack that moves.
+		os.Exit(containers.Pipe(os.Args[2:]))
 	}
 	envPath := flag.String("env", "../.env", "path to the shared .env (relative to api/)")
 	setupPath := flag.String("setup", "/srv/cortex/setup.toml", "path to setup.toml")
@@ -259,7 +265,7 @@ func run(b Binary, setupPath string, d daemonFlags) {
 		syncs.Add(modules.Storage, "snapshot-policies", sv.PoliciesSync())
 	}
 	if b.Cap == node.Containers {
-		o, start := newContainersCapability(mock, filepath.Join(cfg.StorageDir(), "containers"))
+		o, start := newContainersCapability(mock, d.name != b.Name, filepath.Join(cfg.StorageDir(), "containers"))
 		opts = append(opts, o)
 		starts = append(starts, start)
 	}
@@ -317,7 +323,9 @@ func run(b Binary, setupPath string, d daemonFlags) {
 		return cl.Get(ctx, node.Storage, path)
 	}, st, storageCards, 15*time.Second)
 	var served *webserver.Server // join commands pin its key (set before Serve)
-	opts = append(opts, httpapi.WithCluster(cl), httpapi.WithModules(newModules(ps, gw, bk, cl, caps, moduleChanged)),
+	mv := moves.New(filepath.Join(cfg.StorageDir(), "moves"), cl, moves.DefaultTimes)
+	mv.Run()
+	opts = append(opts, httpapi.WithCluster(cl), httpapi.WithMoves(mv), httpapi.WithModules(newModules(ps, gw, bk, cl, caps, moduleChanged)),
 		httpapi.WithCertPin(func() string {
 			if served == nil {
 				return ""

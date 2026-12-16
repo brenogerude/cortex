@@ -641,6 +641,11 @@ export interface Container {
    */
   networkOf?: string;
   /**
+   * MovedTo is the machine it went to: it is kept, stopped, until the move
+   * is confirmed.
+   */
+  movedTo?: string;
+  /**
    * Protected: stopping, restarting or removing it needs its name typed.
    */
   protected: boolean;
@@ -2066,6 +2071,409 @@ export interface ModuleMeta {
  */
 export interface ModulesData {
   modules: ModuleMeta[];
+}
+
+//////////
+// source: moves.go
+/*
+internal/types/moves.go - moving a stack from one machine to another.
+*/
+
+/**
+ * MoveWhat names what moves: a whole stack, one Service of it, or (Stack
+ * empty) a container in no stack, by id.
+ */
+export interface MoveWhat {
+  stack?: string;
+  service?: string;
+  container?: string;
+}
+/**
+ * MoveSource is what a move starts from, as the machine that has it says.
+ */
+export interface MoveSource {
+  name: string;
+  compose: string;
+  env: string;
+  /**
+   * From says where the files are from: cortex, files or containers.
+   */
+  from: string;
+  /**
+   * Containers are stopped for the move.
+   */
+  containers: string[];
+  mounts: MoveMount[];
+  /**
+   * Ports are those the stack opens, set to stay as they are.
+   */
+  ports: MovePort[];
+  /**
+   * HostNetwork: part of it opens ports of the server that Docker does
+   * not list.
+   */
+  hostNetwork?: boolean;
+  addresses: ServerAddress[];
+  hostname: string;
+  /**
+   * Images are what runs, so the target gets the same versions.
+   */
+  images: MoveImage[];
+  /**
+   * Names are the containers' names, as others may call them.
+   */
+  names: string[];
+  /**
+   * Confirm: it holds a protected container, so its name is typed.
+   */
+  confirm?: boolean;
+  /**
+   * Sick lists the services that are not healthy now.
+   */
+  sick?: string[];
+  /**
+   * CanCopy: rsync is on this machine.
+   */
+  canCopy: boolean;
+  notes: StackNote[];
+}
+/**
+ * MoveImage is an image by name, and its content (sha256:...) when a
+ * registry has it.
+ */
+export interface MoveImage {
+  ref: string;
+  digest?: string;
+}
+/**
+ * MoveMount is one folder, file or volume of the source. Source is its path
+ * there, and what names it in a MoveChoice.
+ */
+export interface MoveMount {
+  source: string;
+  volume?: string; // its name in the Compose file
+  services: string[];
+  targets: string[]; // in the containers
+  file?: boolean;
+  missing?: boolean;
+  readOnly?: boolean;
+  /**
+   * System is a part of the server itself (a socket, the clock): it is
+   * the same path on every machine and asks nothing.
+   */
+  system?: boolean;
+  /**
+   * Shared names other containers that use it too.
+   */
+  shared?: string[];
+  /**
+   * NoCopy says why its files cannot be copied.
+   */
+  noCopy?: string;
+}
+/**
+ * MovePort is a port of the server that leads to one of a container.
+ * Service, Published, Address, Target and Proto name it as the Compose file
+ * has it; the rest is what it becomes on the target.
+ */
+export interface MovePort {
+  service: string;
+  published: string; // "8096", or a range "8000-8010"
+  address?: string; // "": every address
+  target: number /* int */; // in the container
+  proto: string;
+  off?: boolean; // not opened there
+  to: string;
+  toAddress?: string;
+  /**
+   * Wait: another program has the port there, and the user ends that
+   * before the switch.
+   */
+  wait?: boolean;
+  /**
+   * Problem is why it cannot be opened there as it is. Taken: because
+   * something has it now.
+   */
+  problem?: string;
+  taken?: boolean;
+}
+/**
+ * MoveSizes is bytes by path; one that could not be measured is left out.
+ */
+export interface MoveSizes {
+  sizes: { [key: string]: number /* int64 */};
+}
+/**
+ * MovePaths asks about paths.
+ */
+export interface MovePaths {
+  paths: string[];
+}
+/**
+ * MoveChoice is what happens to one mount. How is copy, path (only its path
+ * changes; the files are there already, or it starts empty) or empty (a
+ * volume that starts empty). "" was not chosen yet.
+ */
+export interface MoveChoice {
+  source: string;
+  volume?: string;
+  how: string;
+  /**
+   * Path is the folder on the target; unused for a volume.
+   */
+  path?: string;
+  file?: boolean;
+  /**
+   * Replace lets a copy change and delete what the target has there.
+   */
+  replace?: boolean;
+  bytes?: number /* int64 */; // 0: not measured
+}
+/**
+ * MovePlan is a move as the user set it up.
+ */
+export interface MovePlan {
+  from: string; // the machines, by daemon name
+  to: string;
+  what: MoveWhat;
+  /**
+   * Name is the stack's name on the target.
+   */
+  name: string;
+  compose: string;
+  env: string;
+  /**
+   * Choices has one entry per mount that asks for one.
+   */
+  choices: MoveChoice[];
+  /**
+   * Old is how the source is named in settings: its addresses and host
+   * name.
+   */
+  old?: string[];
+  /**
+   * Ports says what becomes of each port. One that is not in it stays as
+   * it is.
+   */
+  ports?: MovePort[];
+  /**
+   * Clean deletes the copied folders and volumes from the source at the
+   * end.
+   */
+  clean?: boolean;
+  /**
+   * Sick lists the services that are not healthy on the source, so it is
+   * not waited for. The source says which.
+   */
+  sick?: string[];
+  /**
+   * Auto switches over as soon as the files are there; otherwise the move
+   * waits for the user.
+   */
+  auto?: boolean;
+  /**
+   * Wait is how many seconds it may take to get healthy.
+   */
+  wait?: number /* int */;
+  /**
+   * Confirm is the source's name, typed when it is protected.
+   */
+  confirm?: string;
+}
+/**
+ * MoveFolder is what the target has at the path of a choice.
+ */
+export interface MoveFolder {
+  source: string;
+  path: string;
+  exists: boolean;
+  /**
+   * Entries is how many things are in it, up to 1000.
+   */
+  entries: number /* int */;
+  /**
+   * Free is the room there in bytes.
+   */
+  free: number /* int64 */;
+}
+/**
+ * MoveCheck is what the target makes of a plan.
+ */
+export interface MoveCheck extends StackCheck {
+  /**
+   * Compose is the file with the new paths and ports in it.
+   */
+  compose: string;
+  folders: MoveFolder[];
+  /**
+   * Ports is every port of the plan's file, as chosen, with what is in
+   * the way.
+   */
+  ports: MovePort[];
+  /**
+   * Addresses is where the target can be reached.
+   */
+  addresses: ServerAddress[];
+}
+/**
+ * MovePointer is a container whose settings name the old address.
+ */
+export interface MovePointer {
+  node: string;
+  container: string;
+  /**
+   * Where says in what: a variable's name, or "command".
+   */
+  where: string;
+}
+export interface MovePointers {
+  pointers: MovePointer[];
+}
+/**
+ * MoveLookup asks who names one of these hosts with one of these ports.
+ */
+export interface MoveLookup {
+  hosts: string[];
+  ports: number /* int */[];
+}
+/**
+ * MoveBegin has the target get ready for move ID.
+ */
+export interface MoveBegin {
+  id: string;
+  plan: MovePlan;
+  images: MoveImage[];
+}
+/**
+ * MoveStep names a move, and the part of a step of it.
+ */
+export interface MoveStep {
+  id: string;
+  part?: string;
+}
+/**
+ * MoveHealth is how far a started stack is. Waits says what is not ready
+ * yet, Broken what ended with an error.
+ */
+export interface MoveHealth {
+  waits?: string;
+  broken?: string;
+}
+/**
+ * MoveStop has the source stop what moves. To is where it goes, for people.
+ */
+export interface MoveStop {
+  id: string;
+  what: MoveWhat;
+  to: string;
+  confirm?: boolean; // a protected container may stop
+  /**
+   * Clean lists the folders and volumes to delete at the end, by path.
+   */
+  clean?: string[];
+}
+/**
+ * MoveLeft lists what could not be deleted on the source, and why.
+ */
+export interface MoveLeft {
+  left: string[];
+}
+/**
+ * MoveCopy is the progress of one copy.
+ */
+export interface MoveCopy {
+  source: string;
+  /**
+   * Path is the folder on the target, "" for a volume.
+   */
+  path?: string;
+  volume?: string;
+  file?: boolean;
+  bytes: number /* int64 */; // copied in the current pass
+  pct: number /* int */;
+  rate?: string;
+  left?: string; // time to go
+  /**
+   * Once: the first pass is complete.
+   */
+  once?: boolean;
+}
+/**
+ * Move is one move. State is copying, ready (waits for the user to switch),
+ * switching, finishing (it runs on the target and goes from the source),
+ * finished, returning, failed or canceled.
+ */
+export interface Move {
+  id: string;
+  from: string;
+  to: string;
+  fromHost: string;
+  toHost: string;
+  what: MoveWhat;
+  source: string; // its name there
+  name: string;
+  state: string;
+  step: string;
+  copies: MoveCopy[];
+  clean?: boolean;
+  auto: boolean;
+  wait: number /* int */;
+  at: string;
+  ended?: string;
+  /**
+   * Pass is how many seconds the last copy took while the source ran:
+   * about what the one with the source stopped takes.
+   */
+  pass: number /* int */;
+  /**
+   * DownAt is when the source was stopped, Down for how many seconds
+   * nothing answered.
+   */
+  downAt?: string;
+  down?: number /* int */;
+  error?: string;
+  waits?: string; // for what, while it tries again
+  /**
+   * Blocked is why it did not switch over, until the user tries again.
+   */
+  blocked?: string;
+  lines: string[];
+  /**
+   * Sick were not healthy on the source either, by service.
+   */
+  sick?: string[];
+}
+/**
+ * Moves is every move, and the machines a stack can be on.
+ */
+export interface Moves {
+  moves: Move[];
+  machines: MoveMachine[];
+}
+/**
+ * MoveMachine is a machine with the containers module. Name is its daemon's.
+ */
+export interface MoveMachine {
+  name: string;
+  host: string;
+  online: boolean;
+}
+/**
+ * ContainerFolders is the folders in Path of a machine. Starts are good
+ * places to begin.
+ */
+export interface ContainerFolders {
+  path: string;
+  parent?: string;
+  folders: string[];
+  starts: string[];
+}
+/**
+ * StackJobNow is a stack's last job and the end of what it printed.
+ */
+export interface StackJobNow {
+  job: StackJob;
+  lines: string[];
 }
 
 //////////

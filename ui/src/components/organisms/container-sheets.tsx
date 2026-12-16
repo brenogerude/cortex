@@ -42,7 +42,13 @@ type StackTab = "services" | "adopt" | "files" | "logs" | "terminal" | "history"
 
 // StackSheet is one Compose stack and its containers. Opening one replaces
 // this sheet (the page swaps them); its Back returns here.
-export function StackSheet({ stack: s, onOpen, onClose }: { stack: StackView; onOpen: (name: string) => void; onClose: () => void }) {
+export function StackSheet({ stack: s, onOpen, onMove, onClose }: {
+  stack: StackView
+  onOpen: (name: string) => void
+  /** Moves it to another machine, when there is one. */
+  onMove?: () => void
+  onClose: () => void
+}) {
   const st = stackState(s)
   const [tab, setTab] = useState<StackTab>("services")
   const [draft, setDraft] = useState<StackFiles | undefined>()
@@ -50,9 +56,11 @@ export function StackSheet({ stack: s, onOpen, onClose }: { stack: StackView; on
   const [removing, setRemoving] = useState(false)
   const { setDirty, setShell, leave, dialog } = useLeave()
   const running = s.job?.state === "running"
+  // Stopped and kept for a move back: changing it here waits for that.
+  const moved = s.containers.some((c) => c.movedTo)
   const tabs: Partial<Record<StackTab, string>> = {
     services: "Services",
-    ...(s.managed ? { files: "Compose and .env" } : { adopt: "Bring to Cortex" }),
+    ...(!moved && (s.managed ? { files: "Compose and .env" } : { adopt: "Bring to Cortex" })),
     ...(s.containers.length > 0 && { logs: "Logs", terminal: "Terminal" }),
     ...(s.managed && { history: "History" }),
   }
@@ -90,7 +98,10 @@ export function StackSheet({ stack: s, onOpen, onClose }: { stack: StackView; on
         </>
       ) : (
         <>
-          {s.containers.length > 0 && <ControlBar name={s.name} start={s.containers.some((c) => !on(c))} stop={s.containers.some(on)} busy={control.busy || running} ask={control.ask} />}
+          <MovedNote of={s.containers} />
+          {s.containers.length > 0 && (
+            <ControlBar name={s.name} start={s.containers.some((c) => !on(c) && !c.movedTo)} stop={s.containers.some(on)} busy={control.busy || running} ask={control.ask} onMove={moved ? undefined : onMove} />
+          )}
           <SheetTabs tabs={tabs} tab={tab} onTab={pick} />
           {tab === "logs" && <ContainerLog of={s.containers} name={s.name} />}
           {tab === "terminal" && <ContainerTerminal of={s.containers} onOpen={setShell} />}
@@ -110,7 +121,7 @@ export function StackSheet({ stack: s, onOpen, onClose }: { stack: StackView; on
           )}
           {tab === "services" && (
             <>
-              <StackUpdates s={s} onStarted={() => setFollowing(true)} />
+              {!moved && <StackUpdates s={s} onStarted={() => setFollowing(true)} />}
               {s.containers.length === 0 && <p className="text-sm text-muted-foreground">Nothing of it runs. Deploy it from its Compose file.</p>}
               {s.containers.length > 0 && (
                 <ul className="divide-y divide-line well p-0" aria-label="Services">
@@ -119,9 +130,9 @@ export function StackSheet({ stack: s, onOpen, onClose }: { stack: StackView; on
               )}
               <UsageSection of={s.containers} />
               <ActivitySection stack={s.name} at={`${s.job?.state}${s.containers.map((c) => c.state + c.id).join()}`} />
-              <DangerZone testId="stack-danger" actions={[{ label: "Remove stack", aria: `Remove stack ${s.name}`, onClick: () => setRemoving(true), disabled: running }]}>
+              {!moved && <DangerZone testId="stack-danger" actions={[{ label: "Remove stack", aria: `Remove stack ${s.name}`, onClick: () => setRemoving(true), disabled: running }]}>
                 Its volumes and files stay unless you say so.
-              </DangerZone>
+              </DangerZone>}
             </>
           )}
         </>
@@ -142,6 +153,13 @@ export function StackSheet({ stack: s, onOpen, onClose }: { stack: StackView; on
       )}
     </DetailSheet>
   )
+}
+
+// MovedNote says why it is stopped here while it moves.
+function MovedNote({ of }: { of: Container[] }) {
+  const to = of.find((c) => c.movedTo)?.movedTo
+  if (!to) return null
+  return <p className="rounded-lg bg-muted px-3.5 py-2.5 text-sm text-foreground" data-testid="moved-note">It is moving to {to}. Once it runs there it is removed from here; if it does not, it starts here again.</p>
 }
 
 async function copy(text: string, what: string) {
@@ -192,12 +210,14 @@ const MOUNT_KIND: Record<string, string> = { bind: "Folder", volume: "Volume", t
 // ContainerSheet is one container's whole record: what runs and since when,
 // its ports, storage, networks and environment, and Docker's own record.
 // onBack returns to the stack it was opened from.
-export function ContainerSheet({ c, all, onBack, onAdopt, onClose }: {
+export function ContainerSheet({ c, all, onBack, onAdopt, onMove, onClose }: {
   c: Container
   all: Container[]
   onBack?: () => void
   /** Makes a stack of it. */
   onAdopt: () => void
+  /** Moves it to another machine, when there is one. */
+  onMove?: () => void
   onClose: () => void
 }) {
   const [d, setD] = useState<ContainerDetail | null>(null)
@@ -254,7 +274,8 @@ export function ContainerSheet({ c, all, onBack, onAdopt, onClose }: {
           <Icon icon={AlertIcon} size={14} className="shrink-0" /> {c.attention}
         </p>
       )}
-      <ControlBar name={c.name} start={!on(c)} stop={on(c)} busy={control.busy} ask={control.ask} />
+      <MovedNote of={[c]} />
+      <ControlBar name={c.name} start={!on(c) && !c.movedTo} stop={on(c)} busy={control.busy} ask={control.ask} onMove={c.movedTo ? undefined : onMove} />
       <SheetTabs tabs={{ details: "Details", logs: "Logs", terminal: "Terminal" }} tab={tab} onTab={(k) => leave(() => setTab(k))} />
       {control.dialog}
       {dialog}
@@ -354,7 +375,7 @@ export function ContainerSheet({ c, all, onBack, onAdopt, onClose }: {
         </>
       )}
 
-      {!c.stack && (
+      {!c.stack && !c.movedTo && (
         <DetailSection title="Compose">
           <div className="flex flex-wrap items-center justify-between gap-3 well px-3.5 py-3 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1">It was started by hand, so there is no file to change or update it from.</span>
@@ -370,14 +391,14 @@ export function ContainerSheet({ c, all, onBack, onAdopt, onClose }: {
           </SettingRow>
         </div>
       </DetailSection>
-      <DangerZone
+      {!c.movedTo && <DangerZone
         testId="container-danger"
         actions={on(c)
           ? [{ label: "Kill", aria: `Kill ${c.name}`, icon: CancelCircleIcon, onClick: () => control.ask("kill"), disabled: control.busy }]
           : [{ label: "Remove container", aria: `Remove ${c.name}`, onClick: () => control.ask("remove"), disabled: control.busy }]}
       >
         {on(c) ? "Kill ends it at once, for when it does not stop. It can be removed once it is stopped." : "Its volumes, folders and image stay."}
-      </DangerZone>
+      </DangerZone>}
       </>
       )}
     </DetailSheet>

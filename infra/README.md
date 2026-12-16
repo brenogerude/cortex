@@ -7,6 +7,8 @@ server, then swap and restart their units while streaming the logs.
 
 - `sync.sh` - runs on your machine. Cross-compiles linux for the target CPU (`uname -m`, or `DEPLOY_ARCH`), scp's the binaries
   and the agent to the server, runs the agent over SSH.
+- `move-linux-test.sh` - runs on your machine, needs Docker. Tests the root
+  copy of a stack move in a Linux container that is thrown away.
 - `agent.sh` - runs on the server (uploaded fresh each sync). Stops the units,
   swaps the binaries atomically, starts it, rolls back on failure, streams the
   journal.

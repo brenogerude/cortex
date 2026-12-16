@@ -64,6 +64,9 @@ type Container struct {
 	HostNetwork bool `json:"hostNetwork"`
 	// NetworkOf names the container whose network it uses.
 	NetworkOf string `json:"networkOf,omitempty"`
+	// MovedTo is the machine it went to: it is kept, stopped, until the move
+	// is confirmed.
+	MovedTo string `json:"movedTo,omitempty"`
 	// Protected: stopping, restarting or removing it needs its name typed.
 	Protected bool `json:"protected"`
 	// Update: its registry has a newer image under the same name.

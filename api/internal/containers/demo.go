@@ -38,8 +38,8 @@ func demoID(name string) string {
 }
 
 // DemoDeps is a running fake engine holding the demo machine; dir keeps the
-// settings.
-func DemoDeps(dir string) Deps {
+// settings. other is a second machine, with little on it.
+func DemoDeps(dir string, other bool) Deps {
 	const media, watch = "/srv/stacks/media", "/data/compose/4"
 	both := func(host, port int, proto string) []docker.Port {
 		return []docker.Port{{IP: "0.0.0.0", PrivatePort: port, PublicPort: host, Type: proto}, {IP: "::", PrivatePort: port, PublicPort: host, Type: proto}}
@@ -53,8 +53,20 @@ func DemoDeps(dir string) Deps {
 	f := docker.NewFake("1.57")
 	f.NoShell = "cloudflared"
 	// The registries have a newer image of these two.
+	f.Elsewhere = func(ref string) string {
+		if strings.Contains(ref, "missing") {
+			return ""
+		}
+		return "sha256:" + demoID(ref) // what was pulled on another demo machine
+	}
 	f.Remote = map[string]string{"jellyfin/jellyfin:10.11.4": "sha256:" + demoID("newer jellyfin"), "cloudflare/cloudflared:2026.11.1": "sha256:" + demoID("newer cloudflared")}
-	c := &demoCompose{f: f}
+	disk := &demoDisk{has: map[string]bool{"/mnt/pool/backup": true}}
+	c := &demoCompose{f: f, disk: disk}
+	address := "192.168.1.10"
+	if other {
+		f.Arch, address = "arm64", "192.168.1.20"
+		f.Archs = map[string][]string{"prom/prometheus:v3.8.0": {"amd64"}}
+	}
 	for _, d := range []demo{
 		{name: "gluetun", image: "qmcgaw/gluetun:v3.40", stack: "media", dir: media, state: "running", status: "Up 6 days (healthy)",
 			ports: append(both(8085, 8085, "tcp"), both(6881, 6881, "udp")...), mounts: []docker.Mount{bind(media+"/gluetun", "/gluetun", true)},
@@ -78,8 +90,15 @@ func DemoDeps(dir string) Deps {
 		{name: "cloudflared", image: "cloudflare/cloudflared:2026.11.1", state: "running", status: "Up 3 weeks",
 			cmd: []string{"cloudflared", "tunnel", "run", "--token", "demo-tunnel-token-0001"}},
 	} {
+		if other && d.name != "cloudflared" {
+			c.f.Publish(d.image, cmp.Or(f.Published(d.image), "sha256:"+demoID(d.image)))
+			continue
+		}
 		c.image(d.image)
 		f.Put(d.entry(), d.record())
+		for _, m := range d.mounts {
+			disk.fill(m.Source)
+		}
 		for i, l := range demoLog {
 			f.Write(demoID(d.name), demoTime(time.Now().Add(time.Duration(i-len(demoLog))*time.Minute)), fmt.Sprintf(l, d.name))
 		}
@@ -87,6 +106,9 @@ func DemoDeps(dir string) Deps {
 	c.image("jellyfin/jellyfin:10.10.7")
 	f.PutImage(docker.Image{ID: "sha256:" + demoID("untagged"), Size: 730 << 20, Created: time.Now().Add(-900 * time.Hour).Unix()})
 	for _, v := range []struct{ name, stack string }{{"monitoring_grafana", "monitoring"}, {"monitoring_db", "monitoring"}, {"monitoring_prometheus", "monitoring"}, {"old_wiki", "wiki"}, {demoID("anonymous"), ""}} {
+		if other {
+			break
+		}
 		labels := map[string]string{}
 		if v.stack != "" {
 			labels[labelProject] = v.stack
@@ -94,6 +116,9 @@ func DemoDeps(dir string) Deps {
 		f.PutVolume(docker.Volume{Name: v.name, Driver: "local", Path: "/var/lib/docker/volumes/" + v.name + "/_data", CreatedAt: "2026-09-01T10:00:00Z", Labels: labels})
 	}
 	for _, n := range []string{"bridge", "host", "none", "media_default", "monitoring_default", "wiki_default"} {
+		if other && strings.Contains(n, "_") {
+			continue
+		}
 		v := docker.Network{ID: demoID(n), Name: n, Driver: "bridge", Labels: map[string]string{}}
 		if stack, ok := strings.CutSuffix(n, "_default"); ok {
 			v.Labels[labelProject] = stack
@@ -109,9 +134,10 @@ func DemoDeps(dir string) Deps {
 			f.Write(demoID("grafana"), demoTime(now.Add(time.Millisecond)), "level=info msg=\"Request Completed\" method=GET status=200")
 		}
 	}()
-	return Deps{Client: docker.New(f.Dial), Dir: dir, Exec: c.exec, Runner: c, Installed: func() bool { return true }, Stopped: func(context.Context) bool { return false }, Host: Host{
+	return Deps{Client: docker.New(f.Dial), Dir: dir, Exec: c.exec, Runner: c, Copier: demoCopier{disk}, Installed: func() bool { return true }, Stopped: func(context.Context) bool { return false }, Host: Host{
+		Mounts: func() ([]string, []string) { return []string{"/", "/mnt/pool"}, []string{"/mnt/pool"} },
 		Links: func() []types.ServerAddress {
-			return []types.ServerAddress{{Address: "192.168.1.10", Interface: "eth0"}, {Address: "10.8.0.1", Interface: "wg0", VPN: true}}
+			return []types.ServerAddress{{Address: address, Interface: "eth0"}, {Address: "10.8.0.1", Interface: "wg0", VPN: true}}
 		},
 		Subvolume: func(p string) (Subvolume, bool) {
 			f := strings.Split(p, "/")

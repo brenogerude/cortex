@@ -92,7 +92,7 @@ export function DetailRow({
   return (
     <>
       <dt className="text-muted-foreground">{k}</dt>
-      <dd className={cn("min-w-0 break-all font-medium text-foreground", FACE[kind], className)}>{v}</dd>
+      <dd className={cn("min-w-0 font-medium text-foreground", kind === "text" ? "wrap-anywhere" : "break-all", FACE[kind], className)}>{v}</dd>
     </>
   )
 }

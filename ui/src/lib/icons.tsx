@@ -2,6 +2,7 @@
 // import icons from here; only the shadcn primitives in components/ui name
 // lucide-react directly.
 import {
+  ArrowRightLeft,
   Archive,
   Container,
   Layers,
@@ -118,6 +119,7 @@ export const CancelCircleIcon = CircleX
 export const CopyIcon = Copy
 export const CheckIcon = Check
 export const ContainerIcon = Container
+export const ServerMoveIcon = ArrowRightLeft
 export const StackIcon = Layers
 export const ChipIcon = CircuitBoard
 export const ClockIcon = Clock

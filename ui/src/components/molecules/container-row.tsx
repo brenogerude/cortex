@@ -102,7 +102,7 @@ export function ContainerRow({ c, showStack, onOpen }: { c: Container; showStack
           {c.protected && <span title="Protected" className="shrink-0 text-muted-foreground"><Icon icon={LockIcon} size={12} /></span>}
         </>
       }
-      line={c.attention || `${c.image}, ${c.status}`}
+      line={c.attention || (c.movedTo ? `Moving to ${c.movedTo}` : `${c.image}, ${c.status}`)}
       bad={Boolean(c.attention)}
       ids={[c.id]}
       ports={c.ports}

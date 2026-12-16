@@ -14,6 +14,7 @@ import type {
   ContainersData, ContainerDetail, ContainerSecret, ContainerUsage, ContainerSize, ContainerActivity, ContainerLogs,
   TerminalMessage, StackCheck, StackDraft, StackFiles, StackHistory, StackJob, StackJobFrame, StackRemoval, StackVersion, StackProposal, StackProposals, PortainerLogin,
   ServiceTuning, StackTuning, StackUpdate, ContainerImages, ContainerNetworkDraft, ContainerNetworks, ContainerRegistries, ContainerVolumes, ContainerVolumeSizes, RegistryLogin,
+  ContainerFolders, Move, MoveCheck, MovePlan, MovePointers, Moves, MoveSizes, MoveSource,
   HealthFrame, HealthThresholds, KillResult,
   ServicesData, ServiceDetail, ServiceSpec, ServiceAction,
   SchedulerData, CronJobRequest,
@@ -33,6 +34,9 @@ let targetNode: string | null = null
 export function setTargetNode(name: string | null) {
   targetNode = name === "local" ? null : name
 }
+
+// getTargetNode is that machine's name, null for the one that serves the page.
+export const getTargetNode = () => targetNode
 
 // One app-wide listener for "the session is gone". A 401 from any call but
 // the login itself means the cookie expired or was revoked (sign out
@@ -1182,4 +1186,41 @@ export async function removeCertificate(): Promise<SecurityData> {
 export async function revokeSession(id: string): Promise<void> {
   const res = await send("DELETE", `/api/security/sessions/${encodeURIComponent(id)}`)
   if (!res.ok) throw await errorOf(res, "revoke session")
+}
+
+// --- Moving a stack to another machine (the master's own routes) ---
+// getMoves is null where nothing can move: a node's own page.
+export async function getMoves(): Promise<Moves | null> {
+  const res = await fetch("/api/moves")
+  if (res.status === 404 || res.status === 501) return null
+  if (!res.ok) throw await errorOf(res, "moves")
+  return (await res.json()) as Moves
+}
+export async function lookMove(p: MovePlan): Promise<MoveSource> {
+  return stackPost("/api/moves/look", "look", p)
+}
+export async function sizeMove(from: string, paths: string[]): Promise<MoveSizes> {
+  return stackPost(`/api/moves/sizes?${new URLSearchParams({ from })}`, "sizes", { paths })
+}
+export async function checkMove(p: MovePlan): Promise<MoveCheck> {
+  return stackPost("/api/moves/check", "check", p)
+}
+export async function findPointers(p: MovePlan): Promise<MovePointers> {
+  return stackPost("/api/moves/pointers", "settings", p)
+}
+export async function startMove(p: MovePlan): Promise<Move> {
+  return stackPost("/api/moves", "move", p)
+}
+export type MoveVerb = "switch" | "cancel" | "retry"
+export async function actMove(id: string, verb: MoveVerb): Promise<Move> {
+  return stackPost(`/api/moves/${id}/${verb}`, verb, {})
+}
+export async function forgetMove(id: string): Promise<void> {
+  return containersDo("DELETE", `/api/moves/${id}`, "dismiss", {})
+}
+// getFoldersOf lists folders of one machine, whatever the selector shows.
+export async function getFoldersOf(node: string, path: string): Promise<ContainerFolders> {
+  const res = await globalThis.fetch(`/api/containers/move/folders?${new URLSearchParams({ path })}`, { headers: { "X-Cortex-Node": node } })
+  if (!res.ok) throw await errorOf(res, "folders")
+  return (await res.json()) as ContainerFolders
 }

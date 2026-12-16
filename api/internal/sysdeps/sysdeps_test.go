@@ -11,12 +11,12 @@ import (
 	"cortex/api/internal/types"
 )
 
-// newTest is an instance running the network and storage modules (the
+// newTest is an instance running every module (the
 // whole catalog has a block), unless modules says otherwise.
 func newTest(t *testing.T, modules ...string) (*Service, *FakeApt) {
 	t.Helper()
 	if len(modules) == 0 {
-		modules = []string{"network", "storage"}
+		modules = []string{"network", "storage", "containers"}
 	}
 	f := NewFakeApt()
 	s := New(Deps{Run: f.Run, Stream: f.Stream, LookPath: f.LookPath, Modules: func() []string { return modules },

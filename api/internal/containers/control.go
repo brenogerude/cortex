@@ -83,6 +83,9 @@ func (s *Service) Act(ctx context.Context, id, verb, confirm, from string) error
 	if c.Protected && verb != "start" && confirm != c.Name {
 		return fmt.Errorf("%w: type %s to %s it", ErrConfirm, c.Name, verb)
 	}
+	if err := s.atRest(c.Stack, c.ID, verb); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actTimeout)
 	defer cancel()
 	if err := s.do(ctx, c, verb, from); err != nil {
@@ -140,12 +143,6 @@ func (s *Service) ActStack(ctx context.Context, stack, verb, confirm, from strin
 	if err != nil {
 		return err
 	}
-	needs := map[string]map[string]string{} // service -> needed service -> condition
-	for _, c := range raw {
-		if c.Labels[labelProject] == stack {
-			needs[c.Labels[labelService]] = depends(c.Labels[labelDepends])
-		}
-	}
 	var list []types.Container
 	for _, c := range s.Data(ctx).Containers {
 		if c.Stack != stack {
@@ -158,6 +155,21 @@ func (s *Service) ActStack(ctx context.Context, stack, verb, confirm, from strin
 	}
 	if len(list) == 0 {
 		return ErrNotFound
+	}
+	if err := s.atRest(stack, "", verb); err != nil {
+		return err
+	}
+	return s.inOrder(ctx, list, raw, verb, from)
+}
+
+// inOrder runs verb on containers of one stack.
+func (s *Service) inOrder(ctx context.Context, list []types.Container, raw []docker.Container, verb, from string) error {
+	stack := list[0].Stack
+	needs := map[string]map[string]string{} // service -> needed service -> condition
+	for _, c := range raw {
+		if c.Labels[labelProject] == stack {
+			needs[c.Labels[labelService]] = depends(c.Labels[labelDepends])
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actTimeout)
 	defer cancel()

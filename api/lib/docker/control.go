@@ -26,6 +26,13 @@ func (c *Client) Act(ctx context.Context, id, verb string) error {
 	return res.Body.Close()
 }
 
+// SetRestart changes what the engine does when a container ends: no, always,
+// unless-stopped or on-failure, with the most tries of the last (0: no end).
+func (c *Client) SetRestart(ctx context.Context, id, policy string, tries int) error {
+	return c.tell(ctx, "/containers/"+url.PathEscape(id)+"/update",
+		map[string]any{"RestartPolicy": map[string]any{"Name": policy, "MaximumRetryCount": tries}}, nil)
+}
+
 // Remove deletes a stopped container. Its volumes stay.
 func (c *Client) Remove(ctx context.Context, id string) error {
 	res, err := c.open(ctx, http.MethodDelete, "/containers/"+url.PathEscape(id), nil)

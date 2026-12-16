@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { ContainerVerb } from "@/lib/api"
 import { confirmText } from "@/lib/containers"
-import { Icon, PlayIcon, RestartIcon, StopIcon } from "@/lib/icons"
+import { Icon, PlayIcon, RestartIcon, ServerMoveIcon, StopIcon } from "@/lib/icons"
 import { toast } from "@/lib/toast"
 
 const LABEL: Record<ContainerVerb, string> = { start: "Start", stop: "Stop", restart: "Restart", kill: "Kill", remove: "Remove" }
@@ -80,9 +80,9 @@ export function useControl({ name, confirmName, sharing, run }: {
 
 // ControlBar is the start, stop and restart of a sheet. start and stop say
 // which of them apply now; a stack that runs in part has both.
-export function ControlBar({ name, start, stop, busy, ask }: { name: string; start: boolean; stop: boolean; busy: boolean; ask: (v: ContainerVerb) => void }) {
+export function ControlBar({ name, start, stop, busy, ask, onMove }: { name: string; start: boolean; stop: boolean; busy: boolean; ask: (v: ContainerVerb) => void; onMove?: () => void }) {
   return (
-    <div className="flex flex-wrap gap-2" data-testid="control-bar">
+    <div className="flex flex-wrap gap-2 empty:hidden" data-testid="control-bar">
       {start && (
         <Button size="sm" className="rounded-lg" disabled={busy} aria-label={`Start ${name}`} onClick={() => ask("start")}>
           <Icon icon={PlayIcon} size={14} /> Start
@@ -97,6 +97,11 @@ export function ControlBar({ name, start, stop, busy, ask }: { name: string; sta
             <Icon icon={StopIcon} size={14} /> Stop
           </Button>
         </>
+      )}
+      {onMove && (
+        <Button size="sm" variant="outline" className="rounded-lg" disabled={busy} aria-label={`Move ${name} to another machine`} onClick={onMove}>
+          <Icon icon={ServerMoveIcon} size={14} /> Move
+        </Button>
       )}
     </div>
   )

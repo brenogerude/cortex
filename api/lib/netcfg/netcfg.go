@@ -26,9 +26,13 @@ const (
 	FilePrefix = "70-cortex-"
 	// VPNIface is the WireGuard link Cortex creates.
 	VPNIface = "cortex-vpn"
-	// VPNTable is the routing table that holds the tunnel's default route.
+	// VPNTable is the routing table of the first VPN: it holds the tunnel's
+	// default route. Each other VPN has the next ones (MaxVPNs in all).
 	VPNTable = 51820
-	// RulePriority is the first policy rule priority; client rules follow it.
+	MaxVPNs  = 16
+	// MainTable is the kernel's main table: the WAN.
+	MainTable = 254
+	// RulePriority is the first policy rule priority; device rules follow it.
 	// Both sit before the main table's 32766.
 	RulePriority = 10000
 	// Marker heads every rendered file.

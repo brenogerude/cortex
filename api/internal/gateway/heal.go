@@ -22,7 +22,7 @@
 //
 // It never runs while a change waits for confirmation or another change is
 // in flight, never touches netplan's files, and can be switched off.
-// Forwarding, NAT and the Gluetun rules have their own loop
+// Forwarding, NAT and the VPN containers' rules have their own loop
 // (ensureForwardLocked) that always runs.
 package gateway
 
@@ -182,7 +182,7 @@ func (s *Service) healFiles(ctx context.Context) {
 	if len(changed) == 0 {
 		return
 	}
-	if err := s.writeAndReload(ctx, have, want, s.cfg, s.cfg); err != nil {
+	if err := s.writeAndReload(ctx, have, want, s.cfg, s.cfg, false); err != nil {
 		s.healEvent(false, "restoring %s: %v", strings.Join(changed, ", "), err)
 		return
 	}

@@ -2,7 +2,7 @@
 // turns a second Ethernet port into a LAN behind Cortex (router address, DHCP
 // and DNS through dnsmasq or networkd, NAT out of the WAN), and sends chosen
 // LAN clients through a VPN with policy routing: either a WireGuard tunnel
-// Cortex runs itself or an existing Gluetun container. lib/netcfg renders the
+// Cortex runs itself or containers that hold one. lib/netcfg renders the
 // files; this package decides what is allowed and applies it.
 //
 // It also edits any other physical port (the WAN included) as a DHCP client
@@ -131,9 +131,13 @@ var ErrRouterOnly = InvalidError{Msg: "this node manages only its own host netwo
 // stored is the desired config, persisted so the page can show it and the
 // rendered files can be rebuilt.
 type stored struct {
-	Lan      *types.LanConfig       `json:"lan,omitempty"`
-	Vpn      *storedVPN             `json:"vpn,omitempty"`
-	Policies []types.VpnPolicy      `json:"policies,omitempty"`
+	Lan  *types.LanConfig `json:"lan,omitempty"`
+	Vpns []storedVPN      `json:"vpns,omitempty"`
+	// LanVpn is the VPN the whole LAN goes through; "": the WAN.
+	LanVpn string `json:"lanVpn,omitempty"`
+	// Policies are the devices with a route of their own.
+	Policies storedPolicies         `json:"policies,omitempty"`
+	Legacy   *legacyVPN             `json:"vpn,omitempty"` // see migrate
 	Ifaces   map[string]storedIface `json:"ifaces,omitempty"`
 	Mdns     *types.MdnsRequest     `json:"mdns,omitempty"`
 	// NoAutoHeal switches the auto-heal loop off (heal.go); on by default.
@@ -147,15 +151,6 @@ type stored struct {
 type storedIface struct {
 	types.IfaceConfig
 	Uplink bool `json:"uplink"`
-}
-
-type storedVPN struct {
-	Backend    string `json:"backend,omitempty"` // "" or wireguard, gluetun
-	Container  string `json:"container,omitempty"`
-	Network    string `json:"network,omitempty"`
-	Enabled    bool   `json:"enabled"`
-	KillSwitch bool   `json:"killSwitch"`
-	WireGuard  string `json:"wireGuard"` // the pasted config, re-parsed on load
 }
 
 type pending struct {
@@ -176,6 +171,7 @@ type Service struct {
 	// Last automatic restart of Cortex's dnsmasq and of avahi (backoff).
 	dnsmasqTry time.Time
 	mdnsTry    time.Time
+	kick       chan struct{}     // a VPN changed: settle it (vpn.go)
 	dnsWhy     string            // why the LAN's DNS container is no use, "" when it is fine
 	heal       []types.HealEvent // recent auto-heal repairs, newest first
 	// The last reading of the traffic counters (acct.go), when it was taken
@@ -282,13 +278,14 @@ func New(d Deps) *Service {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	s := &Service{d: d}
+	s := &Service{d: d, kick: make(chan struct{}, 1)}
 	if b, err := d.ReadFile(d.StateFile); err == nil {
 		var f fileState
 		if err := json.Unmarshal(b, &f); err != nil {
 			log.Printf("gateway: ignoring unreadable %s: %v", d.StateFile, err)
 		} else {
 			s.cfg, s.stamp = f.stored, f.Stamp
+			s.cfg.migrate()
 		}
 	}
 	return s
@@ -433,21 +430,6 @@ func (s *Service) returnIfupdown(ctx context.Context, port string) error {
 	return nil
 }
 
-func (c stored) backend() string {
-	if c.Vpn == nil {
-		return ""
-	}
-	if c.Vpn.Backend == "" {
-		return "wireguard"
-	}
-	return c.Vpn.Backend
-}
-
-// gluetunOn is true when LAN clients may be routed to a Gluetun container.
-func (c stored) gluetunOn() bool {
-	return c.sharing() && c.backend() == "gluetun" && c.Vpn.Enabled
-}
-
 func dhcpEngine(l *types.LanConfig) string {
 	if l == nil {
 		return ""
@@ -531,7 +513,7 @@ func (s *Service) Get(ctx context.Context, mgmt string) (types.GatewayData, erro
 }
 
 func (s *Service) dataLocked(ctx context.Context, mgmt string) (types.GatewayData, error) {
-	out := types.GatewayData{Router: !s.d.HostOnly, Links: []types.NetLink{}, Policies: []types.VpnPolicy{}, Clients: []types.GatewayClient{},
+	out := types.GatewayData{Router: !s.d.HostOnly, Links: []types.NetLink{}, Vpns: []types.VpnInfo{}, VpnContainers: []types.VpnContainer{}, Policies: []types.VpnPolicy{}, Clients: []types.GatewayClient{},
 		UsbIssues: []types.UsbNicIssue{}, Warnings: []string{}}
 	v, err := s.observe(ctx)
 	if err != nil {
@@ -583,36 +565,9 @@ func (s *Service) dataLocked(ctx context.Context, mgmt string) (types.GatewayDat
 	out.Dnsmasq = s.d.HasDnsmasq()
 	out.Mdns = s.mdnsInfo(ctx)
 	out.AutoHeal = s.autoHeal()
-	out.Vpn.Containers = s.gluetunCandidates(ctx)
-	out.Vpn.Backend = s.cfg.backend()
-	if s.cfg.Vpn != nil {
-		out.Vpn.Configured, out.Vpn.Enabled, out.Vpn.KillSwitch = true, s.cfg.Vpn.Enabled, s.cfg.Vpn.KillSwitch
-		if wg, err := netcfg.ParseWireGuard(s.cfg.Vpn.WireGuard); err == nil {
-			out.Vpn.Address, out.Vpn.Endpoint, out.Vpn.PublicKey = wg.Address.String(), wg.Endpoint, wg.PublicKey
-		}
-	}
-	out.Vpn.LinkUp, out.Vpn.RxBytes, out.Vpn.TxBytes = v.vpnStat.Up, v.vpnStat.RxBytes, v.vpnStat.TxBytes
-	if out.Vpn.Backend != "gluetun" && len(out.Vpn.Containers) > 0 {
-		// Not in use yet: show the first candidate so the setup dialog can
-		// offer its networks.
-		g := s.gluetunInfo(ctx, out.Vpn.Containers[0], "")
-		out.Vpn.Gluetun = &g
-	}
-	if out.Vpn.Backend == "gluetun" {
-		g := s.gluetunInfo(ctx, s.cfg.Vpn.Container, s.cfg.Vpn.Network)
-		out.Vpn.Gluetun = &g
-		out.Vpn.LinkUp = g.TunnelUp
-		out.Vpn.Address, out.Vpn.Endpoint = g.Address, g.Container
-		switch {
-		case !g.Running:
-			out.Warnings = append(out.Warnings, fmt.Sprintf("The Gluetun container %s is not running; VPN clients have no internet (kill switch) or use the WAN.", g.Container))
-		case out.Vpn.Enabled && !g.ForwardReady:
-			out.Warnings = append(out.Warnings, fmt.Sprintf("%s does not forward LAN traffic into its tunnel yet; Cortex re-adds its rules every minute.", g.Container))
-		}
-	}
-	out.Policies = append(out.Policies, s.cfg.Policies...)
+	s.vpnData(ctx, &out, v.vpnStat)
 	if out.Lan != nil {
-		out.Clients = s.clients(ctx, *out.Lan, out.Vpn.Configured && out.Vpn.Enabled)
+		out.Clients = s.clients(ctx, *out.Lan)
 		if !s.d.HostOnly {
 			s.clientTraffic(ctx, out.Clients)
 		}
@@ -647,9 +602,6 @@ func (s *Service) dataLocked(ctx context.Context, mgmt string) (types.GatewayDat
 		if w := s.dnsWarning(*out.Lan); w != "" {
 			out.Warnings = append(out.Warnings, w)
 		}
-	}
-	if out.Vpn.Configured && out.Vpn.Enabled && !out.Vpn.LinkUp && out.Vpn.Backend == "wireguard" {
-		out.Warnings = append(out.Warnings, "The VPN is on but its tunnel interface is down.")
 	}
 	if p := s.pending; p != nil {
 		out.Pending = &types.PendingChange{Summary: p.summary, Deadline: p.deadline.UTC().Format(time.RFC3339)}
@@ -783,7 +735,7 @@ func (s *Service) busOf(name string) *types.NetBus {
 }
 
 // clients merges leases, reservations and the LAN's neighbour table.
-func (s *Service) clients(ctx context.Context, lan types.LanConfig, vpnOn bool) []types.GatewayClient {
+func (s *Service) clients(ctx context.Context, lan types.LanConfig) []types.GatewayClient {
 	by := map[string]*types.GatewayClient{}
 	get := func(ip string) *types.GatewayClient {
 		if c, ok := by[ip]; ok {
@@ -826,10 +778,13 @@ func (s *Service) clients(ctx context.Context, lan types.LanConfig, vpnOn bool) 
 			}
 		}
 	}
-	for _, p := range s.cfg.Policies {
-		if c, ok := by[p.Address]; ok && p.Enabled && vpnOn {
-			c.Via = "vpn"
+	exit := s.cfg.exits()
+	for ip, c := range by {
+		if v := exit(ip); v != "" {
+			c.Via, c.Vpn = "vpn", v
 		}
+	}
+	for _, p := range s.cfg.Policies {
 		if c, ok := by[p.Address]; ok && c.Hostname == "" {
 			c.Hostname = p.Name
 		}
@@ -907,10 +862,10 @@ func (s *Service) SwitchUsb(ctx context.Context, device, mgmt string) (types.Gat
 	return s.dataLocked(ctx, mgmt)
 }
 
-// ---- forward, NAT and Gluetun rules ------------------------------------------
+// ---- forward and NAT rules ------------------------------------------
 
 // natOuts are the interfaces LAN traffic is masqueraded out of: the WAN and,
-// with Gluetun on, the bridge to its container.
+// for each VPN that is on, its tunnel or the bridge to its container.
 func (s *Service) natOuts(ctx context.Context, c stored) []string {
 	wan := c.Lan.Wan
 	if wan == "" {
@@ -919,10 +874,8 @@ func (s *Service) natOuts(ctx context.Context, c stored) []string {
 		}
 	}
 	outs := []string{wan}
-	if c.gluetunOn() {
-		if g := s.gluetunInfo(ctx, c.Vpn.Container, c.Vpn.Network); g.Bridge != "" {
-			outs = append(outs, g.Bridge)
-		}
+	for _, v := range c.activeVPNs() {
+		outs = append(outs, s.vpnOut(ctx, v))
 	}
 	return outs
 }
@@ -935,9 +888,9 @@ func (s *Service) forwardOK(ctx context.Context) bool {
 	return r == nil || !r.Sharing || (r.IPForward && r.Nat && r.Forward)
 }
 
-// EnsureForward puts back the LAN's forward and NAT rules, the route to the
-// Gluetun container and the container's own forwarding rules, and removes
-// stale ones, and keeps the LAN's per-device traffic counters (acct.go).
+// EnsureForward puts back the LAN's forward and NAT rules, the routes to the
+// VPN containers and their own forwarding rules, and removes stale ones, and
+// keeps the LAN's per-device traffic counters (acct.go).
 // None of these survive a reboot or a container restart, so this also runs
 // at start and on a timer.
 func (s *Service) EnsureForward(ctx context.Context) error {
@@ -978,12 +931,7 @@ func (s *Service) ensureForwardLocked(ctx context.Context) error {
 	if err := s.ensureRoutesLocked(ctx); err != nil {
 		return err
 	}
-	if s.cfg.gluetunOn() {
-		if err := s.ensureGluetun(ctx, s.cfg.Vpn.Container, s.cfg.Vpn.Network); err != nil {
-			return err
-		}
-	}
-	return s.ensureAcctLocked(ctx)
+	return errors.Join(s.ensureVPNs(ctx), s.ensureAcctLocked(ctx))
 }
 
 // ensureChain makes the FwComment-tagged rules of one chain equal want. A
@@ -1009,166 +957,6 @@ func (s *Service) ensureChain(ctx context.Context, table []string, chain string,
 		}
 	}
 	return nil
-}
-
-// ---- Gluetun --------------------------------------------------------------
-
-// gluetunCandidates lists running containers whose image is Gluetun.
-func (s *Service) gluetunCandidates(ctx context.Context) []string {
-	out, err := s.d.Run(ctx, []string{"docker", "ps", "--format", "{{.Names}}\t{{.Image}}"})
-	names := []string{}
-	if err != nil {
-		return names
-	}
-	for _, l := range strings.Split(out, "\n") {
-		name, image, ok := strings.Cut(strings.TrimSpace(l), "\t")
-		if ok && strings.Contains(strings.ToLower(image), "gluetun") {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	return names
-}
-
-type dockerContainer struct {
-	State struct {
-		Running bool
-		Health  *struct{ Status string }
-	}
-	NetworkSettings struct {
-		Networks map[string]struct {
-			IPAddress string
-			Gateway   string
-			NetworkID string
-		}
-	}
-}
-
-type dockerNetwork struct {
-	ID      string `json:"Id"`
-	Options map[string]string
-}
-
-// gluetunInfo inspects the container and the Docker network the host
-// routes to it over. Network "" picks the first of its networks by name.
-func (s *Service) gluetunInfo(ctx context.Context, name, network string) types.GluetunInfo {
-	g := types.GluetunInfo{Container: name, Network: network, Networks: []string{}}
-	out, err := s.d.Run(ctx, []string{"docker", "inspect", "--format", "{{json .}}", name})
-	var c dockerContainer
-	if err != nil || json.Unmarshal([]byte(strings.TrimSpace(out)), &c) != nil {
-		return g
-	}
-	g.Running = c.State.Running
-	if c.State.Health != nil {
-		g.Health = c.State.Health.Status
-	}
-	for n := range c.NetworkSettings.Networks {
-		g.Networks = append(g.Networks, n)
-	}
-	sort.Strings(g.Networks)
-	if g.Network == "" && len(g.Networks) > 0 {
-		// Prefer the container's own VPN network over shared ones (proxy).
-		g.Network = g.Networks[0]
-		for _, n := range g.Networks {
-			if strings.Contains(strings.ToLower(n), "vpn") {
-				g.Network = n
-				break
-			}
-		}
-	}
-	nw, ok := c.NetworkSettings.Networks[g.Network]
-	if !ok || nw.IPAddress == "" {
-		return g
-	}
-	g.Address = nw.IPAddress
-	if out, err := s.d.Run(ctx, []string{"docker", "network", "inspect", "--format", "{{json .}}", g.Network}); err == nil {
-		var n dockerNetwork
-		if json.Unmarshal([]byte(strings.TrimSpace(out)), &n) == nil {
-			g.Bridge = n.Options["com.docker.network.bridge.name"]
-			if g.Bridge == "" && len(n.ID) >= 12 {
-				g.Bridge = "br-" + n.ID[:12]
-			}
-		}
-	}
-	if gw, err := netip.ParseAddr(nw.Gateway); err == nil {
-		g.PostRules = netcfg.GluetunPostRules(gw)
-		if g.Running {
-			g.ForwardReady = true
-			for _, r := range netcfg.GluetunRules(gw) {
-				if _, err := s.d.Run(ctx, gluetunIptables(name, r, "-C")); err != nil {
-					g.ForwardReady = false
-				}
-			}
-		}
-	}
-	if g.Running {
-		_, err := s.d.Run(ctx, []string{"docker", "exec", name, "ip", "-o", "link", "show", "tun0"})
-		g.TunnelUp = err == nil
-	}
-	return g
-}
-
-func gluetunIptables(container string, r netcfg.GluetunRule, op string) []string {
-	argv := []string{"docker", "exec", container, "iptables"}
-	if r.Table != "filter" {
-		argv = append(argv, "-t", r.Table)
-	}
-	return append(append(argv, op, r.Chain), r.Spec...)
-}
-
-// ensureGluetun points table VPNTable at the container and makes sure it
-// forwards and masquerades what arrives from the host into tun0. The
-// container's rules are gone after every Gluetun restart; the minute timer
-// puts them back (the post-rules file shown on the page makes it instant).
-func (s *Service) ensureGluetun(ctx context.Context, name, network string) error {
-	g := s.gluetunInfo(ctx, name, network)
-	if !g.Running || g.Address == "" || g.Bridge == "" {
-		return nil // kill switch (if on) holds; nothing to route to
-	}
-	if out, err := s.d.Run(ctx, []string{"ip", "route", "replace", "default", "via", g.Address, "dev", g.Bridge,
-		"table", strconv.Itoa(netcfg.VPNTable)}); err != nil {
-		return fmt.Errorf("route to %s: %s", name, firstLine(out, err))
-	}
-	gw, err := s.bridgeGateway(ctx, name, g.Network)
-	if err != nil {
-		return err
-	}
-	for _, r := range netcfg.GluetunRules(gw) {
-		if _, err := s.d.Run(ctx, gluetunIptables(name, r, "-C")); err == nil {
-			continue
-		}
-		if out, err := s.d.Run(ctx, gluetunIptables(name, r, "-A")); err != nil {
-			return fmt.Errorf("%s firewall: %s", name, firstLine(out, err))
-		}
-	}
-	return nil
-}
-
-// dropGluetun removes Cortex's rules from the container and its route, when
-// the VPN leaves Gluetun. Best effort: the container may be gone.
-func (s *Service) dropGluetun(ctx context.Context, name, network string) {
-	g := s.gluetunInfo(ctx, name, network)
-	if g.Address != "" {
-		_, _ = s.d.Run(ctx, []string{"ip", "route", "del", "default", "via", g.Address, "table", strconv.Itoa(netcfg.VPNTable)})
-	}
-	if gw, err := s.bridgeGateway(ctx, name, g.Network); err == nil && g.Running {
-		for _, r := range netcfg.GluetunRules(gw) {
-			_, _ = s.d.Run(ctx, gluetunIptables(name, r, "-D"))
-		}
-	}
-}
-
-func (s *Service) bridgeGateway(ctx context.Context, name, network string) (netip.Addr, error) {
-	out, err := s.d.Run(ctx, []string{"docker", "inspect", "--format", "{{json .}}", name})
-	var c dockerContainer
-	if err != nil || json.Unmarshal([]byte(strings.TrimSpace(out)), &c) != nil {
-		return netip.Addr{}, fmt.Errorf("inspect %s: %s", name, firstLine(out, err))
-	}
-	nw, ok := c.NetworkSettings.Networks[network]
-	if !ok {
-		return netip.Addr{}, fmt.Errorf("%s is not on network %s", name, network)
-	}
-	return netip.ParseAddr(nw.Gateway)
 }
 
 // unitActive says whether Cortex's dnsmasq runs.
@@ -1220,10 +1008,26 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 	s.FollowDNS(ctx)
 	t := time.NewTicker(every)
 	defer t.Stop()
+	soon := time.NewTicker(settleEvery)
+	defer soon.Stop()
+	left := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.kick:
+			left = settleTries
+		case <-soon.C:
+			if left == 0 {
+				continue
+			}
+			left--
+			if err := s.EnsureForward(ctx); err != nil {
+				log.Printf("gateway: forward rules: %v", err)
+			}
+			if s.settled(ctx) {
+				left = 0
+			}
 		case <-t.C:
 			if err := s.EnsureForward(ctx); err != nil {
 				log.Printf("gateway: forward rules: %v", err)
@@ -1255,10 +1059,10 @@ func (s *Service) SetLan(ctx context.Context, lan *types.LanConfig, mgmt string)
 			if c.Lan == nil {
 				return "", invalid("the LAN gateway is already off")
 			}
-			c.Lan, c.Policies = nil, nil
+			c.Lan, c.Policies, c.LanVpn = nil, nil, ""
 			return "LAN gateway turned off", nil
 		}
-		n, err := normalizeLan(*lan, v, mgmt, s.d.NetDir, c.Vpn, s.d.HasDnsmasq(), lanIface(*c))
+		n, err := normalizeLan(*lan, v, mgmt, s.d.NetDir, c.Vpns, s.d.HasDnsmasq(), lanIface(*c))
 		if err != nil {
 			return "", err
 		}
@@ -1272,135 +1076,6 @@ func (s *Service) SetLan(ctx context.Context, lan *types.LanConfig, mgmt string)
 		}
 		c.Lan, c.Policies = &n, kept
 		return fmt.Sprintf("LAN %s on %s", n.Address, n.Iface), nil
-	})
-}
-
-// SetVpn stores a WireGuard config and turns the tunnel on or off.
-func (s *Service) SetVpn(ctx context.Context, r types.VpnRequest, mgmt string) (types.GatewayData, error) {
-	if s.d.HostOnly {
-		return types.GatewayData{}, ErrRouterOnly
-	}
-	return s.change(ctx, mgmt, func(c *stored, v hostView) (string, error) {
-		if r.Remove {
-			if c.Vpn == nil {
-				return "", invalid("no VPN is configured")
-			}
-			c.Vpn = nil
-			return "VPN removed", nil
-		}
-		if r.Backend == "gluetun" {
-			name := strings.TrimSpace(r.Container)
-			found := false
-			for _, n := range s.gluetunCandidates(ctx) {
-				found = found || n == name
-			}
-			if !found {
-				return "", invalid("no running Gluetun container named %q", name)
-			}
-			g := s.gluetunInfo(ctx, name, strings.TrimSpace(r.Network))
-			if g.Address == "" || g.Bridge == "" {
-				return "", invalid("%s has no address on network %q", name, g.Network)
-			}
-			if c.Lan != nil {
-				if p, err := netip.ParsePrefix(c.Lan.Address); err == nil {
-					if a, err := netip.ParseAddr(g.Address); err == nil && p.Masked().Contains(a) {
-						return "", invalid("%s is inside the LAN %s", a, p.Masked())
-					}
-				}
-			}
-			c.Vpn = &storedVPN{Backend: "gluetun", Container: name, Network: g.Network, Enabled: r.Enabled, KillSwitch: r.KillSwitch}
-			state := "off"
-			if r.Enabled {
-				state = "on"
-			}
-			return fmt.Sprintf("VPN %s via Gluetun container %s", state, name), nil
-		}
-		if r.Backend != "" && r.Backend != "wireguard" {
-			return "", invalid("unknown VPN backend %q", r.Backend)
-		}
-		text := strings.TrimSpace(r.WireGuard)
-		if text == "" && c.backend() == "gluetun" {
-			return "", invalid("paste a WireGuard config to switch the VPN to WireGuard")
-		}
-		if text == "" {
-			if c.Vpn == nil {
-				return "", invalid("paste a WireGuard config to set up the VPN")
-			}
-			text = c.Vpn.WireGuard
-		}
-		if len(text) > 8192 {
-			return "", invalid("the WireGuard config is too long")
-		}
-		wg, err := netcfg.ParseWireGuard(text)
-		if err != nil {
-			return "", invalid("WireGuard config: %v", err)
-		}
-		for _, l := range v.links {
-			if l.Name == netcfg.VPNIface {
-				continue
-			}
-			for _, a := range l.Addrs {
-				if netcfg.Overlaps(a, wg.Address) {
-					return "", invalid("tunnel address %s overlaps %s on %s", wg.Address, a, l.Name)
-				}
-			}
-		}
-		if c.Lan != nil {
-			if p, err := netip.ParsePrefix(c.Lan.Address); err == nil && netcfg.Overlaps(p, wg.Address) {
-				return "", invalid("tunnel address %s overlaps the LAN %s", wg.Address, p.Masked())
-			}
-		}
-		c.Vpn = &storedVPN{Enabled: r.Enabled, KillSwitch: r.KillSwitch, WireGuard: text}
-		state := "off"
-		if r.Enabled {
-			state = "on"
-		}
-		return fmt.Sprintf("VPN %s via %s", state, wg.Endpoint), nil
-	})
-}
-
-// SetPolicies replaces the list of LAN clients routed through the VPN.
-func (s *Service) SetPolicies(ctx context.Context, ps []types.VpnPolicy, mgmt string) (types.GatewayData, error) {
-	if s.d.HostOnly {
-		return types.GatewayData{}, ErrRouterOnly
-	}
-	return s.change(ctx, mgmt, func(c *stored, v hostView) (string, error) {
-		if c.Lan == nil {
-			return "", invalid("set up the LAN gateway first; only its clients can be routed")
-		}
-		if len(ps) > 64 {
-			return "", invalid("at most 64 VPN rules")
-		}
-		pfx, _ := netip.ParsePrefix(c.Lan.Address)
-		seen := map[string]bool{}
-		out := make([]types.VpnPolicy, 0, len(ps))
-		for _, p := range ps {
-			p.Name = strings.TrimSpace(p.Name)
-			if len(p.Name) > 64 || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 {
-				return "", invalid("rule name %q is too long or has control characters", p.Name)
-			}
-			a, err := netip.ParseAddr(strings.TrimSpace(p.Address))
-			if err != nil || !a.Is4() {
-				return "", invalid("%q is not an IPv4 address", p.Address)
-			}
-			if !pfx.Masked().Contains(a) || a == pfx.Addr() || a == pfx.Masked().Addr() {
-				return "", invalid("%s is not a client address on the LAN %s", a, pfx.Masked())
-			}
-			if seen[a.String()] {
-				return "", invalid("%s is listed twice", a)
-			}
-			seen[a.String()] = true
-			p.Address = a.String()
-			out = append(out, p)
-		}
-		c.Policies = out
-		on := 0
-		for _, p := range out {
-			if p.Enabled {
-				on++
-			}
-		}
-		return fmt.Sprintf("%d client(s) routed through the VPN", on), nil
 	})
 }
 
@@ -1434,6 +1109,9 @@ func (s *Service) Revert(ctx context.Context, mgmt string) (types.GatewayData, e
 // change validates edit against a copy of the config, applies the rendered
 // files and arms the automatic revert.
 func (s *Service) change(ctx context.Context, mgmt string, edit func(*stored, hostView) (string, error)) (types.GatewayData, error) {
+	// Stopping a container takes seconds, and a new route can cut the page off:
+	// a request that goes away must not leave the change half done.
+	ctx = context.WithoutCancel(ctx)
 	if !s.busy.TryLock() {
 		return types.GatewayData{}, ErrBusy
 	}
@@ -1501,10 +1179,11 @@ func (s *Service) applyLocked(ctx context.Context, prev, next stored, files map[
 			want[p] = nil
 		}
 	}
+	s.noteRunning(ctx, prev, next)
 	s.cfg = next
-	if err := s.writeAndReload(ctx, snap, want, prev, next); err != nil {
+	if err := s.writeAndReload(ctx, snap, want, prev, next, false); err != nil {
 		s.cfg = prev
-		if rerr := s.writeAndReload(ctx, want, snap, next, prev); rerr != nil {
+		if rerr := s.writeAndReload(ctx, want, snap, next, prev, true); rerr != nil {
 			log.Printf("gateway: rollback after failed apply: %v", rerr)
 		}
 		return nil, err
@@ -1531,7 +1210,7 @@ func (s *Service) revertLocked(ctx context.Context) error {
 	s.cfg = p.prev
 	s.cfg.Mdns = next.Mdns // set on its own, never part of a pending change
 	s.cfg.NoAutoHeal = next.NoAutoHeal
-	err := s.writeAndReload(ctx, cur, p.files, next, p.prev)
+	err := s.writeAndReload(ctx, cur, p.files, next, p.prev, true)
 	if serr := s.save(); serr != nil {
 		log.Printf("gateway: save config: %v", serr)
 	}
@@ -1539,8 +1218,9 @@ func (s *Service) revertLocked(ctx context.Context) error {
 }
 
 // writeAndReload moves the files from have to want and makes networkd, the
-// routing rules and the forward rules match.
-func (s *Service) writeAndReload(ctx context.Context, have, want map[string]*string, from, to stored) error {
+// routing rules, the VPN containers and the forward rules match. undo: it
+// takes a change back.
+func (s *Service) writeAndReload(ctx context.Context, have, want map[string]*string, from, to stored, undo bool) error {
 	unit, conf := s.d.DnsmasqUnit, s.d.DnsmasqConf
 	unitChanged := !eq(have[unit], want[unit])
 	dnsmasqChanged := unitChanged || !eq(have[conf], want[conf])
@@ -1548,8 +1228,10 @@ func (s *Service) writeAndReload(ctx context.Context, have, want map[string]*str
 		// Stop it while its unit file still exists.
 		_, _ = s.d.Run(ctx, []string{"systemctl", "disable", "--now", netcfg.DnsmasqUnitName})
 	}
-	if from.gluetunOn() && (!to.gluetunOn() || from.Vpn.Container != to.Vpn.Container || from.Vpn.Network != to.Vpn.Network) {
-		s.dropGluetun(ctx, from.Vpn.Container, from.Vpn.Network)
+	for _, v := range from.activeVPNs() {
+		if v.Backend == vpnContainer && !to.sameVPN(v) {
+			s.dropVPN(ctx, v)
+		}
 	}
 	for _, p := range sortedPorts(to) {
 		if err := s.releaseIfupdown(ctx, p); err != nil {
@@ -1647,40 +1329,15 @@ func (s *Service) writeAndReload(ctx context.Context, have, want map[string]*str
 			return err
 		}
 	}
-	s.dropStaleRules(ctx, to)
+	s.dropStaleRules(ctx, from, to)
+	if err := s.switchContainers(ctx, from, to, undo); err != nil {
+		return err
+	}
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
 	return s.ensureForwardLocked(ctx)
-}
-
-// dropStaleRules removes Cortex-priority policy rules and tunnel routes the
-// new config no longer has (networkd adds rules but does not always remove
-// the ones of a file that went away).
-func (s *Service) dropStaleRules(ctx context.Context, c stored) {
-	want := map[int]bool{}
-	rt := c.routing()
-	if rt.VPNOn && len(rt.Clients) > 0 {
-		for i := 0; i <= len(rt.Clients); i++ {
-			want[netcfg.RulePriority+i] = true
-		}
-	}
-	out, err := s.d.Run(ctx, []string{"ip", "-j", "rule", "show"})
-	if err != nil {
-		return
-	}
-	var rules []struct {
-		Priority int `json:"priority"`
-	}
-	i := strings.Index(out, "[")
-	if i < 0 || json.Unmarshal([]byte(out[i:]), &rules) != nil {
-		return
-	}
-	for _, r := range rules {
-		if r.Priority >= netcfg.RulePriority && r.Priority < netcfg.RulePriority+100 && !want[r.Priority] {
-			_, _ = s.d.Run(ctx, []string{"ip", "rule", "del", "priority", strconv.Itoa(r.Priority)})
-		}
-	}
-	if !rt.VPNOn {
-		_, _ = s.d.Run(ctx, []string{"ip", "route", "flush", "table", strconv.Itoa(netcfg.VPNTable)})
-	}
 }
 
 func lanIface(c stored) string {
@@ -1717,6 +1374,7 @@ func (s *Service) reloadLocked() {
 	defer s.stampMu.Unlock()
 	if f.Stamp.Version > s.stamp.Version {
 		s.cfg, s.stamp = f.stored, f.Stamp
+		s.cfg.migrate()
 	}
 }
 
@@ -1748,24 +1406,6 @@ func (c stored) clone() stored {
 	return n
 }
 
-// routing is what the LAN file needs about the VPN.
-func (c stored) routing() netcfg.Routing {
-	r := netcfg.Routing{}
-	if c.Vpn == nil || !c.Vpn.Enabled || c.Lan == nil {
-		return r
-	}
-	r.VPNOn, r.KillSwitch = true, c.Vpn.KillSwitch
-	for _, p := range c.Policies {
-		if !p.Enabled {
-			continue
-		}
-		if a, err := netip.ParseAddr(p.Address); err == nil {
-			r.Clients = append(r.Clients, a)
-		}
-	}
-	return r
-}
-
 // vpnDNS is handed to VPN-routed reserved clients by dnsmasq: public
 // resolvers, reached through the tunnel like the rest of their traffic.
 var vpnDNS = []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("9.9.9.9")}
@@ -1786,12 +1426,15 @@ func (s *Service) render(c stored) (map[string]string, error) {
 	if dns := s.resolvDNS(c); dns != nil {
 		files[s.d.ResolvConf] = netcfg.RenderResolv(dns)
 	}
-	if c.Vpn != nil && c.Vpn.Enabled && c.backend() == "wireguard" {
-		wg, err := netcfg.ParseWireGuard(c.Vpn.WireGuard)
+	for _, v := range c.Vpns {
+		if !v.Enabled || v.Backend != vpnWireGuard {
+			continue
+		}
+		wg, err := netcfg.ParseWireGuard(v.WireGuard)
 		if err != nil {
 			return nil, err
 		}
-		files[s.path(netcfg.VPNNetdevFile())] = netcfg.RenderVPNNetdev(wg)
+		files[s.path(netcfg.VPNNetdevFile())] = netcfg.RenderVPNNetdev(wg, v.table())
 		files[s.path(netcfg.VPNNetworkFile())] = netcfg.RenderVPNNetwork(wg)
 	}
 	for name, p := range c.Ifaces {
@@ -1814,8 +1457,10 @@ func (s *Service) render(c stored) (map[string]string, error) {
 		}
 		if dnsmasq && (l.DHCP || c.Lan.LocalDNS) {
 			d := netcfg.Dnsmasq{LAN: l, LocalDNS: c.Lan.LocalDNS, Upstream: l.DNS, LeaseFile: s.d.LeaseFile}
-			if rt := c.routing(); rt.VPNOn {
-				d.VPNClients, d.VPNDNS = rt.Clients, vpnDNS
+			for _, r := range c.routing().Clients {
+				if r.Table != netcfg.MainTable {
+					d.VPNClients, d.VPNDNS = append(d.VPNClients, r.Addr), vpnDNS
+				}
 			}
 			files[s.d.DnsmasqConf] = netcfg.RenderDnsmasq(d)
 			files[s.d.DnsmasqUnit] = netcfg.RenderDnsmasqUnit(s.d.DnsmasqConf)
@@ -1881,7 +1526,7 @@ func dnsList(in []string, router netip.Addr) ([]string, error) {
 // LAN under the browser's feet. The confirm window still guards the change.
 // Its addresses are not checked for overlap, so the LAN can move to another
 // port with the same settings (the apply flushes the old port).
-func normalizeLan(in types.LanConfig, v hostView, mgmt, netDir string, vpn *storedVPN, hasDnsmasq bool, cur string) (types.LanConfig, error) {
+func normalizeLan(in types.LanConfig, v hostView, mgmt, netDir string, vpns []storedVPN, hasDnsmasq bool, cur string) (types.LanConfig, error) {
 	in.Iface = strings.TrimSpace(in.Iface)
 	// WAN: NAT goes out of it, so it has to be the interface that holds the
 	// default route; any other choice would masquerade nothing.
@@ -1956,10 +1601,8 @@ func normalizeLan(in types.LanConfig, v hostView, mgmt, netDir string, vpn *stor
 			}
 		}
 	}
-	if vpn != nil {
-		if wg, err := netcfg.ParseWireGuard(vpn.WireGuard); err == nil && netcfg.Overlaps(wg.Address, pfx) {
-			return in, invalid("%s overlaps the VPN tunnel %s", pfx.Masked(), wg.Address)
-		}
+	if err := overlapsVPN(vpns, pfx); err != nil {
+		return in, err
 	}
 	in.Address = pfx.String()
 	hosts := netcfg.HostCount(pfx)
@@ -2067,6 +1710,7 @@ func (x gatewaySync) Import(ctx context.Context, from modules.Stamp, data json.R
 	}
 	if _, err := x.s.change(ctx, "", func(c *stored, _ hostView) (string, error) {
 		*c = in.clone()
+		c.migrate()
 		return fmt.Sprintf("restored the master's copy (v%d)", from.Version), nil
 	}); err != nil {
 		return err

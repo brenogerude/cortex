@@ -60,11 +60,75 @@ type VPN struct {
 	Keepalive    int
 }
 
-// Routing is what the LAN file needs to know about the VPN.
+// Routing is what the LAN file needs to know about the VPNs: each one that is
+// on has a routing table of its own, and every LAN device goes to one of them
+// or to the main table (the WAN).
 type Routing struct {
-	VPNOn      bool         // tunnel configured and globally enabled
-	KillSwitch bool         // VPN clients get no route when the tunnel is down
-	Clients    []netip.Addr // LAN clients sent through the tunnel
+	Tables   []VPNRoute    // the VPNs that are on
+	Clients  []ClientRoute // devices with a route of their own
+	LANTable int           // the table of every other device; 0: the WAN
+}
+
+// VPNRoute is one VPN's table. KillSwitch: its devices get no route at all
+// while the tunnel is down.
+type VPNRoute struct {
+	Table      int
+	KillSwitch bool
+}
+
+// ClientRoute sends one LAN device to a table; MainTable is the WAN.
+type ClientRoute struct {
+	Addr  netip.Addr
+	Table int
+}
+
+// PolicyRule is one `ip rule` Cortex owns.
+type PolicyRule struct {
+	Priority int
+	From     netip.Prefix // not valid: any source
+	Iif      string       // "" any
+	Table    int
+	Suppress bool // ignore the table's default route
+}
+
+// used says whether a table has a device: a VPN nobody uses needs no rule.
+func (r Routing) used(table int) bool {
+	if r.LANTable == table {
+		return true
+	}
+	for _, c := range r.Clients {
+		if c.Table == table {
+			return true
+		}
+	}
+	return false
+}
+
+// Rules are the policy rules of r for the LAN l, first match first.
+func (r Routing) Rules(l LAN) []PolicyRule {
+	var out []PolicyRule
+	for _, c := range r.Clients {
+		if c.Table == MainTable && r.LANTable == 0 {
+			continue // the WAN is where it goes anyway
+		}
+		out = append(out, PolicyRule{From: netip.PrefixFrom(c.Addr, 32), Table: c.Table})
+	}
+	if r.LANTable != 0 {
+		// Only what comes in from the LAN: the router's own traffic has an
+		// address in the same subnet and stays on the WAN.
+		out = append(out, PolicyRule{From: l.Address.Masked(), Iif: l.Iface, Table: r.LANTable})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	// wg-quick's trick: look in main first but ignore its default route, so
+	// LAN, WAN-subnet and container destinations stay local; only what would
+	// have gone to the internet falls through to a tunnel.
+	out = append([]PolicyRule{{Table: MainTable, Suppress: true}}, out...)
+	for i := range out {
+		out[i].Priority = RulePriority + i
+	}
+	return out
 }
 
 var macRe = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
@@ -242,44 +306,50 @@ func RenderLAN(l LAN, r Routing) string {
 			w("Address=%s", res.IP)
 		}
 	}
-	if r.VPNOn && len(r.Clients) > 0 {
-		// wg-quick's trick: look in main first but ignore its default route,
-		// so LAN, WAN-subnet and container destinations stay local; only
-		// what would have gone to the internet falls through to the tunnel.
+	rules := r.Rules(l)
+	for _, p := range rules {
 		w("")
 		w("[RoutingPolicyRule]")
-		w("Table=main")
-		w("SuppressPrefixLength=0")
-		w("Priority=%d", RulePriority)
-		for i, c := range r.Clients {
-			w("")
-			w("[RoutingPolicyRule]")
-			w("From=%s/32", c)
-			w("Table=%d", VPNTable)
-			w("Priority=%d", RulePriority+1+i)
+		if p.From.IsValid() {
+			w("From=%s", p.From)
 		}
-		if r.KillSwitch {
-			// Lower priority than the tunnel's own default route: used only
-			// when the tunnel is down, so VPN clients never leak to the WAN.
-			w("")
-			w("[Route]")
-			w("Type=unreachable")
-			w("Destination=0.0.0.0/0")
-			w("Table=%d", VPNTable)
-			w("Metric=65535")
+		if p.Iif != "" {
+			w("IncomingInterface=%s", p.Iif)
 		}
+		if p.Table == MainTable {
+			w("Table=main")
+		} else {
+			w("Table=%d", p.Table)
+		}
+		if p.Suppress {
+			w("SuppressPrefixLength=0")
+		}
+		w("Priority=%d", p.Priority)
+	}
+	for _, t := range r.Tables {
+		if !t.KillSwitch || !r.used(t.Table) {
+			continue
+		}
+		// Lower priority than the tunnel's own default route: used only
+		// when the tunnel is down, so VPN clients never leak to the WAN.
+		w("")
+		w("[Route]")
+		w("Type=unreachable")
+		w("Destination=0.0.0.0/0")
+		w("Table=%d", t.Table)
+		w("Metric=65535")
 	}
 	return b.String()
 }
 
-// RenderVPNNetdev is the WireGuard netdev. Its routes go to VPNTable only, so
+// RenderVPNNetdev is the WireGuard netdev. Its routes go to table only, so
 // the server itself and every client without a rule keep using the WAN.
-func RenderVPNNetdev(v VPN) string {
+func RenderVPNNetdev(v VPN, table int) string {
 	var b strings.Builder
 	w := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
 	w("%s", Marker)
 	w("[NetDev]\nName=%s\nKind=wireguard\n", VPNIface)
-	w("[WireGuard]\nPrivateKey=%s\nRouteTable=%d\n", v.PrivateKey, VPNTable)
+	w("[WireGuard]\nPrivateKey=%s\nRouteTable=%d\n", v.PrivateKey, table)
 	w("[WireGuardPeer]")
 	w("PublicKey=%s", v.PublicKey)
 	if v.PresharedKey != "" {

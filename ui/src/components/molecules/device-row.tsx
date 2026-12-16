@@ -1,24 +1,25 @@
 import { Chip } from "@/components/atoms/chip"
 import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { StatusBadge } from "@/components/atoms/status-badge"
-import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { DangerZone, DetailList, DetailRow, DetailSection, DetailSheet, type DangerAction } from "@/components/molecules/detail-sheet"
 import { Button } from "@/components/ui/button"
+import { SELECT_CLASS } from "@/lib/gateway"
 import { CancelCircleIcon, ChevronRightIcon, Icon, LockIcon, NetworkIcon, ShieldIcon } from "@/lib/icons"
-import type { VpnPolicy } from "@/lib/types"
+import type { VpnInfo, VpnPolicy } from "@/lib/types"
 
-// ClientRow is one LAN device: a seen client, a VPN rule, or both (matched
-// by address).
+// ClientRow is one LAN device: a seen client, one with a route of its own, or
+// both (matched by address).
 export interface ClientRow {
   ip: string
   name: string
   mac: string
   source: string
   reachable: boolean
-  seen: boolean // a device the router knows (lease, fixed IP or neighbour), not a rule only
+  seen: boolean // a device the router knows (lease, fixed IP or neighbour), not a route only
   reserved: boolean
   pending: string // a fixed IP the device has not taken yet: where it still is
-  policy?: VpnPolicy
+  policy?: VpnPolicy // its own route, whatever the LAN does
+  exit?: VpnInfo // the VPN it goes out by; none: the WAN
 }
 
 export function deviceLabel(r: ClientRow): string {
@@ -26,29 +27,29 @@ export function deviceLabel(r: ClientRow): string {
 }
 
 function DeviceMark({ r, size }: { r: ClientRow; size: "md" | "lg" }) {
-  const hue = r.reachable ? (r.policy?.enabled ? "purple" : "green") : "ink"
+  const hue = r.reachable ? (r.exit ? "purple" : "green") : "ink"
   return <GlyphTile icon={NetworkIcon} hue={hue} size={size} className={r.reachable ? undefined : "opacity-50"} />
 }
 
 function stateBadge(r: ClientRow) {
-  if (!r.seen) return <StatusBadge tone="idle">Rule only</StatusBadge>
+  if (!r.seen) return <StatusBadge tone="idle">Route only</StatusBadge>
   return <StatusBadge tone={r.reachable ? "ok" : "idle"}>{r.reachable ? "Online" : "Offline"}</StatusBadge>
 }
 
 // DeviceRow is one LAN device in the list: its name and address, how it got
-// that address, and its VPN switch. Fixed IP and removal open with its
+// that address, and which way it goes out. Fixed IP and removal open with its
 // record in the side sheet.
 export function DeviceRow({
   r,
   locked,
-  vpnReady,
-  onVpn,
+  routes,
+  onRoute,
   onOpen,
 }: {
   r: ClientRow
   locked: boolean
-  vpnReady: boolean
-  onVpn: (on: boolean) => void
+  routes: { value: string; label: string }[] // empty: no VPN to pick
+  onRoute: (vpn: string) => void
   onOpen: () => void
 }) {
   const label = deviceLabel(r)
@@ -59,7 +60,7 @@ export function DeviceRow({
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="truncate text-sm font-medium text-foreground">{r.name || "unnamed device"}</span>
           {r.reserved && <Chip icon={LockIcon} tone="brand">Fixed IP</Chip>}
-          {r.policy && <Chip icon={ShieldIcon} tone={r.policy.enabled ? "ok" : "neutral"}>{r.policy.enabled ? "Via VPN" : "VPN rule off"}</Chip>}
+          {r.exit && <Chip icon={ShieldIcon} tone="ok">Via {r.exit.name}</Chip>}
         </div>
         <p className="truncate font-mono text-xs text-muted-foreground">
           {r.ip}<span className="max-sm:hidden"> - {r.source}{r.reachable ? ", online" : ""}</span>
@@ -68,21 +69,22 @@ export function DeviceRow({
       </div>
       <span className="hidden font-mono text-xs text-muted-foreground md:inline">{r.mac}</span>
       <span className="hidden sm:inline">{stateBadge(r)}</span>
-      <label className="flex shrink-0 items-center gap-1.5 text-2xs font-medium text-muted-foreground">
-        <span className="max-sm:sr-only">VPN</span>
-        <ToggleSwitch checked={!!r.policy?.enabled} disabled={locked || !vpnReady}
-          aria-label={`Route ${label} through the VPN`} onChange={onVpn} />
-      </label>
-      <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Show details of ${label}`} title="Address, fixed IP, VPN rule">
+      {routes.length > 0 && (
+        <select value={r.policy?.vpn ?? ""} disabled={locked} aria-label={`Internet route of ${label}`} title="Goes out by"
+          onChange={(e) => onRoute(e.target.value)} className={`${SELECT_CLASS} w-28 shrink-0 text-xs sm:w-40`}>
+          {routes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      )}
+      <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Show details of ${label}`} title="Address, fixed IP, route">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>
     </li>
   )
 }
 
-// DeviceSheet is one device's record: its address and how it got it, its VPN
-// rule, the fixed-IP action and, in the danger zone, removal from the list
-// and of its VPN rule. Each button closes the sheet; the page confirms.
+// DeviceSheet is one device's record: its address and how it got it, its
+// route, the fixed-IP action and, in the danger zone, removal from the list
+// and of its own route. Each button closes the sheet; the page confirms.
 export function DeviceSheet({
   r,
   locked,
@@ -107,7 +109,7 @@ export function DeviceSheet({
   if (r.seen && !r.reserved) {
     danger.push({ label: "Remove from the list", aria: `Remove ${label} from the list`, icon: CancelCircleIcon, onClick: then(onForget), disabled: locked })
   }
-  if (r.policy) danger.push({ label: "Remove the VPN rule", aria: `Remove VPN rule for ${r.ip}`, onClick: then(onRemoveRule), disabled: locked })
+  if (r.policy) danger.push({ label: "Remove its own route", aria: `Remove the route of ${r.ip}`, onClick: then(onRemoveRule), disabled: locked })
   return (
     <DetailSheet
       title={r.name || "unnamed device"}
@@ -135,15 +137,15 @@ export function DeviceSheet({
           <DetailRow k="Reachable" v={r.seen ? (r.reachable ? "yes" : "no") : ""} kind="text" />
         </DetailList>
       </DetailSection>
-      <DetailSection title="VPN">
+      <DetailSection title="Internet">
         <DetailList>
-          <DetailRow k="Rule" v={r.policy ? (r.policy.enabled ? "on: internet traffic goes through the VPN" : "off: uses the WAN") : "none: uses the WAN"} kind="text" />
-          <DetailRow k="Rule name" v={r.policy?.name} kind="text" />
+          <DetailRow k="Goes out by" v={r.exit ? `the VPN ${r.exit.name}` : "the WAN"} kind="text" />
+          <DetailRow k="Set by" v={r.policy ? "its own route" : "the LAN"} kind="text" />
         </DetailList>
       </DetailSection>
       <DangerZone actions={danger} testId="device-danger">
         {r.seen && !r.reserved && "Removing the device only drops it from this list; it comes back if it is still on the LAN. "}
-        {r.policy && "Removing its VPN rule sends its traffic out of the WAN again."}
+        {r.policy && "Without its own route it goes out the way the rest of the LAN does."}
       </DangerZone>
     </DetailSheet>
   )

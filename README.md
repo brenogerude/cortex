@@ -35,7 +35,7 @@ the header picks which machine you are looking at.
 | Services | systemd services: start, stop, restart, enable, disable, create and delete; essential units are protected |
 | Scheduler | cron jobs from user crontabs and /etc/crontab, plus systemd timers |
 | Backup | rsync jobs between pools on a schedule, paced so the disks and the USB bus stay usable; runs survive a Cortex restart; browse and restore |
-| Network | turns a server into a router: WAN and LAN ports, DHCP and DNS (dnsmasq, with a container such as AdGuard as its upstream, followed by name, and a backup), reservations, clients, per-device VPN policy through a Gluetun container, mDNS name, USB NIC mode switch, and auto-heal of the setup |
+| Network | turns a server into a router: WAN and LAN ports, DHCP and DNS (dnsmasq, with a container such as AdGuard as its upstream, followed by name, and a backup), reservations, clients, VPN clients (containers or WireGuard configs, several container ones at once) for the whole LAN or one device each, mDNS name, USB NIC mode switch, and auto-heal of the setup |
 | Firewall | forwarding rules for the traffic the router passes |
 | Dependencies | the apt packages Cortex relies on: install, uninstall, live output |
 | Topology | a live map of the machines and their links |

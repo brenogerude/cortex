@@ -26,11 +26,11 @@ describe("buildTopology", () => {
         expect(machine("gw")?.usb).toEqual([{ id: "nic:gw:enx1", version: "3.00", mbps: 5000 }])
       } },
     { given: "networkd on the router", when: "built", then: "it manages the WAN port, the adapter and the tunnel",
-      check: () => expect(t.daemons.find((d) => d.key === "gw-network")?.manages).toEqual(["gw:end1", "nic:gw:enx1", "vpn:gw"]) },
+      check: () => expect(t.daemons.find((d) => d.key === "gw-network")?.manages).toEqual(["gw:end1", "nic:gw:enx1", "vpn:gw:vpn0"]) },
     { given: "the router's LAN on the adapter", when: "built", then: "the LAN hangs off the adapter",
       check: () => expect(t.lans[0]).toMatchObject({ id: "lan:gw", on: "nic:gw:enx1", port: "enx1", subnet: "10.42.0.1/24" }) },
     { given: "a device routed through the VPN with traffic", when: "built", then: "it goes out by the VPN",
-      check: () => expect(device("10.42.0.20")).toMatchObject({ exit: "vpn", bps: 10_000 }) },
+      check: () => expect(device("10.42.0.20")).toMatchObject({ exit: "vpn", tunnel: "vpn:gw:vpn0", bps: 10_000 }) },
     { given: "a device a firewall rule isolates", when: "built", then: "it is blocked whatever its traffic",
       check: () => expect(device("10.42.0.30")?.exit).toBe("blocked") },
     { given: "a reachable device with no traffic", when: "built", then: "it is idle",
@@ -73,9 +73,14 @@ describe("buildTopology edge cases", () => {
       check: () => {
         const prev: Counters = {}
         buildTopology(nodes, views, prev, 1000)
-        const more = { ...routerGw, vpn: { ...routerGw.vpn, rxBytes: 6000 } } as GatewayData
+        const more = { ...routerGw, vpns: [{ ...routerGw.vpns[0], rxBytes: 6000 }] } as GatewayData
         const t = buildTopology(nodes, { ...views, gw: { ...views.gw, gw: more } }, prev, 2000)
         expect(t.tunnels[0].bps).toBe(5000)
+      } },
+    { given: "a VPN that is off", when: "built", then: "it has no tunnel",
+      check: () => {
+        const off = { ...routerGw, vpns: [{ ...routerGw.vpns[0], enabled: false }] } as GatewayData
+        expect(buildTopology(nodes, { ...views, gw: { ...views.gw, gw: off } }).tunnels).toEqual([])
       } },
     { given: "a lone node with no router", when: "built", then: "no WAN, LAN or tunnel",
       check: () => {

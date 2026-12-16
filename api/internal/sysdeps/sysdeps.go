@@ -83,7 +83,7 @@ var Catalog = []Item{
 		Role: "Serves the shared folders to Windows, macOS and Linux clients.",
 		Note: "Reinstalling restarts smbd and drops connected clients, so it is not offered here."},
 	{ID: "docker", Name: "Docker", Binary: "docker", Packages: []string{"docker.io", "docker-ce"}, Uses: map[string]bool{"containers": true, "network": false},
-		Role: "Runs containers. The gateway can route the VPN through a gluetun container, and hooks its LAN rules into Docker's firewall chains when Docker is there.",
+		Role: "Runs containers. The gateway can route LAN devices through VPN containers, and hooks its LAN rules into Docker's firewall chains when Docker is there.",
 		Note: "Reinstalling restarts every container, so it is not offered here."},
 	{ID: "rsync", Name: "rsync", Binary: "rsync", Packages: []string{"rsync"}, Uses: map[string]bool{"containers": false}, Reinstall: true,
 		Role: "Copies the folders and volumes of a stack that moves to another machine.",

@@ -38,10 +38,10 @@ export const routerGw = {
       usb: { product: "Realtek USB 10/100/1000 LAN", id: "0bda:8153", port: "2-1", speedMbps: 5000, version: "3.00" } }),
   ],
   lan: { iface: "enx1", address: "10.42.0.1/24" },
-  vpn: { backend: "wireguard", configured: true, enabled: true, linkUp: true, killSwitch: true, address: "10.64.0.2/32",
-    endpoint: "vpn.example.net:51820", rxBytes: 1000, txBytes: 0, containers: [], publicKey: "" },
+  vpns: [{ id: "vpn0", name: "Home", backend: "wireguard", exclusive: true, enabled: true, linkUp: true, killSwitch: true, address: "10.64.0.2/32",
+    endpoint: "vpn.example.net:51820", rxBytes: 1000, txBytes: 0, publicKey: "" }],
   clients: [
-    client("10.42.0.20", "phone", { via: "vpn", upBps: 2000, downBps: 8000 }),
+    client("10.42.0.20", "phone", { via: "vpn", vpn: "vpn0", upBps: 2000, downBps: 8000 }),
     client("10.42.0.30", "tv", { upBps: 500 }),
     client("10.42.0.40", "laptop"),
   ],
@@ -54,7 +54,7 @@ export const firewall = { aliases: [], routes: [], builtins: [], applied: true, 
 
 export const nasGw = {
   router: false, wanIface: "", links: [link({ name: "enp1s0", addresses: ["10.42.0.10/24"] })], clients: [], policies: [],
-  vpn: { configured: false }, usbIssues: [], warnings: [],
+  vpns: [], usbIssues: [], warnings: [],
 } as unknown as GatewayData
 
 const usbDisk = (dev: string, port: string, bay: string) => ({

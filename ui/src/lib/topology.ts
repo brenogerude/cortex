@@ -6,7 +6,7 @@ import type { DisksData, FilesystemsData, FirewallData, GatewayData, NetLink, No
 // The topology model: what the Topology page draws, built only from what the
 // cluster reports - its machines (hosts), the daemons beside each core, the
 // hardware on cables (USB network adapters, USB disks grouped by the hub
-// they hang off), the VPN tunnel and each LAN with its devices. Pure, so the
+// they hang off), the VPN tunnels and each LAN with its devices. Pure, so the
 // page only measures and draws it.
 
 export type MachineState = "online" | "starting" | "offline"
@@ -74,9 +74,13 @@ export interface DisksPeripheral {
 
 export type Peripheral = NicPeripheral | DisksPeripheral
 
+const tunnelId = (machine: string, vpn: string) => `vpn:${machine}:${vpn}`
+
+// Tunnel is a VPN that is on.
 export interface Tunnel {
   id: string
   machine: string
+  name: string
   backend: string
   container: string
   up: boolean
@@ -92,6 +96,7 @@ export interface Device {
   ip: string
   bps: number
   exit: Exit
+  tunnel: string // the tunnel of exit "vpn"
 }
 
 export interface Lan {
@@ -254,15 +259,15 @@ export function buildTopology(nodes: NodeSummary[], views: Record<string, HostVi
         model.wan = { machine: h.key, port: wan.name, ip: bare(wan.addresses[0] ?? ""), up: m.state === "online" && wan.state === "up",
           rxBps: r?.rxBps ?? 0, txBps: r?.txBps ?? 0 }
       }
-      if (gw.vpn.configured) {
-        const id = `vpn:${h.key}`
-        const bytes = gw.vpn.rxBytes + gw.vpn.txBytes
+      for (const v of gw.vpns) {
+        if (!v.enabled) continue
+        const id = tunnelId(h.key, v.id)
+        const bytes = v.rxBytes + v.txBytes
         const last = prev[id]
         const bps = last && now > last.at && bytes >= last.bytes ? ((bytes - last.bytes) * 1000) / (now - last.at) : 0
         prev[id] = { bytes, at: now }
-        model.tunnels.push({ id, machine: h.key, backend: gw.vpn.backend || "wireguard", container: gw.vpn.gluetun?.container ?? "",
-          up: gw.vpn.enabled && gw.vpn.linkUp, address: gw.vpn.address, endpoint: gw.vpn.endpoint, killSwitch: gw.vpn.killSwitch,
-          out: gw.wanIface, bps: Math.round(bps) })
+        model.tunnels.push({ id, machine: h.key, name: v.name, backend: v.backend, container: v.container?.name ?? "",
+          up: v.linkUp, address: v.address, endpoint: v.endpoint, killSwitch: v.killSwitch, out: gw.wanIface, bps: Math.round(bps) })
         managed.push(id)
       }
       if (gw.lan) {
@@ -273,8 +278,8 @@ export function buildTopology(nodes: NodeSummary[], views: Record<string, HostVi
         const counted = gw.clients.some((c) => c.upBps !== undefined)
         const devices = gw.clients.map((c): Device => {
           const bps = (c.upBps ?? 0) + (c.downBps ?? 0)
-          return { name: c.hostname || c.ip, ip: c.ip, bps,
-            exit: deviceExit(!!isolationOf(rules, c.ip), c.via === "vpn", bps, c.reachable, counted) }
+          const exit = deviceExit(!!isolationOf(rules, c.ip), c.via === "vpn", bps, c.reachable, counted)
+          return { name: c.hostname || c.ip, ip: c.ip, bps, exit, tunnel: exit === "vpn" && c.vpn ? tunnelId(h.key, c.vpn) : "" }
         })
         devices.sort((a, b) => EXIT_ORDER[a.exit] - EXIT_ORDER[b.exit] || b.bps - a.bps || a.name.localeCompare(b.name))
         model.lans.push({ id: `lan:${h.key}`, machine: h.key, on, port: lanIface, subnet: gw.lan.address, devices })

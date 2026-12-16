@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { Figure, FigureStrip } from "@/components/atoms/figure"
-import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { Panel } from "@/components/atoms/panel"
 import { StatusBadge } from "@/components/atoms/status-badge"
-import { ToggleSwitch } from "@/components/atoms/toggle-switch"
-import { FixedIpDialog, LanDialog, VpnDialog, type FixedDevice } from "@/components/organisms/gateway-dialogs"
+import { FixedIpDialog, LanDialog, type FixedDevice } from "@/components/organisms/gateway-dialogs"
 import { IfaceDialog, InterfaceCard, MdnsPanel } from "@/components/organisms/interface-cards"
-import { DetailList, DetailRow, DetailSheet } from "@/components/molecules/detail-sheet"
+import { DetailList, DetailRow } from "@/components/molecules/detail-sheet"
 import { DeviceRow, DeviceSheet, deviceLabel, type ClientRow } from "@/components/molecules/device-row"
 import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
 import { Pager } from "@/components/molecules/pager"
 import { SectionHead } from "@/components/molecules/section-head"
+import { SettingRow } from "@/components/molecules/setting-row"
 import { AutoHealPanel, LanHealth } from "@/components/organisms/lan-health"
 import { NetworkPanel } from "@/components/organisms/network-panel"
+import { VpnPanel, type Confirmation } from "@/components/organisms/vpn-panel"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -28,21 +28,22 @@ import { Input } from "@/components/ui/input"
 import { useModuleChange } from "@/hooks/modules-context"
 import { useTelemetry } from "@/hooks/telemetry-context"
 import {
-  cleanClients, confirmGateway, dhcpAction, forgetClient, GatewayError, getGateway, revertGateway, setMdns, setVpn, setVpnPolicies, switchUsbNic,
+  cleanClients, confirmGateway, dhcpAction, forgetClient, GatewayError, getGateway, revertGateway, setMdns, setVpnPolicies, switchUsbNic,
 } from "@/lib/api"
-import { formatBytes } from "@/lib/format"
-import { dnsPath, inSubnet, mdnsUrl, secondsLeft } from "@/lib/gateway"
+import { dnsPath, exitOf, inSubnet, mdnsUrl, routeChoices, secondsLeft, SELECT_CLASS } from "@/lib/gateway"
 import { paginate } from "@/lib/health"
-import { Icon, AlertIcon, FileTextIcon, InfoIcon, LoadingIcon, NetworkIcon, PlusIcon, RefreshIcon, ShieldIcon } from "@/lib/icons"
+import { Icon, AlertIcon, InfoIcon, LoadingIcon, NetworkIcon, PlusIcon, RefreshIcon } from "@/lib/icons"
 import { pendingNote } from "@/lib/lease"
 import { toast } from "@/lib/toast"
-import type { GatewayData, NetLink, UsbNicIssue, VpnPolicy } from "@/lib/types"
+import type { GatewayData, NetLink, PoliciesRequest, UsbNicIssue } from "@/lib/types"
 
 // dhcpLabel names the DHCP engine.
 function dhcpLabel(engine: string): string {
   return engine === "dnsmasq" ? "dnsmasq" : "built-in"
 }
 
+// clientRows are the LAN devices in the order they are listed: through a VPN
+// first, then online, then with a fixed IP, then by address.
 function clientRows(d: GatewayData, now: Date): ClientRow[] {
   const rows = new Map<string, ClientRow>()
   for (const c of d.clients) {
@@ -51,10 +52,12 @@ function clientRows(d: GatewayData, now: Date): ClientRow[] {
       pending: c.currentIp ? pendingNote(c.currentIp, c.renewAt, now) : "" })
   }
   for (const p of d.policies) {
-    const r = rows.get(p.address) ?? { ip: p.address, name: p.name, mac: "", source: "rule only", reachable: false, seen: false, reserved: false, pending: "" }
+    const r = rows.get(p.address) ?? { ip: p.address, name: p.name, mac: "", source: "route only", reachable: false, seen: false, reserved: false, pending: "" }
     rows.set(p.address, { ...r, name: r.name || p.name, policy: p })
   }
-  return [...rows.values()].sort((a, b) => a.ip.localeCompare(b.ip, undefined, { numeric: true }))
+  const rank = (r: ClientRow) => (r.exit ? 0 : 4) + (r.reachable ? 0 : 2) + (r.reserved ? 0 : 1)
+  return [...rows.values()].map((r) => ({ ...r, exit: exitOf(d, r.ip) }))
+    .sort((a, b) => rank(a) - rank(b) || a.ip.localeCompare(b.ip, undefined, { numeric: true }))
 }
 
 // lanState is the LAN gateway's state as one word, with its badge tone.
@@ -64,21 +67,13 @@ function lanState(d: GatewayData): { tone: "ok" | "warn" | "idle"; label: string
   return d.forwardRules ? { tone: "ok", label: "Routing" } : { tone: "warn", label: "Blocked" }
 }
 
-// vpnState is the VPN's state as one phrase, with its badge tone.
-function vpnState(d: GatewayData): { tone: "ok" | "bad" | "idle"; label: string } {
-  const v = d.vpn
-  if (!v.configured) return { tone: "idle", label: "Not set up" }
-  if (!v.enabled) return { tone: "idle", label: "Off" }
-  return v.linkUp ? { tone: "ok", label: "Tunnel up" } : { tone: "bad", label: "Tunnel down" }
-}
-
 // Summary is the page's headline strip: ports with an address, the WAN, and
-// on a router the LAN gateway and the VPN.
+// on a router the LAN gateway and the VPNs.
 function Summary({ data, devices }: { data: GatewayData; devices: ClientRow[] }) {
   const online = data.links.filter((l) => l.addresses.length > 0).length
   const wan = data.links.find((l) => l.name === data.wanIface)
   const lan = lanState(data)
-  const vpn = vpnState(data)
+  const on = data.vpns.filter((v) => v.enabled)
   return (
     <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="network-summary">
       <FigureStrip>
@@ -89,8 +84,8 @@ function Summary({ data, devices }: { data: GatewayData; devices: ClientRow[] })
             sub={data.lan ? `${devices.filter((r) => r.seen).length} devices on ${data.lan.iface}` : "not set up"} />
         )}
         {data.router && (
-          <Figure label="VPN" value={vpn.label} tone={vpn.tone === "bad" ? "bad" : "ok"}
-            sub={`${data.policies.filter((p) => p.enabled).length} devices routed`} />
+          <Figure label="VPN" value={on.length ? `${on.length} on` : data.vpns.length ? "Off" : "Not set up"} tone={on.some((v) => !v.linkUp) ? "bad" : "ok"}
+            sub={`${devices.filter((r) => r.exit).length} devices routed`} />
         )}
       </FigureStrip>
     </div>
@@ -101,25 +96,25 @@ const DEVICE_PAGE = 10
 
 // NetworkPage is the Control Panel network section: the .local name, every
 // port with its live state (editable as DHCP or static, with lease renew and
-// release), the LAN gateway (DHCP + NAT), the VPN, and which LAN devices go
-// through it. Every setting applies at once and reverts by itself unless
+// release), the LAN gateway (DHCP + NAT), the VPNs, and which way the LAN
+// and each of its devices go out. Every setting applies at once and reverts by itself unless
 // kept, so a bad setting cannot strand the server.
 export function NetworkPage() {
   const [data, setData] = useState<GatewayData | null>(null)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
-  const [dialog, setDialog] = useState<"lan" | "vpn" | null>(null)
+  const [dialog, setDialog] = useState<"lan" | null>(null)
   const [usb, setUsb] = useState<UsbNicIssue | null>(null)
   const [editing, setEditing] = useState<NetLink | null>(null)
   const [release, setRelease] = useState<NetLink | null>(null)
   const [busy, setBusy] = useState(false)
   const [newIp, setNewIp] = useState("")
+  const [newVia, setNewVia] = useState("")
   const [fixing, setFixing] = useState<FixedDevice | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [page, setPage] = useState(0)
   const [detail, setDetail] = useState("")
-  const [rulesOpen, setRulesOpen] = useState(false)
-  const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; go: () => Promise<unknown> } | null>(null)
+  const [confirm, setConfirm] = useState<Confirmation | null>(null)
   const { snapshot } = useTelemetry()
 
   const load = useCallback(async () => {
@@ -184,10 +179,9 @@ export function NetworkPage() {
 
   const locked = busy || !!pending
   const rate = (iface: string) => snapshot?.net.find((n) => n.iface === iface)
-  const vpnOn = data.vpn.configured && data.vpn.enabled
+  const vpnOn = data.vpns.some((v) => v.enabled)
   const lan = lanState(data)
-  const vpn = vpnState(data)
-  const gluetun = data.vpn.backend === "gluetun" ? data.vpn.gluetun : undefined
+  const lanVpn = data.vpns.find((v) => v.id === data.lanVpn)
   const rows = clientRows(data, new Date())
   const view = paginate(rows, page, DEVICE_PAGE)
   const open = rows.find((r) => r.ip === detail)
@@ -196,12 +190,13 @@ export function NetworkPage() {
     if (action === "release") return setRelease(l)
     void run(`Could not renew the lease on ${l.name}`, () => dhcpAction(l.name, "renew"), `Lease on ${l.name} renewed`)
   }
-  const savePolicies = (next: VpnPolicy[], ok: string) => run("Could not change the VPN rules", () => setVpnPolicies(next), ok)
-  const togglePolicy = (r: ClientRow, on: boolean) => {
-    const rest = data.policies.filter((p) => p.address !== r.ip)
-    const label = r.name || r.ip
-    return savePolicies([...rest, { name: r.policy?.name || r.name, address: r.ip, enabled: on }],
-      on ? `${label} now goes through the VPN` : `${label} now uses the WAN`)
+  const saveRoutes = (next: Partial<PoliciesRequest>, ok: string) =>
+    run("Could not change the route", () => setVpnPolicies({ lanVpn: data.lanVpn, policies: data.policies, ...next }), ok)
+  const routeName = (vpn: string) => data.vpns.find((v) => v.id === vpn)?.name ?? "the WAN"
+  const routeDevice = (ip: string, name: string, vpn: string) => {
+    const rest = data.policies.filter((p) => p.address !== ip)
+    return saveRoutes({ policies: vpn ? [...rest, { name, address: ip, vpn }] : rest },
+      vpn ? `${name || ip} goes out by ${routeName(vpn)}` : `${name || ip} follows the LAN`)
   }
   const forget = (r: ClientRow) => setConfirm({
     title: `Remove ${deviceLabel(r)} from the list?`,
@@ -209,11 +204,11 @@ export function NetworkPage() {
     label: "Remove",
     go: () => run(`Could not remove ${r.ip}`, () => forgetClient(r.ip), `${deviceLabel(r)} removed; it comes back if it is still on the LAN`),
   })
-  const removeRule = (r: ClientRow) => setConfirm({
-    title: `Remove the VPN rule for ${r.ip}?`,
-    body: `${deviceLabel(r)} sends its internet traffic out of the WAN again.`,
-    label: "Remove rule",
-    go: () => savePolicies(data.policies.filter((p) => p.address !== r.ip), `Rule for ${r.ip} removed`),
+  const removeRoute = (r: ClientRow) => setConfirm({
+    title: `Remove the route of ${deviceLabel(r)}?`,
+    body: `${r.ip} goes out by ${lanVpn?.name ?? "the WAN"} again, like the rest of the LAN.`,
+    label: "Remove route",
+    go: () => routeDevice(r.ip, r.name, ""),
   })
   const clean = async () => {
     const before = data.clients.length
@@ -230,9 +225,9 @@ export function NetworkPage() {
       setBusy(false)
     }
   }
-  const addRule = async () => {
-    const ip = newIp.trim()
-    if (await savePolicies([...data.policies, { name: "", address: ip, enabled: true }], `${ip} now goes through the VPN`)) setNewIp("")
+  const addVia = newVia || data.vpns.find((v) => v.enabled)?.id || data.vpns[0]?.id || ""
+  const addRoute = async () => {
+    if (await routeDevice(newIp.trim(), "", addVia)) setNewIp("")
   }
 
   return (
@@ -337,103 +332,52 @@ export function NetworkPage() {
           </div>
         </Panel>
 
-        <Panel className="flex flex-col gap-3" data-testid="vpn-panel">
-          <SectionHead icon={ShieldIcon} hue="purple" title="VPN"
-            sub={!data.vpn.configured ? "Route chosen LAN devices through a tunnel" : gluetun ? `Gluetun - ${gluetun.container}` : `WireGuard - ${data.vpn.endpoint}`}>
-            <StatusBadge tone={vpn.tone}>{vpn.label}</StatusBadge>
-          </SectionHead>
-          {data.vpn.configured && gluetun ? (
-            <>
-              <div data-testid="gluetun-info">
-                <DetailList>
-                  <DetailRow k="Container" v={`${gluetun.container}${gluetun.health ? ` (${gluetun.health})` : ""}${gluetun.running ? "" : " - stopped"}`} />
-                  <DetailRow k="Route" v={gluetun.address ? `via ${gluetun.address} on ${gluetun.network} (${gluetun.bridge})` : "no address"} />
-                  <DetailRow k="Forwarding" kind="text" v={gluetun.forwardReady ? "ready" : "not ready - Cortex adds its rules within a minute"} />
-                  <DetailRow k="Kill switch" kind="text" v={data.vpn.killSwitch ? "on" : "off"} />
-                </DetailList>
-              </div>
-              {gluetun.postRules && (
-                <div>
-                  <Button variant="outline" size="sm" className="rounded-lg" onClick={() => setRulesOpen(true)}>
-                    <Icon icon={FileTextIcon} size={14} /> Keep the rules across Gluetun restarts
-                  </Button>
-                </div>
-              )}
-              {rulesOpen && gluetun.postRules && (
-                <DetailSheet title="Gluetun post-rules" subtitle={gluetun.container} mark={<GlyphTile icon={ShieldIcon} hue="purple" size="lg" />}
-                  onClose={() => setRulesOpen(false)} testId="post-rules-sheet">
-                  <p className="text-xs text-muted-foreground">
-                    Gluetun clears these on every restart and Cortex puts them back within a minute. To have Gluetun apply them itself,
-                    save this as <span className="font-mono">post-rules.txt</span> in a folder mounted at <span className="font-mono">/iptables</span> in the container:
-                  </p>
-                  <pre className="whitespace-pre-wrap break-all well p-3 font-mono text-2xs" data-testid="post-rules">{gluetun.postRules}</pre>
-                </DetailSheet>
-              )}
-              <div className="flex items-center justify-between gap-3">
-                <label htmlFor="vpn-quick" className="text-sm text-foreground">Route through Gluetun</label>
-                <ToggleSwitch id="vpn-quick" checked={data.vpn.enabled} disabled={locked}
-                  onChange={(v) => void run("Could not switch the VPN",
-                    () => setVpn({ backend: "gluetun", container: gluetun.container, network: gluetun.network, enabled: v,
-                      killSwitch: data.vpn.killSwitch, wireGuard: "", remove: false }), v ? "VPN on" : "VPN off")} />
-              </div>
-            </>
-          ) : data.vpn.configured ? (
-            <>
-              <DetailList>
-                <DetailRow k="Server" v={data.vpn.endpoint} />
-                <DetailRow k="Tunnel" v={data.vpn.address} />
-                <DetailRow k="Kill switch" kind="text" v={data.vpn.killSwitch ? "on" : "off"} />
-                {data.vpn.linkUp && <DetailRow k="Traffic" kind="num" v={`down ${formatBytes(data.vpn.rxBytes)} - up ${formatBytes(data.vpn.txBytes)}`} />}
-              </DetailList>
-              <div className="flex items-center justify-between gap-3">
-                <label htmlFor="vpn-quick" className="text-sm text-foreground">Tunnel on</label>
-                <ToggleSwitch id="vpn-quick" checked={data.vpn.enabled} disabled={locked}
-                  onChange={(v) => void run("Could not switch the VPN",
-                    () => setVpn({ backend: "wireguard", container: "", network: "", enabled: v, killSwitch: data.vpn.killSwitch, wireGuard: "", remove: false }),
-                    v ? "VPN on" : "VPN off")} />
-              </div>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {data.vpn.containers.length
-                ? `Route chosen LAN devices through your Gluetun container (${data.vpn.containers.join(", ")}), or paste a WireGuard config.`
-                : "Paste a WireGuard config from your VPN provider, then pick which LAN devices use it."}
-            </p>
-          )}
-          <div>
-            <Button className="rounded-lg" variant="outline" disabled={locked} onClick={() => setDialog("vpn")}>
-              {data.vpn.configured ? "Change" : "Set up VPN"}
-            </Button>
-          </div>
-        </Panel>
+        <VpnPanel data={data} locked={locked} run={run} ask={setConfirm} onSaved={(d) => { setData(d); setNow(Date.now()) }} />
       </div>}
 
       {data.router && data.lan && (
         <Panel className="flex flex-col gap-3" data-testid="clients-panel">
           <SectionHead icon={NetworkIcon} hue="green" title={`LAN devices${rows.length ? ` (${rows.length})` : ""}`}
-            sub={vpnOn ? "Switch a device to send its internet traffic through the VPN" : "Set up and turn on the VPN to route devices through it"}>
+            sub={data.vpns.length ? "Which way the LAN and each device go out" : "Add a VPN to route devices through it"}>
             <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh and remove duplicate devices"
               title="Refresh: keep one entry per device, its fixed IP first" disabled={locked} onClick={() => void clean()} />
           </SectionHead>
+          {data.vpns.length > 0 && (
+            <div className="well px-3 py-2.5">
+              <SettingRow label="Whole LAN goes out by" htmlFor="lan-route"
+                hint={!lanVpn ? "Every device without a route of its own." : lanVpn.enabled
+                  ? `Every device without a route of its own. Names are still looked up by ${data.lan.localDns ? "this server's DNS" : "the LAN's DNS"}, outside the VPN.`
+                  : `${lanVpn.name} is off, so the LAN uses the WAN until it is turned on.`}>
+                <select id="lan-route" value={data.lanVpn} disabled={locked} className={`${SELECT_CLASS} w-40`}
+                  onChange={(e) => void saveRoutes({ lanVpn: e.target.value }, `The LAN goes out by ${routeName(e.target.value)}`)}>
+                  <option value="">WAN</option>
+                  {data.vpns.map((v) => <option key={v.id} value={v.id}>{v.enabled ? v.name : `${v.name} (off)`}</option>)}
+                </select>
+              </SettingRow>
+            </div>
+          )}
           {rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">No device on {data.lan.iface} yet.</p>
           ) : (
             <>
               <ul className="divide-y divide-line well">
                 {view.rows.map((r) => (
-                  <DeviceRow key={r.ip} r={r} locked={locked} vpnReady={data.vpn.configured}
-                    onVpn={(v) => void togglePolicy(r, v)} onOpen={() => setDetail(r.ip)} />
+                  <DeviceRow key={r.ip} r={r} locked={locked} routes={data.vpns.length ? routeChoices(data, r.policy?.vpn) : []}
+                    onRoute={(v) => void routeDevice(r.ip, r.policy?.name || r.name, v)} onOpen={() => setDetail(r.ip)} />
                 ))}
               </ul>
               <Pager view={view} total={rows.length} onPage={setPage} testId="devices-pager" />
             </>
           )}
-          {data.vpn.configured && (
-            <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void addRule() }}>
-              <Input aria-label="Device address for a VPN rule" value={newIp} placeholder={data.lan.address.replace(/\.\d+\/\d+$/, ".20")}
+          {data.vpns.length > 0 && (
+            <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void addRoute() }}>
+              <Input aria-label="Device address for a route" value={newIp} placeholder={data.lan.address.replace(/\.\d+\/\d+$/, ".20")}
                 onChange={(e) => setNewIp(e.target.value)} className="w-44 rounded-lg font-mono text-xs" />
+              <select aria-label="Route of the added device" value={addVia} onChange={(e) => setNewVia(e.target.value)} className={`${SELECT_CLASS} w-40 text-xs`}>
+                {data.vpns.map((v) => <option key={v.id} value={v.id}>{v.enabled ? v.name : `${v.name} (off)`}</option>)}
+              </select>
               <Button type="submit" variant="outline" size="sm" disabled={locked || !inSubnet(newIp.trim(), data.lan.address)}>
-                <Icon icon={PlusIcon} size={14} /> Add VPN rule by address
+                <Icon icon={PlusIcon} size={14} /> Add by address
               </Button>
             </form>
           )}
@@ -443,7 +387,7 @@ export function NetworkPage() {
       {open && (
         <DeviceSheet r={open} locked={locked} onClose={() => setDetail("")}
           onFix={() => setFixing({ ip: open.ip, name: open.name, mac: open.mac })}
-          onForget={() => forget(open)} onRemoveRule={() => removeRule(open)} />
+          onForget={() => forget(open)} onRemoveRule={() => removeRoute(open)} />
       )}
       {confirm && (
         <Dialog open onOpenChange={(v) => !v && setConfirm(null)}>
@@ -464,7 +408,6 @@ export function NetworkPage() {
       )}
       {fixing && <FixedIpDialog data={data} device={fixing} onOpenChange={(v) => !v && setFixing(null)} onSaved={(d) => { setData(d); setNow(Date.now()) }} />}
       {dialog === "lan" && <LanDialog data={data} onOpenChange={(v) => !v && setDialog(null)} onSaved={setData} />}
-      {dialog === "vpn" && <VpnDialog data={data} onOpenChange={(v) => !v && setDialog(null)} onSaved={setData} />}
       {editing && <IfaceDialog link={editing} data={data} onOpenChange={(v) => !v && setEditing(null)} onSaved={(d) => { setData(d); setNow(Date.now()) }} />}
       {release && (
         <Dialog open onOpenChange={(v) => !v && setRelease(null)}>

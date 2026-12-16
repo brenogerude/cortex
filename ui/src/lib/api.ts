@@ -21,7 +21,7 @@ import type {
   BackupData, BackupJobRequest, BackupLogLine, BackupRun, BrowseData, RestoreRequest,
   DepsData, DepsDismissRequest, DepsInstallRequest, DepsUninstallRequest,
   DnsServer, DnsServers,
-  FirewallConfig, FirewallData, GatewayData, IfaceConfig, LanConfig, MdnsRequest, VpnRequest, VpnPolicy,
+  FirewallConfig, FirewallData, GatewayData, IfaceConfig, LanConfig, MdnsRequest, PoliciesRequest, VpnRequest,
 } from "./types"
 
 // Transport: fetch for actions, EventSource for live card + telemetry push. The
@@ -1048,8 +1048,8 @@ export async function setLan(lan: LanConfig | null): Promise<GatewayData> {
 export async function setVpn(r: VpnRequest): Promise<GatewayData> {
   return gatewayCall("PUT", "/api/gateway/vpn", r)
 }
-export async function setVpnPolicies(policies: VpnPolicy[]): Promise<GatewayData> {
-  return gatewayCall("PUT", "/api/gateway/policies", { policies })
+export async function setVpnPolicies(r: PoliciesRequest): Promise<GatewayData> {
+  return gatewayCall("PUT", "/api/gateway/policies", r)
 }
 // LAN devices: fixed addresses (the whole list), forgetting one device, and
 // removing duplicates (one entry per MAC, the fixed address first).

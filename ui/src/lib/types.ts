@@ -1696,27 +1696,34 @@ export interface DnsServer {
   problem: string;
 }
 /**
- * VpnPolicy sends one LAN client through the tunnel. Address is an IPv4 on
- * the LAN.
+ * ViaWan is VpnPolicy.Vpn of a device kept on the WAN while the rest of the
+ * LAN goes through a VPN.
+ */
+export const ViaWan = "wan";
+/**
+ * VpnPolicy gives one LAN device a route of its own, whatever the rest of the
+ * LAN does. Address is an IPv4 on the LAN; Vpn is a VPN's id or ViaWan. While
+ * that VPN is off the device follows the LAN.
  */
 export interface VpnPolicy {
   name: string;
   address: string;
-  enabled: boolean;
+  vpn: string;
 }
 /**
- * VpnInfo is the tunnel as the page shows it; the private key never leaves
- * the server.
- * Backend is "wireguard" (a tunnel Cortex runs itself) or "gluetun" (an
- * existing Gluetun container routed to over its Docker network). For Gluetun,
- * Gluetun says what the host found: the container's address and bridge, and
- * whether the container forwards LAN traffic into its tunnel.
+ * VpnInfo is one VPN as the page shows it; the private key never leaves the
+ * server.
+ * Backend is "wireguard" (a tunnel Cortex runs itself from a pasted config)
+ * or "container" (a container that holds the tunnel, routed to over its
+ * Docker network). Exclusive: it cannot be on together with another VPN (a
+ * WireGuard config, or a container on the host's network).
  */
 export interface VpnInfo {
+  id: string;
+  name: string;
   backend: string;
-  gluetun?: GluetunInfo;
-  containers: string[]; // Gluetun containers found on the host
-  configured: boolean;
+  container?: VpnContainerInfo;
+  exclusive: boolean;
   enabled: boolean;
   killSwitch: boolean;
   address: string;
@@ -1727,26 +1734,44 @@ export interface VpnInfo {
   txBytes: number /* uint64 */;
 }
 /**
- * GluetunInfo is the Gluetun container the VPN clients are routed through.
- * Networks are the Docker networks it is on; Network is the one used.
- * ForwardReady means its firewall forwards and masquerades LAN traffic into
- * tun0. PostRules is the iptables text that makes that survive a restart.
+ * VpnContainerInfo is the container LAN devices are routed through.
+ * Networks are the Docker networks it is on; Network is the one used. Host:
+ * it uses the host's network, so its tunnel is an interface of the server.
+ * Tunnel is the interface its internet traffic leaves by, "" while it is
+ * down. ForwardReady means it forwards and masquerades LAN traffic into the
+ * tunnel. Followers are the running containers that use its network: they
+ * stop and start with it. PostRules (Gluetun only) is the iptables text that
+ * makes the forwarding survive a restart.
  */
-export interface GluetunInfo {
-  container: string;
+export interface VpnContainerInfo {
+  name: string;
+  found: boolean;
   running: boolean;
   health: string;
+  host: boolean;
   network: string;
   networks: string[];
   address: string;
   bridge: string;
-  tunnelUp: boolean;
+  tunnel: string;
   forwardReady: boolean;
+  followers: string[];
   postRules: string;
 }
 /**
+ * VpnContainer is a container a new VPN can use.
+ */
+export interface VpnContainer {
+  name: string;
+  image: string;
+  running: boolean;
+  host: boolean;
+  networks: string[];
+}
+/**
  * GatewayClient is a device on the LAN: from a DHCP lease, a reservation or
- * the neighbour table. Via is "vpn" when a policy sends it through the tunnel.
+ * the neighbour table. Via is "vpn" when its internet traffic goes through a
+ * VPN (Vpn is which), by its own route or the whole LAN's, else "wan".
  * UpBps (bytes/s the device sends) and DownBps (bytes/s it receives) are its
  * traffic forwarded through the router, from Cortex's nftables counters; 0
  * when unknown.
@@ -1759,6 +1784,7 @@ export interface GatewayClient {
   reserved: boolean;
   reachable: boolean;
   via: string;
+  vpn?: string;
   /**
    * CurrentIP: a fixed address (IP) the device has not taken yet: it
    * still holds this one, until its next renewal. Empty: none pending.
@@ -1795,7 +1821,9 @@ export interface GatewayData {
   defaultGateway: string;
   wanIface: string;
   lan?: LanConfig;
-  vpn: VpnInfo;
+  vpns: VpnInfo[];
+  vpnContainers: VpnContainer[];
+  lanVpn: string; // the VPN the whole LAN goes through; "": the WAN
   policies: VpnPolicy[];
   clients: GatewayClient[];
   usbIssues: UsbNicIssue[];
@@ -1815,11 +1843,15 @@ export interface LanRequest {
   lan?: LanConfig;
 }
 /**
- * VpnRequest is PUT /api/gateway/vpn. WireGuard is a pasted wg-quick config;
- * empty keeps the stored one.
- * Backend "gluetun" names Container and Network instead of a config.
+ * VpnRequest is PUT /api/gateway/vpn: add a VPN (no ID), change one or
+ * remove it. Backend "container" names Container and Network ("" picks one);
+ * "wireguard" takes a pasted wg-quick config, empty keeps the stored one.
+ * Turning a container VPN on starts its container, off stops it; a VPN that
+ * cannot run beside another turns the others off.
  */
 export interface VpnRequest {
+  id: string;
+  name: string;
   backend: string;
   container: string;
   network: string;
@@ -1829,9 +1861,11 @@ export interface VpnRequest {
   remove: boolean;
 }
 /**
- * PoliciesRequest is PUT /api/gateway/policies.
+ * PoliciesRequest is PUT /api/gateway/policies: the VPN of the whole LAN ("":
+ * the WAN) and the devices with a route of their own, the whole list.
  */
 export interface PoliciesRequest {
+  lanVpn: string;
   policies: VpnPolicy[];
 }
 /**

@@ -107,7 +107,9 @@ func TestRenderLAN(t *testing.T) {
 	lan := LAN{Iface: "enx1", Address: netip.MustParsePrefix("10.42.0.1/24"), DHCP: true, PoolOffset: 100, PoolSize: 50,
 		DNS:          []netip.Addr{netip.MustParseAddr("192.168.1.100")},
 		Reservations: []Reservation{{MAC: "02:00:00:00:00:07", IP: netip.MustParseAddr("10.42.0.20")}}}
-	phone := []netip.Addr{netip.MustParseAddr("10.42.0.20")}
+	phone := []ClientRoute{{Addr: netip.MustParseAddr("10.42.0.20"), Table: 51820}}
+	tv := ClientRoute{Addr: netip.MustParseAddr("10.42.0.21"), Table: 51822}
+	wan := ClientRoute{Addr: netip.MustParseAddr("10.42.0.22"), Table: MainTable}
 	cases := []struct {
 		given, then string
 		lan         LAN
@@ -125,14 +127,23 @@ func TestRenderLAN(t *testing.T) {
 			LAN{Iface: "enx1", Address: lan.Address, DHCP: true, ExternalDHCP: true, PoolOffset: 100, PoolSize: 50}, Routing{},
 			[]string{"Address=10.42.0.1/24", "IPForward=ipv4"}, []string{"DHCPServer"}},
 		{"the VPN on with one client", "main is consulted without its default, then the client goes to the tunnel table",
-			lan, Routing{VPNOn: true, Clients: phone},
+			lan, Routing{Tables: []VPNRoute{{Table: 51820}}, Clients: phone},
 			[]string{"Table=main\nSuppressPrefixLength=0\nPriority=10000", "From=10.42.0.20/32\nTable=51820\nPriority=10001"},
 			[]string{"Type=unreachable"}},
 		{"the kill switch on", "an unreachable default backs the tunnel table",
-			lan, Routing{VPNOn: true, KillSwitch: true, Clients: phone},
+			lan, Routing{Tables: []VPNRoute{{Table: 51820, KillSwitch: true}}, Clients: phone},
 			[]string{"Type=unreachable\nDestination=0.0.0.0/0\nTable=51820\nMetric=65535"}, nil},
 		{"the VPN on but no clients", "no rule is written",
-			lan, Routing{VPNOn: true, KillSwitch: true}, nil, []string{"RoutingPolicyRule", "Type=unreachable"}},
+			lan, Routing{Tables: []VPNRoute{{Table: 51820, KillSwitch: true}}}, nil, []string{"RoutingPolicyRule", "Type=unreachable"}},
+		{"two VPNs with a device each", "each device goes to its own table",
+			lan, Routing{Tables: []VPNRoute{{Table: 51820}, {Table: 51822, KillSwitch: true}}, Clients: append(phone[:1:1], tv)},
+			[]string{"From=10.42.0.20/32\nTable=51820\nPriority=10001", "From=10.42.0.21/32\nTable=51822\nPriority=10002", "Type=unreachable\nDestination=0.0.0.0/0\nTable=51822"},
+			[]string{"Destination=0.0.0.0/0\nTable=51820"}},
+		{"the whole LAN through a VPN and one device kept on the WAN", "the device is matched first, then what comes in from the LAN",
+			lan, Routing{Tables: []VPNRoute{{Table: 51820, KillSwitch: true}}, Clients: []ClientRoute{wan}, LANTable: 51820},
+			[]string{"From=10.42.0.22/32\nTable=main\nPriority=10001", "From=10.42.0.0/24\nIncomingInterface=enx1\nTable=51820\nPriority=10002", "Type=unreachable"}, nil},
+		{"a device kept on the WAN while the LAN uses it too", "no rule is written",
+			lan, Routing{Tables: []VPNRoute{{Table: 51820}}, Clients: []ClientRoute{wan}}, nil, []string{"RoutingPolicyRule"}},
 		{"DHCP off", "no server section is written",
 			LAN{Iface: "enx1", Address: lan.Address}, Routing{}, []string{"Address=10.42.0.1/24"}, []string{"DHCPServer"}},
 	}
@@ -158,11 +169,11 @@ func TestRenderLAN(t *testing.T) {
 
 func TestRenderVPN(t *testing.T) {
 	v := VPN{PrivateKey: key, Address: netip.MustParsePrefix("10.64.1.2/32"), PublicKey: key2, Endpoint: "vpn.example.net:51820", Keepalive: 25}
-	netdev, network := RenderVPNNetdev(v), RenderVPNNetwork(v)
+	netdev, network := RenderVPNNetdev(v, 51821), RenderVPNNetwork(v)
 	cases := []struct {
 		given, then, out, want string
 	}{
-		{"a tunnel", "routes go to the policy table only", netdev, "RouteTable=51820"},
+		{"a tunnel", "routes go to the policy table only", netdev, "RouteTable=51821"},
 		{"a tunnel", "the peer carries the full tunnel", netdev, "AllowedIPs=0.0.0.0/0"},
 		{"a tunnel", "the link is named cortex-vpn", netdev, "Name=cortex-vpn\nKind=wireguard"},
 		{"a tunnel", "the network file sets the tunnel address", network, "Address=10.64.1.2/32"},

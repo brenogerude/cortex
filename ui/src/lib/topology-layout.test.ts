@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { buildTopology, type TopoModel } from "@/lib/topology"
 import { nodes, views } from "@/lib/topology.fixture"
+import type { GatewayData } from "@/lib/types"
 
 import { type Box, cells, type Col, columns, ids, pathOf, pointAt, type Pt, route } from "./topology-layout"
 
@@ -80,15 +81,15 @@ describe("route", () => {
       check: () => expect(cols.map((c) => `${c.type}:${c.machine}`)).toEqual(["daemon:nas", "machine:nas", "machine:gw", "daemon:gw"]) },
     { given: "a tunnel and an enclosure", when: "placed in the row below", then: "the tunnel under networkd, the enclosure widened into its daemon's column",
       check: () => expect(cells(m, cols)).toEqual([
-        { col: 3, span: 1, tunnels: ["vpn:gw"], peripherals: [] },
+        { col: 3, span: 1, tunnels: ["vpn:gw:vpn0"], peripherals: [] },
         { col: 0, span: 2, tunnels: [], peripherals: ["usb:nas:8-1"] },
         { col: 2, span: 1, tunnels: [], peripherals: ["nic:gw:enx1"] },
       ]) },
     { given: "every link of the cluster", when: "routed", then: "each one is drawn",
       check: () => expect(lines.filter((l) => !l.overlay).map((l) => l.id).sort()).toEqual([
         "dev:lan:gw:10.42.0.20", "dev:lan:gw:10.42.0.30", "dev:lan:gw:10.42.0.40",
-        "manage:gw-network:gw:end1", "manage:gw-network:nic:gw:enx1", "manage:gw-network:vpn:gw", "manage:nas-storage:usb:nas:8-1",
-        "policy:vpn:gw:lan:gw", "rpc:gw", "sock:gw-network", "sock:nas-storage", "tunnel:vpn:gw",
+        "manage:gw-network:gw:end1", "manage:gw-network:nic:gw:enx1", "manage:gw-network:vpn:gw:vpn0", "manage:nas-storage:usb:nas:8-1",
+        "policy:vpn:gw:vpn0:lan:gw", "rpc:gw", "sock:gw-network", "sock:nas-storage", "tunnel:vpn:gw:vpn0",
         "uplink:nas:enp1s0", "usb:nic:gw:enx1", "usb:usb:nas:8-1", "wan",
       ]) },
     { given: "every line", when: "routed", then: "each segment is horizontal or vertical",
@@ -114,6 +115,18 @@ describe("route", () => {
       check: () => expect(ports.filter((p) => p.kind !== "ok").map((p) => p.kind).sort()).toEqual(["blocked", "idle", "vpn"]) },
   ]
   it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", ({ check }) => check())
+
+  it("GIVEN three VPNs with a device each: WHEN routed -> THEN each has its own tunnel and policy line and none crosses another", () => {
+    const gw = views.gw.gw as GatewayData
+    const three = { ...gw, vpns: [0, 1, 2].map((i) => ({ ...gw.vpns[0], id: `vpn${i}`, name: `VPN ${i}`, backend: "container" })),
+      clients: [0, 1, 2].map((i) => ({ ...gw.clients[0], ip: `10.42.0.${20 + i}`, hostname: `d${i}`, vpn: `vpn${i}` })) } as GatewayData
+    const m3 = buildTopology(nodes, { ...views, gw: { ...views.gw, gw: three } })
+    const c3 = columns(m3), b3 = board(m3, c3), r3 = route(m3, c3, (id) => b3.get(id))
+    expect(r3.lines.filter((l) => /^(tunnel|policy):/.test(l.id)).map((l) => l.id).sort()).toEqual(
+      ["policy", "tunnel"].flatMap((k) => [0, 1, 2].map((i) => `${k}:vpn:gw:vpn${i}${k === "policy" ? ":lan:gw" : ""}`)))
+    const all = segs(r3.lines)
+    expect(all.flatMap((s, i) => all.slice(i + 1).filter((t) => t.id !== s.id && crosses(s, t)).map((t) => `${s.id} x ${t.id}`))).toEqual([])
+  })
 
   it("GIVEN a board not measured yet: WHEN routed -> THEN nothing is drawn", () => {
     expect(route(m, cols, () => undefined)).toEqual({ lines: [], labels: [], ports: [] })

@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { GatewayError, setLan, setReservations, setVpn } from "@/lib/api"
+import { GatewayError, setLan, setReservations } from "@/lib/api"
 import { toast } from "@/lib/toast"
 import { lanCandidates, KIND_LABEL, suggestLanAddress } from "@/lib/gateway"
 import { leaseChoices } from "@/lib/lease"
@@ -195,132 +195,6 @@ export function LanDialog({
           )}
           <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
           <Button onClick={() => save(lan)} disabled={saving || !lan.iface || !lan.address.trim()} className="rounded-lg">
-            {saving ? "Applying..." : "Apply"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-const TEMPLATE = `[Interface]
-PrivateKey = ...
-Address = 10.64.0.2/32
-
-[Peer]
-PublicKey = ...
-Endpoint = vpn.example.net:51820
-AllowedIPs = 0.0.0.0/0`
-
-// VpnDialog stores a WireGuard config (the file a VPN provider hands out) and
-// switches the tunnel. The private key is kept on the server only; leaving the
-// box empty keeps the stored config.
-export function VpnDialog({
-  data,
-  onOpenChange,
-  onSaved,
-}: {
-  data: GatewayData
-  onOpenChange: (v: boolean) => void
-  onSaved: (d: GatewayData) => void
-}) {
-  const [backend, setBackend] = useState(
-    data.vpn.configured ? data.vpn.backend : data.vpn.containers.length ? "gluetun" : "wireguard")
-  const [container, setContainer] = useState(data.vpn.gluetun?.container ?? data.vpn.containers[0] ?? "")
-  const [network, setNetwork] = useState(data.vpn.backend === "gluetun" ? data.vpn.gluetun?.network ?? "" : "")
-  const networks = data.vpn.gluetun && data.vpn.gluetun.container === container ? data.vpn.gluetun.networks : []
-  const [text, setText] = useState("")
-  const [enabled, setEnabled] = useState(data.vpn.configured ? data.vpn.enabled : true)
-  const [kill, setKill] = useState(data.vpn.configured ? data.vpn.killSwitch : true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState("")
-
-  async function save(remove = false) {
-    setSaving(true)
-    setError("")
-    try {
-      onSaved(await setVpn({ backend, container, network, enabled, killSwitch: kill, wireGuard: backend === "wireguard" ? text : "", remove }))
-      toast.success(remove ? "VPN removed" : "VPN settings saved")
-      onOpenChange(false)
-    } catch (e) {
-      if (e instanceof GatewayError && e.data) onSaved(e.data)
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="surface max-h-[90vh] overflow-y-auto rounded-xl sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>VPN</DialogTitle>
-          <DialogDescription>
-            Only the LAN devices you pick go through the tunnel. The server itself and every other device keep using{" "}
-            {data.wanIface || "the WAN"}.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap gap-1" role="group" aria-label="VPN type">
-            {(["gluetun", "wireguard"] as const).map((b) => (
-              <Button key={b} type="button" size="sm" variant={backend === b ? "secondary" : "ghost"} className="rounded-lg"
-                aria-pressed={backend === b} disabled={b === "gluetun" && !data.vpn.containers.length} onClick={() => setBackend(b)}>
-                {b === "gluetun" ? "Gluetun container" : "WireGuard config"}
-              </Button>
-            ))}
-          </div>
-          {backend === "gluetun" ? (
-            <div className="flex flex-col gap-3" data-testid="gluetun-fields">
-              <SettingRow label="Container" hint="A running Gluetun container on this server." htmlFor="vpn-container">
-                <select id="vpn-container" value={container} onChange={(e) => { setContainer(e.target.value); setNetwork("") }}
-                  className="h-9 w-56 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                  {data.vpn.containers.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </SettingRow>
-              <SettingRow label="Docker network" hint="The host reaches the container over this network's bridge. Empty picks the first." htmlFor="vpn-network">
-                <select id="vpn-network" value={network} onChange={(e) => setNetwork(e.target.value)}
-                  className="h-9 w-56 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                  <option value="">Automatic{data.vpn.gluetun?.container === container && data.vpn.gluetun.network ? ` (${data.vpn.gluetun.network})` : ""}</option>
-                  {networks.map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-              </SettingRow>
-              <p className="well px-3 py-2.5 text-xs text-muted-foreground">
-                Chosen devices are routed to the container, which sends them into its tunnel. Cortex adds three firewall rules inside the
-                container (forward into tun0, let replies back, masquerade) and re-adds them after Gluetun restarts.
-              </p>
-            </div>
-          ) : (
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="vpn-conf" className="text-sm text-foreground">
-              {data.vpn.configured && data.vpn.backend === "wireguard" ? "Replace the config (leave empty to keep the current one)" : "Provider config (.conf)"}
-            </label>
-            <textarea id="vpn-conf" value={text} onChange={(e) => setText(e.target.value)} rows={9} spellCheck={false}
-              placeholder={TEMPLATE} autoComplete="off"
-              className="w-full rounded-lg border border-input bg-transparent px-3 py-2 font-mono text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
-            {data.vpn.configured && data.vpn.backend === "wireguard" && (
-              <p className="text-xs text-muted-foreground">
-                Stored: {data.vpn.address} via <span className="font-mono">{data.vpn.endpoint}</span>
-              </p>
-            )}
-          </div>
-          )}
-          <SettingRow label="VPN on" hint="Off sends every device back to the WAN; the settings and rules stay." htmlFor="vpn-on">
-            <ToggleSwitch id="vpn-on" checked={enabled} onChange={setEnabled} />
-          </SettingRow>
-          <SettingRow label="Kill switch" hint="When the tunnel is down, VPN devices get no internet instead of using the WAN." htmlFor="vpn-kill">
-            <ToggleSwitch id="vpn-kill" checked={kill} onChange={setKill} />
-          </SettingRow>
-          {error && <p className="text-sm text-danger" role="alert" data-testid="vpn-error">{error}</p>}
-        </div>
-        <DialogFooter className="gap-2">
-          {data.vpn.configured && (
-            <Button variant="destructive" className="mr-auto rounded-lg" disabled={saving} onClick={() => save(true)}>
-              Remove VPN
-            </Button>
-          )}
-          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-lg">Cancel</Button>
-          <Button onClick={() => save()} disabled={saving || (backend === "gluetun" ? !container
-            : (!(data.vpn.configured && data.vpn.backend === "wireguard") && !text.trim()))} className="rounded-lg">
             {saving ? "Applying..." : "Apply"}
           </Button>
         </DialogFooter>

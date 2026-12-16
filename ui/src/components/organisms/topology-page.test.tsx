@@ -21,7 +21,7 @@ describe("TopologyPage", () => {
   const testCases = [
     { given: "a master with a storage daemon and a router node", when: "drawn", then: "every machine, daemon and peripheral has its card",
       offline: "", check: () => {
-        for (const id of ["machine-nas", "machine-gw", "daemon-nas-storage", "daemon-gw-network", "tunnel-vpn:gw", "periph-nic:gw:enx1", "periph-usb:nas:8-1", "lan-lan:gw"]) {
+        for (const id of ["machine-nas", "machine-gw", "daemon-nas-storage", "daemon-gw-network", "tunnel-vpn:gw:vpn0", "periph-nic:gw:enx1", "periph-usb:nas:8-1", "lan-lan:gw"]) {
           expect(screen.getByTestId(id)).toBeTruthy()
         }
       } },
@@ -31,7 +31,7 @@ describe("TopologyPage", () => {
         expect(screen.getByTestId("topology-blocked").textContent).toContain("Blocked3packets by the firewall")
       } },
     { given: "a device out by the VPN", when: "drawn", then: "it says so",
-      offline: "", check: () => expect(screen.getByTestId("device-10.42.0.20").textContent).toContain("out by VPN") },
+      offline: "", check: () => expect(screen.getByTestId("device-10.42.0.20").textContent).toContain("out by Home") },
     { given: "an offline node", when: "drawn", then: "its card and the summary show it",
       offline: "gw", check: () => {
         expect(screen.getByTestId("machine-gw").getAttribute("data-state")).toBe("offline")

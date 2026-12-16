@@ -82,7 +82,7 @@ func TestParseDnsmasqLeases(t *testing.T) {
 	}
 }
 
-func TestNatAndGluetunRules(t *testing.T) {
+func TestNatAndTunnelRules(t *testing.T) {
 	gw := netip.MustParseAddr("172.20.0.1")
 	nat := NatRules(netip.MustParsePrefix("10.42.0.1/24"), "end1", "", "br-000000000002")
 	listing := "-P POSTROUTING ACCEPT\n" +
@@ -99,9 +99,10 @@ func TestNatAndGluetunRules(t *testing.T) {
 			"-s 10.42.0.0/24 -o end1 -m comment --comment cortex-gateway -j MASQUERADE | -s 10.42.0.0/24 -o br-000000000002 -m comment --comment cortex-gateway -j MASQUERADE"},
 		{"an old subnet's rule and Docker's own", "only Cortex's stale rule is removed",
 			strings.Join(stale[0], " ") + " #" + string(rune('0'+len(stale))), "-s 10.9.0.0/24 -o end1 -m comment --comment cortex-gateway -j MASQUERADE #1"},
-		{"the host's bridge address", "Gluetun forwards it into tun0, lets replies back and masquerades it",
-			GluetunPostRules(gw),
-			"iptables -A FORWARD -s 172.20.0.1/32 -o tun0 -j ACCEPT\n" +
+		{"the host's bridge address", "Gluetun forwards it into tun0 and nowhere else, lets replies back and masquerades it",
+			GluetunPostRules(gw, "tun0"),
+			"iptables -I FORWARD -s 172.20.0.1/32 ! -o tun0 -j DROP\n" +
+				"iptables -A FORWARD -s 172.20.0.1/32 -o tun0 -j ACCEPT\n" +
 				"iptables -A FORWARD -d 172.20.0.1/32 -i tun0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n" +
 				"iptables -t nat -A POSTROUTING -s 172.20.0.1/32 -o tun0 -j MASQUERADE\n"},
 	}

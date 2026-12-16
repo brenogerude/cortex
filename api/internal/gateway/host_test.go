@@ -23,7 +23,7 @@ func TestHostOnlyRefusesRouterChanges(t *testing.T) {
 	}{
 		{"a host-only node", "the LAN is set", "refused", func() (types.GatewayData, error) { return s.SetLan(ctx, &types.LanConfig{}, "") }},
 		{"a host-only node", "the VPN is set", "refused", func() (types.GatewayData, error) { return s.SetVpn(ctx, types.VpnRequest{}, "") }},
-		{"a host-only node", "policies are set", "refused", func() (types.GatewayData, error) { return s.SetPolicies(ctx, nil, "") }},
+		{"a host-only node", "policies are set", "refused", func() (types.GatewayData, error) { return s.SetPolicies(ctx, types.PoliciesRequest{}, "") }},
 		{"a host-only node", "dnsmasq is restarted", "refused", func() (types.GatewayData, error) { return s.DnsmasqAction(ctx, "restart", "") }},
 		{"a host-only node", "routing is repaired", "refused", func() (types.GatewayData, error) { return s.RepairRouting(ctx, "") }},
 		{"a host-only node", "auto-heal is switched", "refused", func() (types.GatewayData, error) { return s.SetAutoHeal(ctx, false, "") }},

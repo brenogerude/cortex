@@ -27,7 +27,7 @@ const STYLE: Record<LineKind, { w: number; o: number; dash?: string; cap?: "roun
 }
 const LEGEND: [LineKind, string, CSSProperties][] = [
   ["ok", "Traffic out by the WAN", {}],
-  ["vpn", "Traffic out by the VPN", {}],
+  ["vpn", "Traffic out by a VPN", {}],
   ["rpc", "RPC between machines (mTLS)", {}],
   ["sock", "RPC to a daemon (unix socket)", { borderTopStyle: "dashed" }],
   ["usb", "USB cable", { borderTopWidth: 4 }],
@@ -118,14 +118,14 @@ function DaemonCard({ d, refName }: { d: Daemon; refName: (ref: string) => strin
 }
 
 function TunnelCard({ t, lans }: { t: Tunnel; lans: Lan[] }) {
-  const lan = lans.find((l) => l.devices.some((d) => d.exit === "vpn"))
-  const n = lan ? lan.devices.filter((d) => d.exit === "vpn").length : 0
+  const lan = lans.find((l) => l.devices.some((d) => d.tunnel === t.id))
+  const n = lan ? lan.devices.filter((d) => d.tunnel === t.id).length : 0
   return (
     <div className="tp-card tp-tunnel" data-box={ids.tunnel(t.id)} data-testid={`tunnel-${t.id}`}>
       <div className="tp-kind" style={{ color: COLOR.vpn }}>Tunnel{t.container ? " - container" : ""}</div>
       <div className="tp-head">
         <span className="tp-tile tp-h-purple">{ICON.lock}</span>
-        <div><div className="tp-name">VPN</div><div className="tp-meta">{[t.backend, t.container].filter(Boolean).join(" - ")}</div></div>
+        <div><div className="tp-name">{t.name}</div><div className="tp-meta">{[t.backend, t.container].filter(Boolean).join(" - ")}</div></div>
         <Chip tone={t.up ? "vpn" : "bad"}>{t.up ? "Up" : "Down"}</Chip>
       </div>
       <div className="tp-facts">
@@ -178,8 +178,8 @@ function PeripheralCard({ p }: { p: Peripheral }) {
   )
 }
 
-function DeviceCard({ d, box }: { d: Device; box: string }) {
-  const exit = d.exit === "vpn" ? "VPN" : d.exit === "wan" ? "WAN" : ""
+function DeviceCard({ d, box, tunnels }: { d: Device; box: string; tunnels: Tunnel[] }) {
+  const exit = d.exit === "vpn" ? tunnels.find((t) => t.id === d.tunnel)?.name ?? "VPN" : d.exit === "wan" ? "WAN" : ""
   return (
     <div className={`tp-dev ${d.exit}`} data-box={box} data-testid={`device-${d.ip}`} data-exit={d.exit}>
       <b>{d.name}</b>
@@ -189,7 +189,7 @@ function DeviceCard({ d, box }: { d: Device; box: string }) {
   )
 }
 
-function LanGroup({ l }: { l: Lan }) {
+function LanGroup({ l, tunnels }: { l: Lan; tunnels: Tunnel[] }) {
   const active = l.devices.filter((d) => d.exit === "wan" || d.exit === "vpn").length
   return (
     <div className="tp-group" data-box={ids.lan(l.id)} data-testid={`lan-${l.id}`}>
@@ -197,7 +197,7 @@ function LanGroup({ l }: { l: Lan }) {
         <span className="tp-meta">{plural(l.devices.length, "device")} - {active} active</span></div>
       {l.devices.length > 0 ? (
         <div className="tp-devices" style={{ gridTemplateColumns: `repeat(${l.devices.length}, 136px)` }}>
-          {l.devices.map((d, i) => <DeviceCard key={d.ip} d={d} box={ids.device(l.id, i)} />)}
+          {l.devices.map((d, i) => <DeviceCard key={d.ip} d={d} box={ids.device(l.id, i)} tunnels={tunnels} />)}
         </div>
       ) : <div className="tp-meta">No devices yet</div>}
     </div>
@@ -254,7 +254,7 @@ type Drawn = { lines: Line[]; labels: Label[]; ports: { at: Pt; kind: LineKind }
 // TopologyPage draws the cluster from what it reports: each machine with its
 // ports and USB links, the daemons beside its core (unix socket) and what
 // they manage, the USB peripherals on their cables, the internet over the
-// WAN, the VPN tunnel and every LAN device by how it reaches the internet.
+// WAN, the VPN tunnels and every LAN device by how it reaches the internet.
 // Nothing is configured: change the hardware and the next read redraws it.
 export function TopologyPage() {
   const { nodes } = useNodes()
@@ -357,7 +357,8 @@ export function TopologyPage() {
   const refName = (ref: string) => {
     const p = model.peripherals.find((x) => x.id === ref)
     if (p) return p.type === "nic" ? p.name : p.slots.length > 1 ? "USB enclosure" : "USB drive"
-    if (model.tunnels.some((t) => t.id === ref)) return "VPN"
+    const t = model.tunnels.find((x) => x.id === ref)
+    if (t) return `VPN ${t.name}`
     return ref.split(":").pop() ?? ref
   }
   const wanCol = model.wan ? cols.findIndex((c) => c.type === "machine" && c.machine === model.wan?.machine) : -1
@@ -409,7 +410,7 @@ export function TopologyPage() {
             ))}
             {model.lans.length > 0 && (
               <div className="tp-lans" style={{ gridRow: 4 }}>
-                {model.lans.map((l) => <LanGroup key={l.id} l={l} />)}
+                {model.lans.map((l) => <LanGroup key={l.id} l={l} tunnels={model.tunnels} />)}
               </div>
             )}
           </div>
@@ -522,7 +523,7 @@ const CSS = `
 .tp-dev.vpn { border-color: color-mix(in oklab, var(--color-violet-600) 27%, transparent); } .tp-dev.vpn .rate { color: var(--color-violet-600); }
 .tp-dev.idle { background: var(--muted); color: var(--muted-foreground); } .tp-dev.idle .rate { color: var(--muted-foreground); }
 .tp-dev.blocked { border-color: color-mix(in oklab, var(--danger) 45%, transparent); } .tp-dev.blocked .rate { color: var(--danger); }
-.tp-exit { display: inline-block; margin-top: 4px; font-size: 10px; font-weight: 500; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
+.tp-exit { display: inline-block; margin-top: 4px; font-size: 10px; font-weight: 500; padding: 0 6px; border-radius: 999px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .tp-exit::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 4px; vertical-align: 1px; }
 .tp-exit.wan { color: var(--success); background: color-mix(in oklab, var(--success) 6%, transparent); }
 .tp-exit.vpn { color: var(--color-violet-600); background: color-mix(in oklab, var(--color-violet-600) 7%, transparent); }

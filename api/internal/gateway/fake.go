@@ -28,21 +28,196 @@ import (
 // FakeUsbNIC is the interface name the fake adapter gets once switched.
 const FakeUsbNIC = "enx020000000006"
 
-// FakeHost is a scripted network host. Its Gluetun container sits on the
-// server's two Docker networks, like the real one.
+// FakeBox is a container of the fake host. Networks maps each Docker network
+// to its address there while it runs. Tunnel is the interface its traffic
+// leaves by once it runs; "" has none. NoIptables: its image ships none.
+type FakeBox struct {
+	ID, Image  string
+	Pid        int
+	Running    bool
+	Mode       string // HostConfig.NetworkMode
+	Networks   map[string]string
+	Tunnel     string
+	NoIptables bool
+	Breaks     bool // stops right after it starts
+}
+
+// fakeNets are the fake's Docker networks: gateway and bridge number.
+var fakeNets = map[string]struct{ gw, id string }{
+	"proxy": {"172.18.0.1", "0000000000010000"}, "vpn": {"172.20.0.1", "0000000000020000"},
+}
+
+// fakeBoxes has a running Gluetun on the server's two networks with a
+// container on its network, like the real one, and stopped VPN containers of
+// other kinds: a plain WireGuard one, and one on the host's network.
+func fakeBoxes() map[string]*FakeBox {
+	return map[string]*FakeBox{
+		"nginx":        {ID: "aa01", Image: "nginx:stable-alpine", Pid: 101, Running: true, Mode: "proxy", Networks: map[string]string{"proxy": "172.18.0.9"}},
+		"gluetun":      {ID: "aa02", Image: "qmcgaw/gluetun:latest", Pid: 102, Running: true, Mode: "vpn", Networks: map[string]string{"proxy": "172.18.0.10", "vpn": "172.20.0.2"}, Tunnel: "tun0"},
+		"transmission": {ID: "aa03", Image: "linuxserver/transmission", Pid: 103, Running: true, Mode: "container:aa02"},
+		"wg-office":    {ID: "aa04", Image: "linuxserver/wireguard:latest", Pid: 104, Mode: "vpn", Networks: map[string]string{"vpn": "172.20.0.4"}, Tunnel: "wg0", NoIptables: true},
+		"vpn-host":     {ID: "aa05", Image: "dperson/openvpn-client", Pid: 105, Mode: "host", Networks: map[string]string{"host": ""}, Tunnel: "tun9"},
+	}
+}
+
+// box finds a container by name or id.
+func (f *FakeHost) box(ref string) (string, *FakeBox) {
+	for n, b := range f.Boxes {
+		if n == ref || b.ID == ref {
+			return n, b
+		}
+	}
+	return "", nil
+}
+
+func (f *FakeHost) boxNames() []string {
+	names := make([]string, 0, len(f.Boxes))
+	for n := range f.Boxes {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// docker answers the container commands of the VPNs.
+func (f *FakeHost) docker(argv []string) (string, error) {
+	gone := func() (string, error) { return "Error: No such container", fmt.Errorf("exit status 1") }
+	cmd := strings.Join(argv, " ")
+	switch {
+	case strings.HasPrefix(cmd, "docker ps -a "):
+		var rows []string
+		for _, n := range f.boxNames() {
+			b := f.Boxes[n]
+			state := "exited"
+			if b.Running {
+				state = "running"
+			}
+			nets := make([]string, 0, len(b.Networks))
+			for k := range b.Networks {
+				nets = append(nets, k)
+			}
+			sort.Strings(nets)
+			rows = append(rows, strings.Join([]string{n, b.Image, state, strings.Join(nets, ",")}, "\t"))
+		}
+		return strings.Join(rows, "\n"), nil
+	case cmd == "docker ps -q --no-trunc":
+		var ids []string
+		for _, n := range f.boxNames() {
+			if f.Boxes[n].Running {
+				ids = append(ids, f.Boxes[n].ID)
+			}
+		}
+		return strings.Join(ids, "\n"), nil
+	case argv[1] == "start" || argv[1] == "stop":
+		for _, ref := range argv[2:] {
+			n, b := f.box(ref)
+			if b == nil {
+				return gone()
+			}
+			b.Running = argv[1] == "start" && !b.Breaks
+			for k := range f.chains { // its firewall goes with it
+				if strings.HasPrefix(k, n+"-") {
+					delete(f.chains, k)
+				}
+			}
+		}
+		return "", nil
+	case strings.HasPrefix(cmd, "docker inspect --type container --format {{json .}} "):
+		_, b := f.box(argv[len(argv)-1])
+		if b == nil {
+			return gone()
+		}
+		nets := map[string]any{}
+		for k, ip := range b.Networks {
+			m := map[string]any{"IPAddress": "", "Gateway": "", "NetworkID": fakeNets[k].id}
+			if b.Running && ip != "" {
+				m["IPAddress"], m["Gateway"] = ip, fakeNets[k].gw
+			}
+			nets[k] = m
+		}
+		st := map[string]any{"Running": b.Running, "Pid": 0}
+		if b.Running {
+			st["Pid"] = b.Pid
+			if strings.Contains(b.Image, "gluetun") {
+				st["Health"] = map[string]any{"Status": "healthy"}
+			}
+		}
+		out, _ := json.Marshal(map[string]any{"Id": b.ID, "Config": map[string]any{"Image": b.Image}, "State": st,
+			"HostConfig": map[string]any{"NetworkMode": b.Mode}, "NetworkSettings": map[string]any{"Networks": nets}})
+		return string(out), nil
+	case strings.HasPrefix(cmd, "docker inspect --format {{.Name}}\t{{.HostConfig.NetworkMode}} "):
+		var rows []string
+		for _, ref := range argv[4:] {
+			n, b := f.box(ref)
+			if b == nil {
+				return gone()
+			}
+			rows = append(rows, "/"+n+"\t"+b.Mode)
+		}
+		return strings.Join(rows, "\n"), nil
+	case strings.HasPrefix(cmd, "docker network inspect --format {{json .}} "):
+		n, ok := fakeNets[argv[len(argv)-1]]
+		if !ok {
+			return "Error: No such network", fmt.Errorf("exit status 1")
+		}
+		return fmt.Sprintf(`{"Id":"%s0000000000000000","Driver":"bridge","Options":{}}`, n.id), nil
+	case strings.HasPrefix(cmd, "docker exec -u 0 ") && len(argv) > 6 && argv[5] == "iptables":
+		n, b := f.box(argv[4])
+		if b == nil || !b.Running || b.NoIptables {
+			return "OCI runtime exec failed: exec: \"iptables\": executable file not found in $PATH", fmt.Errorf("exit status 127")
+		}
+		return f.boxChain(n, argv[6:])
+	}
+	return "unexpected command", fmt.Errorf("fake host: unexpected %q", cmd)
+}
+
+func (f *FakeHost) boxChain(name string, rest []string) (string, error) {
+	table := "filter"
+	if rest[0] == "-t" {
+		table, rest = rest[1], rest[2:]
+	}
+	if rest[0] == "-S" {
+		return "-P FORWARD DROP", nil
+	}
+	if rest[0] == "-I" { // at the top when no place is given
+		rest = append([]string{"-I", rest[1], "1"}, rest[2:]...)
+	}
+	return f.chain(name+"-"+table, rest)
+}
+
+// inNet answers nsenter -t <pid> -n <command>.
+func (f *FakeHost) inNet(argv []string) (string, error) {
+	for n, b := range f.Boxes {
+		if !b.Running || fmt.Sprint(b.Pid) != argv[2] {
+			continue
+		}
+		if argv[4] == "iptables" {
+			return f.boxChain(n, argv[5:])
+		}
+		dev := b.Tunnel
+		if dev == "" {
+			dev = "eth0"
+		}
+		return fmt.Sprintf(`[{"dst":"1.1.1.1","dev":%q}]`, dev), nil
+	}
+	return "nsenter: cannot open /proc/" + argv[2] + "/ns/net: No such file or directory", fmt.Errorf("exit status 1")
+}
+
+// FakeHost is a scripted network host.
 type FakeHost struct {
 	mu      sync.Mutex
 	netDir  string
 	usbDir  string
 	fw      []string            // DOCKER-USER rule specs
-	chains  map[string][]string // "table chain" -> rule specs (nat POSTROUTING, gluetun's)
+	chains  map[string][]string // "table chain" -> rule specs (nat POSTROUTING, the containers')
 	routes  map[string]string   // table -> default route
 	units   map[string]bool     // active units
 	enabled map[string]bool     // enabled units (dnsmasq.service from the package)
 	Journal map[string]string   // unit -> its journal text
 	Fwd     string              // file standing in for /proc/sys/net/ipv4/ip_forward
 	Flushed map[string]bool     // ports whose address was flushed by hand
-	Gluetun bool                // the container runs
+	Boxes   map[string]*FakeBox // the containers, by name
+	Rules   []string            // `ip -j rule` entries besides the kernel's own
 	DNS     FakeDNS             // the AdGuard container
 	leases  map[string]string   // port -> DHCP client address
 	leaseAt map[string]time.Duration
@@ -117,7 +292,7 @@ func NewFakeHost(netDir, usbDir, sysNet string, withNIC bool) *FakeHost {
 		_ = os.Symlink(filepath.Join(dev, "2-1:1.0"), filepath.Join(nic, "device"))
 	}
 	f := &FakeHost{netDir: netDir, usbDir: usbDir, Fail: map[string]error{}, chains: map[string][]string{},
-		routes: map[string]string{}, units: map[string]bool{}, enabled: map[string]bool{}, Journal: map[string]string{}, Flushed: map[string]bool{}, Gluetun: true, DNS: FakeDNS{Running: true, IP: "172.18.0.53"},
+		routes: map[string]string{}, units: map[string]bool{}, enabled: map[string]bool{}, Journal: map[string]string{}, Flushed: map[string]bool{}, Boxes: fakeBoxes(), DNS: FakeDNS{Running: true, IP: "172.18.0.53"},
 		leases: map[string]string{}, leaseAt: map[string]time.Duration{}, boot: time.Now().Add(-time.Hour),
 		made: map[string]bool{}, Hits: map[string]int64{}, static: map[string]string{}}
 	// Ubuntu-like default: netplan's systemd-networkd runs.
@@ -337,6 +512,11 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 			}
 			links = append(links, addrJSON(FakeUsbNIC, "02:00:00:00:00:06", "usb", "", true, addrs...))
 		}
+		for _, n := range f.boxNames() {
+			if b := f.Boxes[n]; b.Running && b.Mode == "host" {
+				links = append(links, addrJSON(b.Tunnel, "", "", "tun", true, "10.8.0.6/24"))
+			}
+		}
 		if vpn {
 			a := addrLine.FindStringSubmatch(f.file(netcfg.VPNNetworkFile()))
 			var addrs []string
@@ -450,21 +630,22 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 		return "iptables: Bad rule", fmt.Errorf("exit status 1")
 	case len(argv) >= 4 && argv[0] == "iptables" && argv[1] == "-t":
 		return f.chain(argv[2], argv[3:])
-	case len(argv) >= 4 && argv[0] == "docker" && argv[1] == "exec" && argv[3] == "iptables":
-		if !f.Gluetun {
-			return "Error response from daemon: container is not running", fmt.Errorf("exit status 1")
+	case argv[0] == "nsenter":
+		return f.inNet(argv)
+	case cmd == "ip -j route get 1.1.1.1":
+		return `[{"dst":"1.1.1.1","gateway":"192.168.1.1","dev":"end1"}]`, nil
+	case strings.HasPrefix(cmd, "ip -j route show table "):
+		r := f.routes[argv[5]]
+		if r == "" {
+			return "", nil
 		}
-		rest := argv[4:]
-		table := "filter"
-		if rest[0] == "-t" {
-			table, rest = rest[1], rest[2:]
+		w := strings.Fields(r)
+		m := map[string]any{"dst": "default"}
+		for i := 1; i+1 < len(w); i += 2 {
+			m[map[string]string{"via": "gateway", "dev": "dev"}[w[i]]] = w[i+1]
 		}
-		return f.chain("gluetun-"+table, rest)
-	case cmd == "docker exec gluetun ip -o link show tun0":
-		if !f.Gluetun {
-			return "", fmt.Errorf("exit status 1")
-		}
-		return "5: tun0: <POINTOPOINT,UP,LOWER_UP> mtu 1420", nil
+		b, _ := json.Marshal([]any{m})
+		return string(b), nil
 	case cmd == "ip -j route show proto "+netcfg.RouteProto:
 		var rs []string
 		for dst, tail := range f.static {
@@ -496,21 +677,8 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 	case cmd == "docker inspect --type container --format {{json .}} adguard":
 		return fmt.Sprintf(`{"State":{"Running":%v},"NetworkSettings":{"Networks":{"dns":{"IPAddress":%q}},`+
 			`"Ports":{"53/udp":[{"HostIp":"192.168.1.100","HostPort":"53"}]}}}`, f.DNS.Running, f.DNS.IP), nil
-	case strings.HasPrefix(cmd, "docker ps "):
-		if !f.Gluetun {
-			return "nginx\tnginx:stable-alpine", nil
-		}
-		return "nginx\tnginx:stable-alpine\ngluetun\tqmcgaw/gluetun:latest", nil
-	case cmd == "docker inspect --format {{json .}} gluetun":
-		return fmt.Sprintf(`{"State":{"Running":%v,"Health":{"Status":"healthy"}},"NetworkSettings":{"Networks":{`+
-			`"proxy":{"IPAddress":"172.18.0.10","Gateway":"172.18.0.1","NetworkID":"0000000000010000"},`+
-			`"vpn":{"IPAddress":"172.20.0.2","Gateway":"172.20.0.1","NetworkID":"0000000000020000"}}}}`, f.Gluetun), nil
-	case strings.HasPrefix(cmd, "docker inspect "):
-		return "Error: No such object", fmt.Errorf("exit status 1")
-	case cmd == "docker network inspect --format {{json .}} vpn":
-		return `{"Id":"00000000000200000000000000000000","Options":{}}`, nil
-	case cmd == "docker network inspect --format {{json .}} proxy":
-		return `{"Id":"00000000000100000000000000000000","Options":{}}`, nil
+	case argv[0] == "docker":
+		return f.docker(argv)
 	case strings.HasPrefix(cmd, "ip route replace default "):
 		f.routes[argv[len(argv)-1]] = strings.Join(argv[3:len(argv)-2], " ")
 		return "", nil
@@ -557,7 +725,7 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 	case cmd == "systemctl daemon-reload", strings.HasPrefix(cmd, "systemctl enable "):
 		return "", nil
 	case cmd == "ip -j rule show":
-		return `[{"priority":0,"src":"all","table":"local"},{"priority":32766,"src":"all","table":"main"}]`, nil
+		return "[" + strings.Join(append([]string{`{"priority":0,"src":"all","table":"local"}`, `{"priority":32766,"src":"all","table":"main"}`}, f.Rules...), ",") + "]", nil
 	case strings.HasPrefix(cmd, "usb_modeswitch "):
 		_ = os.WriteFile(filepath.Join(f.usbDir, "2-1", "idProduct"), []byte("8153\n"), 0o644)
 		return "Ok, driver will be attached", nil
@@ -582,7 +750,10 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 		return "", nil
 	case cmd == "networkctl reload", strings.HasPrefix(cmd, "networkctl reconfigure "),
 		strings.HasPrefix(cmd, "ip link del "), strings.HasPrefix(cmd, "ip -4 addr flush "),
-		strings.HasPrefix(cmd, "ip rule del "), strings.HasPrefix(cmd, "ip route flush "):
+		strings.HasPrefix(cmd, "ip rule del "):
+		return "", nil
+	case strings.HasPrefix(cmd, "ip route flush table "):
+		delete(f.routes, argv[4])
 		return "", nil
 	}
 	return "unexpected command", fmt.Errorf("fake host: unexpected %q", cmd)
@@ -768,8 +939,8 @@ func (f *FakeHost) chain(table string, args []string) (string, error) {
 	return "iptables: Bad rule (does a matching rule exist in that chain?).", fmt.Errorf("exit status 1")
 }
 
-// Chain returns a table's chain as "table chain" rule specs; gluetun's
-// tables are "gluetun-filter" and "gluetun-nat".
+// Chain returns a table's chain as "table chain" rule specs; a
+// container's tables are "<name>-filter" and "<name>-nat".
 func (f *FakeHost) Chain(table, chain string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

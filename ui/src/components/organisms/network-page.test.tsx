@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { GatewayData, NetLink } from "@/lib/types"
+import type { GatewayData, NetLink, VpnInfo } from "@/lib/types"
 
 const getGateway = vi.fn()
 const setLan = vi.fn()
@@ -56,6 +56,16 @@ function link(over: Partial<NetLink>): NetLink {
   }
 }
 
+const vpn = (over: Partial<VpnInfo>): VpnInfo => ({
+  id: "vpn0", name: "Home", backend: "wireguard", exclusive: true, enabled: true, killSwitch: true, address: "10.64.1.2/32", endpoint: "vpn.example.net:51820",
+  publicKey: "", linkUp: true, rxBytes: 0, txBytes: 0, ...over,
+})
+const boxVpn = (id: string, name: string, over: Partial<VpnInfo> = {}, followers: string[] = []): VpnInfo => vpn({
+  id, name, backend: "container", exclusive: false, endpoint: "", address: "172.20.0.2", ...over,
+  container: { name, found: true, running: true, health: "healthy", host: false, network: "vpn", networks: ["vpn"], address: "172.20.0.2", bridge: "br-000000000002",
+    tunnel: "tun0", forwardReady: true, followers, postRules: "iptables -A FORWARD -s 172.20.0.1/32 -o tun0 -j ACCEPT\n" },
+})
+
 const base: GatewayData = {
   router: true,
   links: [
@@ -67,7 +77,7 @@ const base: GatewayData = {
   dnsmasq: true,
   mdns: { installed: true, active: true, enabled: true, name: "cortex", hostname: "nas" },
   autoHeal: { enabled: true, events: [] },
-  vpn: { backend: "", containers: ["gluetun"], configured: false, enabled: false, killSwitch: false, address: "", endpoint: "", publicKey: "", linkUp: false, rxBytes: 0, txBytes: 0 },
+  vpns: [], vpnContainers: [], lanVpn: "",
   policies: [], clients: [], usbIssues: [], pending: undefined, forwardRules: true, warnings: [],
 }
 
@@ -76,12 +86,12 @@ const withLan: GatewayData = {
   routing: { ipForward: true, persisted: true, nat: true, forward: true, sharing: true },
   dhcpServer: { unit: "cortex-dnsmasq.service", state: "active", error: "", conflict: "", leases: 2 },
   lan: { iface: "enx020000000006", wan: "end1", isolated: false, dhcpServer: "dnsmasq", localDns: true, address: "10.42.0.1/24", dhcp: true, poolOffset: 100, poolSize: 100, dns: ["192.168.1.100"], reservations: [] },
-  vpn: { ...base.vpn, backend: "wireguard", configured: true, enabled: true, killSwitch: true, address: "10.64.1.2/32", endpoint: "vpn.example.net:51820", linkUp: true },
+  vpns: [vpn({})],
   clients: [
     { ip: "10.42.0.101", mac: "02:00:00:00:00:07", hostname: "pixel-8", lease: true, reserved: false, reachable: true, via: "wan", upBps: 0, downBps: 0 },
     { ip: "10.42.0.102", mac: "02:00:00:00:00:0a", hostname: "living-room-tv", lease: true, reserved: false, reachable: false, via: "wan", upBps: 0, downBps: 0 },
   ],
-  policies: [{ name: "laptop", address: "10.42.0.30", enabled: true }],
+  policies: [{ name: "laptop", address: "10.42.0.30", vpn: "vpn0" }],
 }
 
 // menuItem opens the side sheet of a port card and finds one action in it.
@@ -111,7 +121,7 @@ describe("NetworkPage", () => {
         const rows = screen.getAllByTestId("client-row").map((r) => r.textContent ?? "")
         expect(rows).toHaveLength(3)
         expect(rows[0]).toContain("laptop")
-        expect(rows[0]).toContain("rule only")
+        expect(rows[0]).toContain("route only")
         expect(rows[1]).toContain("pixel-8")
       } },
     { given: "a pending change", when: "loaded", then: "the keep banner counts down",
@@ -139,24 +149,77 @@ describe("NetworkPage", () => {
     check()
   })
 
-  it("GIVEN pixel-8 on the WAN: WHEN its VPN switch is turned on -> THEN a rule for its address is added to the list", async () => {
-    getGateway.mockResolvedValue(withLan)
-    setVpnPolicies.mockResolvedValue(withLan)
+  const gluetun = boxVpn("vpn1", "gluetun", {}, ["transmission"])
+  const office = boxVpn("vpn2", "office", { enabled: false, linkUp: false })
+  const several: GatewayData = { ...withLan, vpns: [vpn({ enabled: false, linkUp: false }), gluetun, office], policies: [] }
+  const routeCases = [
+    { given: "pixel-8 on the WAN", when: "a VPN is picked for it", then: "a route for its address is added", data: withLan, label: "Internet route of pixel-8", value: "vpn0",
+      want: { lanVpn: "", policies: [{ name: "laptop", address: "10.42.0.30", vpn: "vpn0" }, { name: "pixel-8", address: "10.42.0.101", vpn: "vpn0" }] } },
+    { given: "the laptop on a VPN", when: "it follows the LAN again", then: "its route goes", data: withLan, label: "Internet route of laptop", value: "",
+      want: { lanVpn: "", policies: [] } },
+    { given: "the whole LAN on the WAN", when: "a VPN is picked for it", then: "only the LAN's route changes", data: withLan, label: "Whole LAN goes out by", value: "vpn0",
+      want: { lanVpn: "vpn0", policies: [{ name: "laptop", address: "10.42.0.30", vpn: "vpn0" }] } },
+    { given: "the whole LAN on a VPN", when: "pixel-8 is kept on the WAN", then: "it gets that route", data: { ...several, lanVpn: "vpn1" }, label: "Internet route of pixel-8", value: "wan",
+      want: { lanVpn: "vpn1", policies: [{ name: "pixel-8", address: "10.42.0.101", vpn: "wan" }] } },
+  ]
+  it.each(routeCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ data, label, value, want }) => {
+    getGateway.mockResolvedValue(data)
+    setVpnPolicies.mockResolvedValue(data)
     render(<NetworkPage />)
-    const row = await screen.findByText("pixel-8").then((el) => el.closest("li")!)
-    fireEvent.click(within(row).getByRole("switch"))
-    await waitFor(() => expect(setVpnPolicies).toHaveBeenCalled())
-    expect(setVpnPolicies.mock.calls[0][0]).toEqual([
-      { name: "laptop", address: "10.42.0.30", enabled: true },
-      { name: "pixel-8", address: "10.42.0.101", enabled: true },
-    ])
+    fireEvent.change(await screen.findByLabelText(label), { target: { value } })
+    await waitFor(() => expect(setVpnPolicies).toHaveBeenCalledWith(want))
+  })
+
+  const orderClients = [
+    { ...withLan.clients[0], ip: "10.42.0.5", hostname: "offline", reachable: false },
+    { ...withLan.clients[0], ip: "10.42.0.6", hostname: "offline-fixed", reachable: false, reserved: true },
+    { ...withLan.clients[0], ip: "10.42.0.7", hostname: "online-b" },
+    { ...withLan.clients[0], ip: "10.42.0.110", hostname: "online-c" },
+    { ...withLan.clients[0], ip: "10.42.0.120", hostname: "online-fixed", reserved: true },
+    { ...withLan.clients[0], ip: "10.42.0.200", hostname: "offline-vpn", reachable: false },
+    { ...withLan.clients[0], ip: "10.42.0.201", hostname: "online-vpn" },
+    { ...withLan.clients[0], ip: "10.42.0.4", hostname: "vpn-off" },
+  ]
+  const toVpn = (ip: string, id = "vpn1") => ({ name: "", address: ip, vpn: id })
+  const orderCases = [
+    { given: "devices on the WAN and on VPNs", then: "through a VPN first, then online, fixed IP and address", lanVpn: "",
+      policies: [toVpn("10.42.0.200"), toVpn("10.42.0.201"), toVpn("10.42.0.4", "vpn2")],
+      want: ["online-vpn", "offline-vpn", "online-fixed", "vpn-off", "online-b", "online-c", "offline-fixed", "offline"] },
+    { given: "the whole LAN on a VPN", then: "the one kept on the WAN is last", lanVpn: "vpn1", policies: [toVpn("10.42.0.120", "wan")],
+      want: ["vpn-off", "online-b", "online-c", "online-vpn", "offline-fixed", "offline", "offline-vpn", "online-fixed"] },
+  ]
+  it.each(orderCases)("GIVEN $given: WHEN listed -> THEN $then", async ({ lanVpn, policies, want }) => {
+    getGateway.mockResolvedValue({ ...several, lanVpn, policies, clients: orderClients })
+    render(<NetworkPage />)
+    const rows = await screen.findAllByTestId("client-row")
+    expect(rows.map((r) => want.find((w) => within(r).queryByText(w)))).toEqual(want)
+  })
+
+  const switchCases = [
+    { given: "a WireGuard VPN off and a container one on", when: "WireGuard is turned on", then: "it says the container one turns off", vpn: "Home", says: "gluetun turns off first, its container stopped", ok: "Turn on", want: { id: "vpn0", enabled: true } },
+    { given: "a container VPN with another on its network", when: "it is turned off", then: "it says what else stops", vpn: "gluetun", says: "transmission", ok: "Turn off", want: { id: "vpn1", container: "gluetun", enabled: false } },
+    { given: "a container VPN on", when: "a second one is turned on", then: "it goes on beside it with no question", vpn: "office", says: "", ok: "", want: { id: "vpn2", container: "office", enabled: true } },
+  ]
+  it.each(switchCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ vpn: name, says, ok, want }) => {
+    getGateway.mockResolvedValue(several)
+    setVpn.mockResolvedValue(several)
+    render(<NetworkPage />)
+    fireEvent.click(await screen.findByLabelText(`Turn on the VPN ${name}`))
+    if (says) {
+      const dialog = await screen.findByRole("dialog")
+      expect(dialog.textContent).toContain(says)
+      expect(setVpn).not.toHaveBeenCalled()
+      fireEvent.click(within(dialog).getByText(ok))
+    }
+    await waitFor(() => expect(setVpn).toHaveBeenCalled())
+    expect(setVpn.mock.calls[0][0]).toMatchObject(want)
   })
 
   const removalCases = [
     { given: "pixel-8 seen by DHCP", when: "Remove from the list is confirmed in its sheet", then: "it is forgotten only after the confirmation",
       device: "pixel-8", button: "Remove pixel-8 from the list", confirm: "Remove", call: () => expect(forgetClient).toHaveBeenCalledWith("10.42.0.101") },
-    { given: "the laptop's VPN rule", when: "Remove the VPN rule is confirmed in its sheet", then: "the rule list is saved without it",
-      device: "laptop", button: "Remove VPN rule for 10.42.0.30", confirm: "Remove rule", call: () => expect(setVpnPolicies).toHaveBeenCalledWith([]) },
+    { given: "the laptop's own route", when: "Remove its own route is confirmed in its sheet", then: "the route list is saved without it",
+      device: "laptop", button: "Remove the route of 10.42.0.30", confirm: "Remove route", call: () => expect(setVpnPolicies).toHaveBeenCalledWith({ lanVpn: "", policies: [] }) },
   ]
   it.each(removalCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ device, button, confirm, call }) => {
     getGateway.mockResolvedValue(withLan)
@@ -267,33 +330,56 @@ describe("NetworkPage", () => {
     expect((await screen.findByTestId("lan-error")).textContent).toContain("pick another subnet")
   })
 
-  const withGluetun: GatewayData = {
-    ...withLan,
-    vpn: { ...withLan.vpn, backend: "gluetun", address: "172.20.0.2", endpoint: "gluetun",
-      gluetun: { container: "gluetun", running: true, health: "healthy", network: "vpn", networks: ["proxy", "vpn"], address: "172.20.0.2",
-        bridge: "br-000000000002", tunnelUp: true, forwardReady: true, postRules: "iptables -A FORWARD -s 172.20.0.1/32 -o tun0 -j ACCEPT\n" } },
-  }
-
-  it("GIVEN Gluetun as the VPN: WHEN loaded -> THEN the container, its route and the post-rules are shown", async () => {
-    getGateway.mockResolvedValue(withGluetun)
+  it("GIVEN a container VPN: WHEN its details open -> THEN its route, what stops with it and the post-rules are shown", async () => {
+    getGateway.mockResolvedValue(several)
     render(<NetworkPage />)
-    const info = await screen.findByTestId("gluetun-info")
-    expect(info.textContent).toContain("via 172.20.0.2 on vpn (br-000000000002)")
-    expect(info.textContent).toContain("ready")
-    expect(screen.queryByTestId("post-rules")).toBeNull()
-    fireEvent.click(screen.getByText("Keep the rules across Gluetun restarts"))
+    fireEvent.click(await screen.findByLabelText("Show details of the VPN gluetun"))
+    const sheet = screen.getByTestId("vpn-details")
+    for (const t of ["via 172.20.0.2 on vpn (br-000000000002)", "tun0", "ready", "transmission"]) expect(sheet.textContent).toContain(t)
     expect(screen.getByTestId("post-rules").textContent).toContain("-o tun0 -j ACCEPT")
   })
 
-  it("GIVEN a Gluetun container on the host: WHEN the VPN is set up -> THEN Gluetun is preselected and sent as the backend", async () => {
-    getGateway.mockResolvedValue({ ...withLan, vpn: { ...base.vpn } })
-    setVpn.mockResolvedValue(withGluetun)
+  const containers = [
+    { name: "gluetun", image: "qmcgaw/gluetun", running: true, host: false, networks: ["proxy", "vpn"] },
+    { name: "wg-office", image: "linuxserver/wireguard", running: false, host: false, networks: ["proxy", "vpn"] },
+    { name: "vpn-host", image: "openvpn", running: false, host: true, networks: [] },
+  ]
+  const addCases = [
+    { given: "a container VPN on", when: "another container is added", then: "only free containers are offered and it is sent", type: "Container",
+      fill: () => {
+        const pick = screen.getByLabelText("Container") as HTMLSelectElement
+        expect([...pick.options].map((o) => o.value)).toEqual(["", "wg-office", "vpn-host"])
+        fireEvent.change(pick, { target: { value: "wg-office" } })
+        expect(screen.queryByTestId("vpn-note")).toBeNull()
+        fireEvent.change(screen.getByLabelText("Docker network"), { target: { value: "vpn" } })
+      },
+      want: { id: "", backend: "container", container: "wg-office", network: "vpn", enabled: true, killSwitch: true, wireGuard: "" } },
+    { given: "a container VPN on", when: "one on the server's network is added", then: "it says the other turns off", type: "Container",
+      fill: () => {
+        fireEvent.change(screen.getByLabelText("Container"), { target: { value: "vpn-host" } })
+        expect(screen.getByTestId("vpn-note").textContent).toContain("Turned off when you apply: gluetun")
+      },
+      want: { backend: "container", container: "vpn-host", network: "" } },
+    { given: "a container VPN on", when: "a WireGuard config is added", then: "its text and name are sent", type: "WireGuard config",
+      fill: () => {
+        expect((screen.getByText("Apply") as HTMLButtonElement).disabled).toBe(true)
+        fireEvent.change(screen.getByLabelText("Provider config (.conf)"), { target: { value: "[Interface]" } })
+        fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Travel" } })
+        expect(screen.getByTestId("vpn-note").textContent).toContain("Turned off when you apply: gluetun")
+      },
+      want: { id: "", name: "Travel", backend: "wireguard", container: "", wireGuard: "[Interface]" } },
+  ]
+  it.each(addCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ type, fill, want }) => {
+    getGateway.mockResolvedValue({ ...several, vpnContainers: containers })
+    setVpn.mockResolvedValue(several)
     render(<NetworkPage />)
-    fireEvent.click(await screen.findByText("Set up VPN"))
-    expect(await screen.findByTestId("gluetun-fields")).toBeTruthy()
+    fireEvent.click(await screen.findByText("Add VPN"))
+    expect(screen.queryByText("Apply")).toBeNull() // the type comes first
+    fireEvent.click(await screen.findByRole("button", { name: type }))
+    fill()
     fireEvent.click(screen.getByText("Apply"))
     await waitFor(() => expect(setVpn).toHaveBeenCalled())
-    expect(setVpn.mock.calls[0][0]).toMatchObject({ backend: "gluetun", container: "gluetun", enabled: true, killSwitch: true, wireGuard: "" })
+    expect(setVpn.mock.calls[0][0]).toMatchObject(want)
   })
 
   const dhcpWan: GatewayData = {

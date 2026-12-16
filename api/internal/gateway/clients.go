@@ -60,7 +60,7 @@ func pendingMoves(list []types.GatewayClient, expires map[string]int64, leaseMin
 			continue
 		}
 		f, o := &list[fixed], list[old]
-		f.CurrentIP, f.Lease, f.Reachable, f.Via = o.IP, o.Lease, o.Reachable, o.Via
+		f.CurrentIP, f.Lease, f.Reachable, f.Via, f.Vpn = o.IP, o.Lease, o.Reachable, o.Via, o.Vpn
 		if f.Hostname == "" {
 			f.Hostname = o.Hostname
 		}
@@ -101,7 +101,7 @@ func (s *Service) SetReservations(ctx context.Context, rs []types.DhcpReservatio
 		}
 		lan := *c.Lan
 		lan.Reservations = append([]types.DhcpReservation{}, rs...)
-		n, err := normalizeLan(lan, v, mgmt, s.d.NetDir, c.Vpn, s.d.HasDnsmasq(), lanIface(*c))
+		n, err := normalizeLan(lan, v, mgmt, s.d.NetDir, c.Vpns, s.d.HasDnsmasq(), lanIface(*c))
 		if err != nil {
 			return "", err
 		}
@@ -135,7 +135,7 @@ func (s *Service) ForgetClient(ctx context.Context, ip, mgmt string) (types.Gate
 // the address that answers now; the rest are forgotten like ForgetClient.
 func (s *Service) CleanClients(ctx context.Context, mgmt string) (types.GatewayData, error) {
 	return s.clientEdit(ctx, mgmt, func(lan types.LanConfig) ([]string, error) {
-		return duplicateClients(s.clients(ctx, lan, false)), nil
+		return duplicateClients(s.clients(ctx, lan)), nil
 	})
 }
 

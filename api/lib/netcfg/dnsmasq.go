@@ -1,6 +1,6 @@
 // lib/netcfg/dnsmasq.go - the dnsmasq DHCP/DNS server Cortex runs on the LAN
 // as its own systemd unit, the NAT rules for the WAN, and the rules that let
-// a Gluetun container route LAN clients into its tunnel.
+// a VPN container route LAN clients into its tunnel.
 package netcfg
 
 import (
@@ -199,7 +199,7 @@ func maskOf(bits int) string {
 }
 
 // NatRules are the nat POSTROUTING rules: LAN traffic leaving through each
-// interface in outs (the WAN, and the Gluetun bridge) takes that interface's
+// interface in outs (the WAN, and each VPN) takes that interface's
 // address.
 func NatRules(subnet netip.Prefix, outs ...string) [][]string {
 	var r [][]string
@@ -233,36 +233,44 @@ func StaleChainRules(listing, chain string, keep [][]string) [][]string {
 	return del
 }
 
-// GluetunRule is one rule inside the Gluetun container: table, chain, spec.
-type GluetunRule struct {
+// TunnelRule is one rule inside a VPN container: table, chain, spec. First
+// puts it at the top of its chain.
+type TunnelRule struct {
 	Table, Chain string
 	Spec         []string
+	First        bool
 }
 
-// GluetunRules let the container route what the host sends it (masqueraded
+// TunnelRules let a VPN container route what the host sends it (masqueraded
 // to the host's address on that bridge, hostAddr) into its tunnel, and the
 // replies back. Gluetun's FORWARD policy is DROP and it masquerades nothing
-// by default.
-func GluetunRules(hostAddr netip.Addr) []GluetunRule {
+// by default. A container that forwards everything would send the same
+// traffic out of its own network while the tunnel is down, so anything but
+// the tunnel is dropped.
+func TunnelRules(hostAddr netip.Addr, tunnel string) []TunnelRule {
 	h := hostAddr.String() + "/32"
-	return []GluetunRule{
-		{"filter", "FORWARD", []string{"-s", h, "-o", "tun0", "-j", "ACCEPT"}},
-		{"filter", "FORWARD", []string{"-d", h, "-i", "tun0", "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"}},
-		{"nat", "POSTROUTING", []string{"-s", h, "-o", "tun0", "-j", "MASQUERADE"}},
+	return []TunnelRule{
+		{"filter", "FORWARD", []string{"-s", h, "!", "-o", tunnel, "-j", "DROP"}, true},
+		{"filter", "FORWARD", []string{"-s", h, "-o", tunnel, "-j", "ACCEPT"}, false},
+		{"filter", "FORWARD", []string{"-d", h, "-i", tunnel, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"}, false},
+		{"nat", "POSTROUTING", []string{"-s", h, "-o", tunnel, "-j", "MASQUERADE"}, false},
 	}
 }
 
 // GluetunPostRules is the same as Gluetun's post-rules file, which Gluetun
 // replays after every firewall rebuild when it is mounted at
 // /iptables/post-rules.txt.
-func GluetunPostRules(hostAddr netip.Addr) string {
+func GluetunPostRules(hostAddr netip.Addr, tunnel string) string {
 	var b strings.Builder
-	for _, r := range GluetunRules(hostAddr) {
-		t := ""
+	for _, r := range TunnelRules(hostAddr, tunnel) {
+		t, op := "", "-A"
 		if r.Table != "filter" {
 			t = "-t " + r.Table + " "
 		}
-		fmt.Fprintf(&b, "iptables %s-A %s %s\n", t, r.Chain, strings.Join(r.Spec, " "))
+		if r.First {
+			op = "-I"
+		}
+		fmt.Fprintf(&b, "iptables %s%s %s %s\n", t, op, r.Chain, strings.Join(r.Spec, " "))
 	}
 	return b.String()
 }

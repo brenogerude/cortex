@@ -1,6 +1,6 @@
 // Pure helpers for the Network page. The server validates everything again;
 // these only pick sensible defaults and words.
-import type { GatewayData, LanConfig, MdnsInfo, NetBus, NetLink } from "./types"
+import { ViaWan, type GatewayData, type LanConfig, type MdnsInfo, type NetBus, type NetLink, type VpnInfo } from "./types"
 
 // ipv4ToInt / overlaps work on "a.b.c.d/n" strings.
 function ipv4ToInt(ip: string): number | null {
@@ -95,4 +95,39 @@ export function busSlowerText(b: NetBus): string {
   if (!b.slower) return ""
   if (b.bus === "USB") return `This USB 3 adapter runs at ${b.standard}. Plug it into a USB 3 port, without a USB 2 hub or cable in between.`
   return `The card supports ${b.max} but runs at ${b.standard}. Move it to a faster slot to get its full bandwidth.`
+}
+
+// SELECT_CLASS dresses a native select like the other fields.
+export const SELECT_CLASS =
+  "h-9 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+
+// vpnState is one VPN's state as a phrase, with its badge tone.
+export function vpnState(v: VpnInfo): { tone: "ok" | "bad" | "idle"; label: string } {
+  if (!v.enabled) return { tone: "idle", label: "Off" }
+  if (v.container && !v.container.running) return { tone: "bad", label: "Stopped" }
+  return v.linkUp ? { tone: "ok", label: "Connected" } : { tone: "bad", label: "No tunnel" }
+}
+
+// turnsOff are the VPNs that turning on this one turns off: one that runs
+// alone (a WireGuard config, a container on the host's network) is never on
+// beside another.
+export function turnsOff(d: GatewayData, id: string, exclusive: boolean): VpnInfo[] {
+  return d.vpns.filter((v) => v.enabled && v.id !== id && (exclusive || v.exclusive))
+}
+
+// exitOf is the VPN a LAN device goes out by, undefined for the WAN: its own
+// route, or the whole LAN's while it has none or its VPN is off.
+export function exitOf(d: GatewayData, address: string): VpnInfo | undefined {
+  const on = (id: string) => d.vpns.find((v) => v.id === id && v.enabled)
+  const own = d.policies.find((p) => p.address === address)?.vpn
+  return own === ViaWan ? undefined : (own && on(own)) || on(d.lanVpn)
+}
+
+// routeChoices are the routes a device can be given, "" first: what the rest
+// of the LAN does.
+export function routeChoices(d: GatewayData, own = ""): { value: string; label: string }[] {
+  const lan = d.vpns.find((v) => v.id === d.lanVpn)
+  const out = [{ value: "", label: lan ? `As the LAN (${lan.name})` : "WAN" }]
+  if (lan || own === ViaWan) out.push({ value: ViaWan, label: "Always WAN" })
+  return [...out, ...d.vpns.map((v) => ({ value: v.id, label: v.enabled ? v.name : `${v.name} (off)` }))]
 }

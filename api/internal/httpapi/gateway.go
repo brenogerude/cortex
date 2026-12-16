@@ -25,7 +25,7 @@ type GatewayService interface {
 	SetLan(ctx context.Context, lan *types.LanConfig, mgmt string) (types.GatewayData, error)
 	DnsServers(ctx context.Context) types.DnsServers
 	SetVpn(ctx context.Context, r types.VpnRequest, mgmt string) (types.GatewayData, error)
-	SetPolicies(ctx context.Context, ps []types.VpnPolicy, mgmt string) (types.GatewayData, error)
+	SetPolicies(ctx context.Context, r types.PoliciesRequest, mgmt string) (types.GatewayData, error)
 	SetReservations(ctx context.Context, rs []types.DhcpReservation, mgmt string) (types.GatewayData, error)
 	ForgetClient(ctx context.Context, ip, mgmt string) (types.GatewayData, error)
 	CleanClients(ctx context.Context, mgmt string) (types.GatewayData, error)
@@ -114,7 +114,7 @@ func registerGateway(api *gin.RouterGroup, h *handlers) {
 	api.PUT("/gateway/policies", func(c *gin.Context) {
 		var r types.PoliciesRequest
 		if bind(c, &r) {
-			v, err := g.SetPolicies(c.Request.Context(), r.Policies, localIP(c))
+			v, err := g.SetPolicies(c.Request.Context(), r, localIP(c))
 			respondGateway(c, v, err)
 		}
 	})

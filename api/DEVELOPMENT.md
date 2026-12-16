@@ -50,7 +50,7 @@ api/                 module cortex/api (this)
     unit files under `<storage>/mock-units`;
   - ip, networkctl, iptables and usb_modeswitch (`gateway.FakeHost`), files
     under `<storage>/mock-net`, with a USB adapter starting in CD-ROM mode, a
-    Gluetun container on two networks and a fake upstream DHCP server;
+    few VPN containers (Gluetun on two networks, running) and a fake upstream DHCP server;
   - dpkg-query and apt-get (`sysdeps.FakeApt`), output paced at 250 ms a
     line;
   - Docker (`docker.Fake`), an in-memory engine with two stacks and a

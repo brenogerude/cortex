@@ -152,17 +152,19 @@ export function route(m: TopoModel, cols: Col[], box: (id: string) => Box | unde
     }
   }
 
-  // Tunnels: round the nearest outer edge of the board into the internet.
-  for (const t of m.tunnels) {
-    const T = box(ids.tunnel(t.id))
-    if (!T || !g) continue
-    const left = T.l + T.w / 2 < g.l, x = left ? T.l - 28 : T.r + 28, y0 = T.t + 34, gy = g.t + g.h / 2
+  // Tunnels: round the nearest outer edge of the board into the internet,
+  // each in a lane of its own (a lower card outside the one above it).
+  m.tunnels.forEach((t, i) => {
+    const T = box(ids.tunnel(t.id)), n = m.tunnels.length
+    if (!T || !g) return
+    const left = T.l + T.w / 2 < g.l, x = left ? T.l - 28 - 14 * i : T.r + 28 + 14 * i, y0 = T.t + 34
+    const gy = g.t + g.h / 2 + ((n - 1) / 2 - i) * Math.min(14, 40 / n)
     const pts: Pt[] = [[left ? T.l : T.r, y0], [x, y0], [x, gy], [left ? g.l : g.r, gy]]
     const kind = t.up ? "vpn" : "down"
     lines.push({ id: `tunnel:${t.id}`, pts, kind, bps: t.up ? t.bps : 0, both: true, tube: t.up })
-    labels.push({ id: `tunnel:${t.id}`, at: [(x + (left ? g.l : g.r)) / 2, gy], side: "above", kind,
-      text: t.endpoint ? `tunnel to ${t.endpoint}` : "tunnel", dim: t.up ? `encrypted, out by ${t.out}` : "down" })
-  }
+    labels.push({ id: `tunnel:${t.id}`, at: [x + (((left ? g.l : g.r) - x) * (n - i)) / (n + 1), gy], side: "above", kind,
+      text: n > 1 ? t.name : t.endpoint ? `tunnel to ${t.endpoint}` : "tunnel", dim: !t.up ? "down" : n > 1 ? "" : `encrypted, out by ${t.out}` })
+  })
 
   // Daemons: a unix socket into their machine's core, and a dotted line to
   // everything they manage.
@@ -190,10 +192,11 @@ export function route(m: TopoModel, cols: Col[], box: (id: string) => Box | unde
         const T = box(peri.has(ref) ? ids.periph(ref) : ids.tunnel(ref))
         if (!T) continue
         const x = D.l + D.w / 2
-        if (T.l < x && T.r > x) { // right under the daemon
-          const pts2: Pt[] = [[x, D.b], [x, T.t]]
+        if (T.l < x && T.r > x) { // right under the daemon, or under the tunnel above
+          const above = d.manages.filter((r) => r.startsWith("vpn:")).map((r) => box(ids.tunnel(r))).filter((b): b is Box => !!b && b.b < T.t)
+          const pts2: Pt[] = [[x, Math.max(D.b, ...above.map((b) => b.b))], [x, T.t]]
           lines.push({ id, pts: pts2, kind: "manage", bps: 0, both: false })
-          labels.push({ id, at: pointAt(pts2, 0.5), side: "right", kind: "manage", text: "manages" })
+          if (!above.length) labels.push({ id, at: pointAt(pts2, 0.5), side: "right", kind: "manage", text: "manages" })
         } else { // through the gap, into its side
           const y0 = D.b - 14 - 10 * lane, xg = gx - dir * (10 + 10 * lane), yIn = T.t + 26 + 10 * lane
           lines.push({ id, pts: [[De, y0], [xg, y0], [xg, yIn], [dir > 0 ? T.l : T.r, yIn]], kind: "manage", bps: 0, both: false })
@@ -221,13 +224,17 @@ export function route(m: TopoModel, cols: Col[], box: (id: string) => Box | unde
     }
   }
 
-  // Policy route: the tunnel to the LAN whose devices it carries, level.
-  for (const t of m.tunnels) for (const l of m.lans) {
-    const n = l.devices.filter((d) => d.exit === "vpn")
+  // Policy route: the tunnel to the LAN whose devices it carries, level, or
+  // up the gap between them when its card sits lower.
+  for (const l of m.lans) for (const [i, t] of m.tunnels.filter((v) => l.devices.some((d) => d.tunnel === v.id)).entries()) {
+    const n = l.devices.filter((d) => d.tunnel === t.id)
     const T = box(ids.tunnel(t.id)), A = lanAnchor(l.on)
     if (!n.length || !T || !A) continue
     const left = T.r < A.l, y = Math.max(T.t, A.t) + 0.65 * Math.min(T.h, A.h)
-    lines.push({ id: `policy:${t.id}:${l.id}`, pts: [[left ? A.l : A.r, y], [left ? T.r : T.l, y]], kind: t.up ? "vpn" : "down",
+    const ax = left ? A.l : A.r, tx = left ? T.r : T.l, ya = Math.min(A.b - 8, A.t + 0.65 * A.h + 12 * i)
+    const xg = (ax + tx) / 2 + (left ? 8 : -8) * i
+    const pts: Pt[] = T.t < A.b ? [[ax, y], [tx, y]] : [[ax, ya], [xg, ya], [xg, T.t + 0.65 * T.h], [tx, T.t + 0.65 * T.h]]
+    lines.push({ id: `policy:${t.id}:${l.id}`, pts, kind: t.up ? "vpn" : "down",
       bps: n.reduce((s, d) => s + d.bps, 0), both: false })
   }
 

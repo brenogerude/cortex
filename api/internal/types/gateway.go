@@ -164,55 +164,78 @@ type DnsServer struct {
 	Problem   string `json:"problem"`
 }
 
-// VpnPolicy sends one LAN client through the tunnel. Address is an IPv4 on
-// the LAN.
+// ViaWan is VpnPolicy.Vpn of a device kept on the WAN while the rest of the
+// LAN goes through a VPN.
+const ViaWan = "wan"
+
+// VpnPolicy gives one LAN device a route of its own, whatever the rest of the
+// LAN does. Address is an IPv4 on the LAN; Vpn is a VPN's id or ViaWan. While
+// that VPN is off the device follows the LAN.
 type VpnPolicy struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
-	Enabled bool   `json:"enabled"`
+	Vpn     string `json:"vpn"`
 }
 
-// VpnInfo is the tunnel as the page shows it; the private key never leaves
-// the server.
+// VpnInfo is one VPN as the page shows it; the private key never leaves the
+// server.
 //
-// Backend is "wireguard" (a tunnel Cortex runs itself) or "gluetun" (an
-// existing Gluetun container routed to over its Docker network). For Gluetun,
-// Gluetun says what the host found: the container's address and bridge, and
-// whether the container forwards LAN traffic into its tunnel.
+// Backend is "wireguard" (a tunnel Cortex runs itself from a pasted config)
+// or "container" (a container that holds the tunnel, routed to over its
+// Docker network). Exclusive: it cannot be on together with another VPN (a
+// WireGuard config, or a container on the host's network).
 type VpnInfo struct {
-	Backend    string       `json:"backend"`
-	Gluetun    *GluetunInfo `json:"gluetun,omitempty"`
-	Containers []string     `json:"containers"` // Gluetun containers found on the host
-	Configured bool         `json:"configured"`
-	Enabled    bool         `json:"enabled"`
-	KillSwitch bool         `json:"killSwitch"`
-	Address    string       `json:"address"`
-	Endpoint   string       `json:"endpoint"`
-	PublicKey  string       `json:"publicKey"`
-	LinkUp     bool         `json:"linkUp"`
-	RxBytes    uint64       `json:"rxBytes"`
-	TxBytes    uint64       `json:"txBytes"`
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	Backend    string            `json:"backend"`
+	Container  *VpnContainerInfo `json:"container,omitempty"`
+	Exclusive  bool              `json:"exclusive"`
+	Enabled    bool              `json:"enabled"`
+	KillSwitch bool              `json:"killSwitch"`
+	Address    string            `json:"address"`
+	Endpoint   string            `json:"endpoint"`
+	PublicKey  string            `json:"publicKey"`
+	LinkUp     bool              `json:"linkUp"`
+	RxBytes    uint64            `json:"rxBytes"`
+	TxBytes    uint64            `json:"txBytes"`
 }
 
-// GluetunInfo is the Gluetun container the VPN clients are routed through.
-// Networks are the Docker networks it is on; Network is the one used.
-// ForwardReady means its firewall forwards and masquerades LAN traffic into
-// tun0. PostRules is the iptables text that makes that survive a restart.
-type GluetunInfo struct {
-	Container    string   `json:"container"`
+// VpnContainerInfo is the container LAN devices are routed through.
+// Networks are the Docker networks it is on; Network is the one used. Host:
+// it uses the host's network, so its tunnel is an interface of the server.
+// Tunnel is the interface its internet traffic leaves by, "" while it is
+// down. ForwardReady means it forwards and masquerades LAN traffic into the
+// tunnel. Followers are the running containers that use its network: they
+// stop and start with it. PostRules (Gluetun only) is the iptables text that
+// makes the forwarding survive a restart.
+type VpnContainerInfo struct {
+	Name         string   `json:"name"`
+	Found        bool     `json:"found"`
 	Running      bool     `json:"running"`
 	Health       string   `json:"health"`
+	Host         bool     `json:"host"`
 	Network      string   `json:"network"`
 	Networks     []string `json:"networks"`
 	Address      string   `json:"address"`
 	Bridge       string   `json:"bridge"`
-	TunnelUp     bool     `json:"tunnelUp"`
+	Tunnel       string   `json:"tunnel"`
 	ForwardReady bool     `json:"forwardReady"`
+	Followers    []string `json:"followers"`
 	PostRules    string   `json:"postRules"`
 }
 
+// VpnContainer is a container a new VPN can use.
+type VpnContainer struct {
+	Name     string   `json:"name"`
+	Image    string   `json:"image"`
+	Running  bool     `json:"running"`
+	Host     bool     `json:"host"`
+	Networks []string `json:"networks"`
+}
+
 // GatewayClient is a device on the LAN: from a DHCP lease, a reservation or
-// the neighbour table. Via is "vpn" when a policy sends it through the tunnel.
+// the neighbour table. Via is "vpn" when its internet traffic goes through a
+// VPN (Vpn is which), by its own route or the whole LAN's, else "wan".
 // UpBps (bytes/s the device sends) and DownBps (bytes/s it receives) are its
 // traffic forwarded through the router, from Cortex's nftables counters; 0
 // when unknown.
@@ -224,6 +247,7 @@ type GatewayClient struct {
 	Reserved  bool   `json:"reserved"`
 	Reachable bool   `json:"reachable"`
 	Via       string `json:"via"`
+	Vpn       string `json:"vpn,omitempty"`
 	// CurrentIP: a fixed address (IP) the device has not taken yet: it
 	// still holds this one, until its next renewal. Empty: none pending.
 	CurrentIP string `json:"currentIp,omitempty"`
@@ -252,7 +276,9 @@ type GatewayData struct {
 	DefaultGateway string          `json:"defaultGateway"`
 	WanIface       string          `json:"wanIface"`
 	Lan            *LanConfig      `json:"lan"`
-	Vpn            VpnInfo         `json:"vpn"`
+	Vpns           []VpnInfo       `json:"vpns"`
+	VpnContainers  []VpnContainer  `json:"vpnContainers"`
+	LanVpn         string          `json:"lanVpn"` // the VPN the whole LAN goes through; "": the WAN
 	Policies       []VpnPolicy     `json:"policies"`
 	Clients        []GatewayClient `json:"clients"`
 	UsbIssues      []UsbNicIssue   `json:"usbIssues"`
@@ -271,10 +297,14 @@ type LanRequest struct {
 	Lan *LanConfig `json:"lan"`
 }
 
-// VpnRequest is PUT /api/gateway/vpn. WireGuard is a pasted wg-quick config;
-// empty keeps the stored one.
-// Backend "gluetun" names Container and Network instead of a config.
+// VpnRequest is PUT /api/gateway/vpn: add a VPN (no ID), change one or
+// remove it. Backend "container" names Container and Network ("" picks one);
+// "wireguard" takes a pasted wg-quick config, empty keeps the stored one.
+// Turning a container VPN on starts its container, off stops it; a VPN that
+// cannot run beside another turns the others off.
 type VpnRequest struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
 	Backend    string `json:"backend"`
 	Container  string `json:"container"`
 	Network    string `json:"network"`
@@ -284,8 +314,10 @@ type VpnRequest struct {
 	Remove     bool   `json:"remove"`
 }
 
-// PoliciesRequest is PUT /api/gateway/policies.
+// PoliciesRequest is PUT /api/gateway/policies: the VPN of the whole LAN ("":
+// the WAN) and the devices with a route of their own, the whole list.
 type PoliciesRequest struct {
+	LanVpn   string      `json:"lanVpn"`
 	Policies []VpnPolicy `json:"policies"`
 }
 

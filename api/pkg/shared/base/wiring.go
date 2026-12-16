@@ -692,8 +692,8 @@ func newSystem(storage, unit string) (*services.Service, *scheduler.Service) {
 // key) lives in <storage>/gateway.json, 0600. SYSTEM_MOCK=1 (dev only) swaps
 // ip, networkctl, iptables, systemctl, docker and usb_modeswitch for a fake
 // host whose files (dnsmasq's and avahi's too) go under <storage>/mock-net,
-// starting with the USB adapter in CD-ROM mode and a Gluetun container on two
-// networks.
+// starting with the USB adapter in CD-ROM mode and a few VPN containers
+// (Gluetun running, others stopped, one on the host's network).
 // yield (host-only) reports a network daemon on this host running the router.
 func newGateway(storage string, hostOnly bool, yield func() bool, onSave func()) *gateway.Service {
 	state := filepath.Join(storage, "gateway.json")

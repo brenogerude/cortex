@@ -13,9 +13,9 @@ const move = (over: Partial<Move>): Move => ({
 
 describe("what happens to a mount", () => {
   it.each([
-    { given: "a folder", m: mount("/d"), want: ["copy", "path"], off: false },
+    { given: "a folder", m: mount("/d"), want: ["copy", "path", "leave"], off: false },
     { given: "a volume", m: mount("tv_db", { volume: "tv_db" }), want: ["copy", "empty"], off: false },
-    { given: "a folder that is not there", m: mount("/d", { missing: true }), want: ["copy", "path"], off: true },
+    { given: "a folder that is not there", m: mount("/d", { missing: true }), want: ["copy", "path", "leave"], off: true },
     { given: "a network volume", m: mount("nas", { volume: "nas", noCopy: "On another server" }), want: ["copy", "empty"], off: true },
   ])("GIVEN $given: WHEN asked -> THEN the answers fit it, and a copy only where it can be", ({ m, want, off }) => {
     expect(hows(m).map((h) => h.how)).toEqual(want)

@@ -26,7 +26,7 @@ const port = (over: Partial<MovePort> = {}): MovePort => ({ service: "jelly", pu
 const machines = [{ name: "old", host: "thinkcentre", online: true }, { name: "new", host: "opi5", online: true }]
 const none: Moves = { moves: [], machines }
 const source: MoveSource = {
-  name: "tv", compose: "services: {}\n", env: "URL=http://10.0.0.1:8096\n", from: "file", containers: ["jelly"], names: ["jelly"],
+  name: "tv", compose: "services: {}\n", env: "URL=http://10.0.0.1:8096\n", from: "file", containers: ["jelly"], services: [{ name: "jelly", containers: ["jelly"], moves: true }], names: ["jelly"],
   mounts: [
     { source: "/mnt/a/media", services: ["jelly"], targets: ["/media"] },
     { source: "tv_db", volume: "tv_db", services: ["jelly"], targets: ["/db"] },
@@ -187,7 +187,53 @@ describe("moving a stack", () => {
     fireEvent.click(await screen.findByLabelText("Show details of stack tv"))
     fireEvent.click(within(screen.getByTestId("stack-sheet")).getByLabelText("Show details of jelly"))
     fireEvent.click(await screen.findByLabelText("Move jelly to another machine"))
-    await waitFor(() => expect(api.lookMove.mock.calls[0][0].what).toEqual({ stack: "tv", service: "jelly" }))
+    await waitFor(() => expect(api.lookMove.mock.calls[0][0].what).toEqual({ stack: "tv", service: ["jelly"] }))
+  })
+
+  it("GIVEN an answer: WHEN clicked again -> THEN it is taken back, and not copying is an answer too", async () => {
+    const f = await form()
+    const row = within(await f.findByLabelText("What happens to /mnt/a/media"))
+    fireEvent.click(row.getByText("Copy the files"))
+    expect(f.getByText("1 of 2 still needs an answer.")).toBeTruthy()
+    fireEvent.click(row.getByText("Copy the files"))
+    expect(f.getByText("2 of 2 still need an answer.")).toBeTruthy()
+    expect(row.queryByRole("radio", { checked: true })).toBeNull()
+    fireEvent.click(row.getByText("Do not copy"))
+    expect(f.queryByLabelText("New path of /mnt/a/media")).toBeNull()
+    await settled()
+    expect(lastCheck().choices[0]).toMatchObject({ how: "path", path: "/mnt/a/media" })
+  })
+
+  it("GIVEN a stack of two: WHEN one is left out -> THEN only the other's files are asked about, and answers are kept", async () => {
+    const two = (moves: boolean) => [{ name: "jelly", containers: ["jelly"], moves: true }, { name: "vpn", containers: ["gluetun"], moves }]
+    const own = { source: "/mnt/a/vpn", services: ["vpn"], targets: ["/vpn"] }
+    api.lookMove.mockImplementation((p: MovePlan) => Promise.resolve(p.what.service ? { ...source, compose: "some", services: two(false) } : { ...source, services: two(true), mounts: [...source.mounts, own] }))
+    const f = await form()
+    expect(await f.findAllByTestId("move-mount")).toHaveLength(3)
+    fireEvent.click(within(f.getByLabelText("What happens to tv_db")).getByText("Start empty"))
+    fireEvent.click(f.getByRole("checkbox", { name: "Move vpn" }))
+    await waitFor(() => expect(f.getAllByTestId("move-mount")).toHaveLength(2))
+    expect(f.getByText("1 of 2 still needs an answer.")).toBeTruthy()
+    expect(f.getByText("Stays on thinkcentre")).toBeTruthy()
+    expect((f.getByRole("checkbox", { name: "Move jelly" }) as HTMLInputElement).disabled).toBe(true)
+    await settled()
+    expect(lastCheck()).toMatchObject({ what: { stack: "tv", service: ["jelly"] }, compose: "some" })
+    fireEvent.click(f.getByRole("checkbox", { name: "Move vpn" }))
+    await waitFor(() => expect(f.getAllByTestId("move-mount")).toHaveLength(3))
+    await settled()
+    expect(lastCheck().what.service).toBeUndefined()
+  })
+
+  it("GIVEN a service that cannot go alone: WHEN it says so -> THEN the form stays, and only the start waits", async () => {
+    api.lookMove.mockResolvedValue({ ...source, services: [{ name: "dl", containers: ["dl"], moves: true }, { name: "vpn", containers: ["vpn"], moves: false }], notes: [{ service: "dl", text: "uses the network of vpn", stop: true }] })
+    const f = await form()
+    expect(await f.findByRole("checkbox", { name: "Move vpn" })).toBeTruthy()
+    expect(f.getAllByTestId("move-mount")).toHaveLength(2)
+    expect(f.getByText("Edit compose.yaml")).toBeTruthy()
+    fireEvent.click(f.getByText("Copy nothing"))
+    await settled()
+    expect(f.getByTestId("move-summary").textContent).toBe("Solve what is in red first.")
+    expect((f.getByText("Start the move").closest("button") as HTMLButtonElement).disabled).toBe(true)
   })
 
   it.each([

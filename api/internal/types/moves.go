@@ -1,12 +1,22 @@
 // internal/types/moves.go - moving a stack from one machine to another.
 package types
 
-// MoveWhat names what moves: a whole stack, one Service of it, or (Stack
-// empty) a container in no stack, by id.
+// MoveWhat names what moves: a stack, or (Stack empty) a container in no
+// stack, by id.
 type MoveWhat struct {
-	Stack     string `json:"stack,omitempty"`
-	Service   string `json:"service,omitempty"`
-	Container string `json:"container,omitempty"`
+	Stack string `json:"stack,omitempty"`
+	// Services are those that move; none: all of them. An older Cortex has
+	// one name under this key, so it refuses a list instead of taking the
+	// whole stack.
+	Services  []string `json:"service,omitempty"`
+	Container string   `json:"container,omitempty"`
+}
+
+// MoveService is a service of the stack. Moves: it goes to the other machine.
+type MoveService struct {
+	Name       string   `json:"name"`
+	Containers []string `json:"containers"`
+	Moves      bool     `json:"moves"`
 }
 
 // MoveSource is what a move starts from, as the machine that has it says.
@@ -17,8 +27,11 @@ type MoveSource struct {
 	// From says where the files are from: cortex, files or containers.
 	From string `json:"from"`
 	// Containers are stopped for the move.
-	Containers []string    `json:"containers"`
-	Mounts     []MoveMount `json:"mounts"`
+	Containers []string `json:"containers"`
+	// Services is every service of the stack; empty for a lone container.
+	// The rest is only about those that move.
+	Services []MoveService `json:"services"`
+	Mounts   []MoveMount   `json:"mounts"`
 	// Ports are those the stack opens, set to stay as they are.
 	Ports []MovePort `json:"ports"`
 	// HostNetwork: part of it opens ports of the server that Docker does

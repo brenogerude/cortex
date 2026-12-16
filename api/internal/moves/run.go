@@ -2,6 +2,7 @@
 package moves
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -175,7 +176,7 @@ func (s *Service) step(ctx context.Context, m *move, step string) error {
 			m.State = "switching"
 			if m.DownAt == "" {
 				m.DownAt = now()
-				s.sayLocked(m, "Stopping %s on %s", m.Source, m.FromHost)
+				s.sayLocked(m, "Stopping %s on %s", cmp.Or(strings.Join(m.What.Services, ", "), m.Source), m.FromHost)
 			}
 		})
 		return s.ask(ctx, m.From, "POST", "/leave", types.MoveStop{ID: m.ID, What: m.What, To: m.ToHost, Confirm: m.Confirm, Clean: clean}, nil)

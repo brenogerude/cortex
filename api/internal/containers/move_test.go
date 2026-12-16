@@ -4,14 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"cortex/api/internal/types"
+	"cortex/api/lib/detach"
 )
 
 func TestMain(m *testing.M) {
@@ -44,7 +48,7 @@ func TestWithPaths(t *testing.T) {
 	}
 }
 
-func TestOneServiceText(t *testing.T) {
+func TestSomeServicesText(t *testing.T) {
 	const stack = `name: app
 # all of it
 services:
@@ -54,38 +58,175 @@ services:
       - db
       - cache
 
-  db:
+  db: &db
     image: db
     volumes:
     - data:/db
   cache:
+    # small
     image: cache
+    profiles:
+      - extra
 volumes:
   data:
 `
-	for _, tc := range []struct{ given, service, left, gone string }{
-		{"a service others wait for", "db", "name: app\n# all of it\nservices:\n  web: # the page\n    image: web\n    depends_on:\n      - cache\n\n  cache:\n    image: cache\nvolumes:\n  data:\n",
-			"name: app\n# all of it\nservices:\n\n  db:\n    image: db\n    volumes:\n    - data:/db\nvolumes:\n  data:\n"},
-		{"a service that waits for others", "web", "name: app\n# all of it\nservices:\n\n  db:\n    image: db\n    volumes:\n    - data:/db\n  cache:\n    image: cache\nvolumes:\n  data:\n",
-			"name: app\n# all of it\nservices:\n  web: # the page\n    image: web\n\nvolumes:\n  data:\n"},
-	} {
-		t.Run("GIVEN "+tc.given+": WHEN it moves alone -> THEN both files hold their part", func(t *testing.T) {
-			gone, _, err := onlyService(stack, tc.service)
-			if err != nil || gone != tc.gone {
-				t.Errorf("moved: %v\n%s", err, gone)
+	const off = "    profiles: [\"not-here\"] # it stayed on the other machine\n"
+	without := func(text string, parts ...string) string {
+		for _, p := range parts {
+			if !strings.Contains(text, p) {
+				t.Fatalf("no %q", p)
 			}
-			left, err := withoutService(stack, tc.service)
-			if err != nil || left != tc.left {
-				t.Errorf("left: %v\n%s", err, left)
+			text = strings.Replace(text, p, "", 1)
+		}
+		return text
+	}
+	const web, db, cache = "  web: # the page\n    image: web\n    depends_on:\n      - db\n      - cache\n", "  db: &db\n    image: db\n    volumes:\n    - data:/db\n", "  cache:\n    # small\n    image: cache\n    profiles:\n      - extra\n"
+	offIn := func(text, head string) string { return strings.Replace(text, head, head+off, 1) }
+	noExtra := without(stack, "    profiles:\n      - extra\n")
+	for _, tc := range []struct {
+		given      string
+		move       []string
+		gone, left string
+	}{
+		{"one others wait for", []string{"db"}, offIn(strings.Replace(noExtra, "    # small\n", "    # small\n"+off, 1), "  web: # the page\n"),
+			without(stack, db, "      - db\n")},
+		{"one that waits for the others", []string{"web"}, offIn(strings.Replace(without(noExtra, "    depends_on:\n      - db\n      - cache\n"), "    # small\n", "    # small\n"+off, 1), "  db: &db\n"),
+			without(stack, web)},
+		{"two of them", []string{"web", "db"}, strings.Replace(without(noExtra, "      - cache\n"), "    # small\n", "    # small\n"+off, 1),
+			without(stack, web, db)},
+	} {
+		t.Run("GIVEN "+tc.given+": WHEN moved without the rest -> THEN the new file is whole with the rest off, and the old one has only the rest", func(t *testing.T) {
+			gone, _, err := onlyServices(stack, []string{"cache", "db", "web"}, tc.move)
+			if err != nil || gone != tc.gone {
+				t.Errorf("moved: %v\n%s\nwant\n%s", err, gone, tc.gone)
+			}
+			left := stack
+			for _, n := range tc.move {
+				if left, err = withoutService(left, n); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if left != tc.left {
+				t.Errorf("left:\n%s\nwant\n%s", left, tc.left)
 			}
 		})
 	}
-	tied := "services:\n  vpn:\n    image: v\n  dl:\n    image: d\n    network_mode: service:vpn\n"
-	for _, n := range []string{"vpn", "dl"} {
-		_, notes, _ := onlyService(tied, n)
-		if !slices.ContainsFunc(notes, func(n types.StackNote) bool { return n.Stop }) {
-			t.Errorf("%s may leave what it shares a network with", n)
+	one, _, err := onlyServices("services:\n  a:\n    image: a\n    depends_on: [b, c]\n  b:\n    image: b\n  c:\n    image: c\n", []string{"a", "b", "c"}, []string{"a", "b"})
+	if want := "services:\n  a:\n    image: a\n    depends_on:\n      - b\n  b:\n    image: b\n  c:\n" + off + "    image: c\n"; err != nil || one != want {
+		t.Errorf("a list on one line: %v\n%s", err, one)
+	}
+	tied := "services:\n  vpn:\n    image: v\n  dl:\n    image: d\n    network_mode: service:vpn\n  x:\n    image: x\n"
+	for _, tc := range []struct {
+		move  []string
+		says  string // of the one whose network stays
+		keeps int    // services that hold one that leaves
+	}{{[]string{"vpn"}, "", 1}, {[]string{"dl"}, "dl uses the network of vpn", 0}, {[]string{"vpn", "dl"}, "", 0}, {[]string{"x"}, "", 0}} {
+		text, _, err := onlyServices(tied, []string{"dl", "vpn", "x"}, tc.move)
+		why, line := loose(text)
+		if err != nil || !strings.HasPrefix(why, tc.says) || (why == "") != (tc.says == "") || (line == 0) != (why == "") {
+			t.Errorf("%v: %q line %d (%v)", tc.move, why, line, err)
 		}
+		if line > 0 && !strings.Contains(strings.Split(text, "\n")[line-1], "network_mode") {
+			t.Errorf("line %d of\n%s", line, text)
+		}
+		if text, err = untied(text, tc.move); err != nil {
+			t.Error(err)
+		}
+		if why, _ := loose(text); why != "" {
+			t.Errorf("still tied: %s", why)
+		}
+		if n := len(holds(tied, "vpn", tc.move)); slices.Contains(tc.move, "vpn") && n != tc.keeps {
+			t.Errorf("%v: %d hold vpn", tc.move, n)
+		}
+	}
+}
+
+// TestLookSome asks only about what moves, and names what must go along.
+func TestLookSome(t *testing.T) {
+	s := demoService(t)
+	v, err := s.Look(t.Context(), types.MoveWhat{Stack: "media", Services: []string{"jellyfin"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range v.Mounts {
+		if !slices.Equal(m.Services, []string{"jellyfin"}) {
+			t.Errorf("asks about %s of %v", m.Source, m.Services)
+		}
+	}
+	moves := 0
+	for _, o := range v.Services {
+		if o.Moves {
+			moves++
+		}
+	}
+	if len(v.Services) != 4 || moves != 1 || len(v.Mounts) == 0 || !slices.Equal(v.Containers, []string{"jellyfin"}) || !strings.Contains(v.Compose, "qbittorrent") || strings.Count(v.Compose, awayProfile) != 3 {
+		t.Errorf("%+v", v)
+	}
+	for _, one := range []string{"qbittorrent", "gluetun"} { // one uses the network of the other
+		v, err := s.Look(t.Context(), types.MoveWhat{Stack: "media", Services: []string{one}})
+		if err != nil || len(v.Services) != 4 || len(v.Mounts) == 0 || v.Compose == "" || slices.ContainsFunc(v.Notes, func(n types.StackNote) bool { return n.Stop }) {
+			t.Errorf("only %s: %v %+v", one, err, v)
+		}
+		c, err := s.MoveCheck(t.Context(), types.MovePlan{Name: "part", Compose: v.Compose, Env: v.Env})
+		if err != nil || (c.Error != "") != (one == "qbittorrent") {
+			t.Errorf("only %s: %v %q", one, err, c.Error)
+		}
+	}
+}
+
+// TestLeaveTied stops what loses its network too, and starts it again.
+func TestLeaveTied(t *testing.T) {
+	s := demoService(t)
+	ctx := t.Context()
+	state := func() map[string]string {
+		out := map[string]string{}
+		for _, c := range s.Data(ctx).Containers {
+			if c.Stack == "media" {
+				out[c.Service] = c.State
+			}
+		}
+		return out
+	}
+	before := state()
+	stop := types.MoveStop{ID: "0123456789abcdef", What: types.MoveWhat{Stack: "media", Services: []string{"gluetun"}}, To: "two", Confirm: true}
+	if err := s.Leave(ctx, stop, ""); err != nil {
+		t.Fatal(err)
+	}
+	if v := state(); v["gluetun"] == "running" || v["qbittorrent"] == "running" || v["jellyfin"] != before["jellyfin"] {
+		t.Errorf("left: %v", v)
+	}
+	if err := s.Return(ctx, stop.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if v := state(); !maps.Equal(v, before) {
+		t.Errorf("back: %v, was %v", v, before)
+	}
+	if err := s.Leave(ctx, stop, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Forget(ctx, stop.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	v := state()
+	if _, there := v["gluetun"]; there || v["qbittorrent"] == "" || v["qbittorrent"] == "running" {
+		t.Errorf("gone: %v", v)
+	}
+}
+
+// TestRealSome has the real Compose read a file with services switched off.
+func TestRealSome(t *testing.T) {
+	s, _ := realDocker(t)
+	const compose = "services:\n  web:\n    image: alpine:3\n    depends_on: [db, cache]\n    volumes: [/tmp/w:/w]\n  db:\n    image: alpine:3\n    volumes: [data:/d]\n    networks: [back]\n  cache:\n    image: alpine:3\nvolumes:\n  data:\nnetworks:\n  back:\n"
+	text, _, err := onlyServices(compose, []string{"cache", "db", "web"}, []string{"web", "cache"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dr, err := s.read(t.Context(), types.StackDraft{Name: "cortex-test-some", Compose: text})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	if len(dr.m.Services) != 2 || len(dr.m.Volumes) != 0 || len(dr.m.Networks) != 1 {
+		t.Errorf("%+v\n%s", dr.m, text)
 	}
 }
 
@@ -460,5 +601,54 @@ volumes:
 	}
 	if all := strings.Join(got, " "); all != "1000:3000/tcp 10.0.0.2:5353:53/udp 1080:80/tcp 8000:9000/tcp 8002:9002/tcp :7/tcp" {
 		t.Errorf("got %s\n%s", all, d.Compose)
+	}
+}
+
+// TestRealTied moves a container away from one that uses its network, with
+// the real Docker: that one stops, comes back with a network, and stays.
+func TestRealTied(t *testing.T) {
+	s, run := realDocker(t)
+	const stack, id = "cortex-test-tied", "0123456789abcdef"
+	const compose = "services:\n  vpn:\n    image: alpine:3\n    container_name: cortex-test-tied-vpn\n    init: true\n    restart: unless-stopped\n    command: sleep 600\n" +
+		"  dl:\n    image: alpine:3\n    container_name: cortex-test-tied-dl\n    init: true\n    restart: unless-stopped\n    network_mode: service:vpn\n    depends_on: [vpn]\n    command: sleep 600\n"
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "-H", "unix://"+os.Getenv("DOCKER_TEST_SOCKET"), "rm", "-f", stack+"-dl", stack+"-vpn").Run()
+		_ = exec.Command("docker", "-H", "unix://"+os.Getenv("DOCKER_TEST_SOCKET"), "network", "rm", stack+"_default").Run()
+	})
+	s.d.Runner = &detach.Runner{Dir: filepath.Join(s.d.Dir, "runs"), Poll: 50 * time.Millisecond}
+	if _, err := s.Deploy(t.Context(), types.StackDraft{Name: stack, Compose: compose}, ""); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, s, stack)
+	w := types.MoveWhat{Stack: stack, Services: []string{"vpn"}}
+	for _, one := range []string{"vpn", "dl"} {
+		if v, err := s.Look(t.Context(), types.MoveWhat{Stack: stack, Services: []string{one}}); err != nil || v.Compose == "" {
+			t.Fatalf("%s: %v %+v", one, err, v)
+		}
+	}
+	stop := types.MoveStop{ID: id, What: w, To: "two"}
+	if err := s.Leave(t.Context(), stop, ""); err != nil {
+		t.Fatal(err)
+	}
+	if v := run("inspect", "-f", "{{.State.Running}} {{.HostConfig.RestartPolicy.Name}}", stack+"-dl"); v != "false no" {
+		t.Errorf("left: %s", v)
+	}
+	if err := s.Return(t.Context(), id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if v := run("exec", stack+"-dl", "ip", "-o", "-4", "addr"); !strings.Contains(v, "eth0") {
+		t.Errorf("back without a network: %s", v)
+	}
+	if err := s.Leave(t.Context(), stop, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Forget(t.Context(), id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if v := run("ps", "-a", "--filter", "name="+stack, "--format", "{{.Names}} {{.State}}"); v != stack+"-dl exited" {
+		t.Errorf("gone: %s", v)
+	}
+	if f, err := s.Files(stack); err != nil || f.Compose != compose {
+		t.Errorf("its file: %v\n%s", err, f.Compose)
 	}
 }

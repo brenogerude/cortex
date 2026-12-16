@@ -324,7 +324,7 @@ export function ContainersPage() {
         />
       ) : openContainer ? (
         <ContainerSheet key={openContainer.name} c={openContainer} all={data?.containers ?? []} onBack={openStack && (() => setContainer(""))} onAdopt={() => setAdopting(openContainer)} onClose={close}
-          onMove={canMove ? () => setMoving({ what: openContainer.stack ? { stack: openContainer.stack, service: openContainer.service } : { container: openContainer.id }, title: openContainer.name }) : undefined} />
+          onMove={canMove ? () => setMoving({ what: openContainer.stack ? { stack: openContainer.stack, service: openContainer.service ? [openContainer.service] : undefined } : { container: openContainer.id }, title: openContainer.name }) : undefined} />
       ) : (
         openStack && <StackSheet key={openStack.name} stack={openStack} onOpen={setContainer} onClose={close} onMove={canMove ? () => setMoving({ what: { stack: openStack.name }, title: openStack.name }) : undefined} />
       )}

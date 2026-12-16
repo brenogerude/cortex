@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { actMove, forgetMove, type MoveVerb } from "@/lib/api"
 import { formatBytes, relativeTime } from "@/lib/format"
 import { AlertIcon, CheckIcon, ChevronRightIcon, Icon, LoadingIcon, ServerMoveIcon } from "@/lib/icons"
-import { isActive, mountName, moveState, seconds, stages } from "@/lib/moves"
+import { isActive, mountName, movedWhat, moveState, seconds, stages } from "@/lib/moves"
 import { toast } from "@/lib/toast"
 import type { Move, MoveCopy } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -46,7 +46,7 @@ function CopyRow({ c }: { c: MoveCopy }) {
 
 const ASK: Record<string, { title: (m: Move) => string; body: (m: Move) => string; go: string }> = {
   cancel: {
-    title: (m) => `Cancel the move of ${m.source}?`,
+    title: (m) => `Cancel the move of ${movedWhat(m)}?`,
     body: (m) => `It keeps running on ${m.fromHost}. Its containers on ${m.toHost} are removed. What was copied there stays.`,
     go: "Cancel the move",
   },
@@ -93,7 +93,7 @@ export function MoveSheet({ m, onChange, onClose }: { m: Move; onChange: () => P
   return (
     <DetailSheet
       wide
-      title={`${m.source} to ${m.toHost}`}
+      title={`${movedWhat(m)} to ${m.toHost}`}
       subtitle={`From ${m.fromHost}, started ${relativeTime(m.at)}`}
       mark={<StateMark icon={ServerMoveIcon} tone={st.tone} />}
       badge={<StatusBadge tone={st.tone} pulse={isActive(m)}>{st.label}</StatusBadge>}
@@ -110,7 +110,7 @@ export function MoveSheet({ m, onChange, onClose }: { m: Move; onChange: () => P
       )}
       {m.state === "finished" && (
         <p className="text-sm text-foreground">
-          It runs on {m.toHost} and is gone from {m.fromHost}. It was away for {seconds(m.down ?? 0)}.{m.copies.length > 0 && !m.clean ? ` The files that were copied are still on ${m.fromHost} too.` : ""}
+          {m.what.service?.length ? `${m.what.service.join(", ")} moved to ${m.toHost} and left ${m.fromHost}; the rest of ${m.source} stays there.` : `It runs on ${m.toHost} and is gone from ${m.fromHost}.`} It was away for {seconds(m.down ?? 0)}.{m.copies.length > 0 && !m.clean ? ` The files that were copied are still on ${m.fromHost} too.` : ""}
         </p>
       )}
       <div className="flex flex-wrap gap-2 empty:hidden">
@@ -179,7 +179,7 @@ export function MovesPanel({ moves, onOpen }: { moves: Move[]; onOpen: (id: stri
             <li key={m.id} className="flex items-center gap-3 px-3 py-2.5" data-testid="move-row">
               <StateMark icon={ServerMoveIcon} tone={st.tone} size="md" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">{m.source}</p>
+                <p className="truncate text-sm font-medium text-foreground">{movedWhat(m)}</p>
                 <p className={cn("truncate text-xs", m.error ? "text-danger" : "text-muted-foreground")} title={moveLine(m)}>{moveLine(m)}</p>
               </div>
               <StatusBadge tone={st.tone} pulse={isActive(m)} className="shrink-0" compact>{st.label}</StatusBadge>

@@ -522,10 +522,11 @@ func TestHeld(t *testing.T) {
 	}
 }
 
-// TestOneService moves grafana out of its stack, with its volume.
+// TestOneService moves grafana out of its stack, with its volume. The file
+// goes whole, and what stays does not start there.
 func TestOneService(t *testing.T) {
 	r := newRig(t, false)
-	p := r.plan(t, types.MoveWhat{Stack: "monitoring", Service: "grafana"}, func(types.MoveMount) types.MoveChoice { return types.MoveChoice{How: "copy"} })
+	p := r.plan(t, types.MoveWhat{Stack: "monitoring", Services: []string{"grafana"}}, func(types.MoveMount) types.MoveChoice { return types.MoveChoice{How: "copy"} })
 	p.Name = "grafana"
 	m, err := r.s.Start(t.Context(), p)
 	if err != nil {
@@ -534,6 +535,9 @@ func TestOneService(t *testing.T) {
 	r.until(t, m.ID, "finished")
 	if states(r.dst, "grafana") != "running" {
 		t.Errorf("target %s", states(r.dst, "grafana"))
+	}
+	if f, err := r.dst.sv.Files("grafana"); err != nil || !strings.Contains(f.Compose, "prometheus:") || !strings.Contains(f.Compose, "it stayed on") {
+		t.Errorf("the file there: %v\n%s", err, f.Compose)
 	}
 	var left []string
 	for _, c := range r.src.sv.Data(t.Context()).Containers {

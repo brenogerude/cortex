@@ -14,11 +14,11 @@ import { Label } from "@/components/ui/label"
 import { checkMove, findPointers, getFoldersOf, lookMove, sizeMove, startMove } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { FolderIcon, FolderUpIcon, Icon, LoadingIcon, ServerMoveIcon } from "@/lib/icons"
-import { asking, bestAddress, decideAll, firstChoices, hows, mountName, namesOld, oldNames, portsNow, putIn, samePort, startable, swapOld, undecided } from "@/lib/moves"
+import { asking, asSent, bestAddress, decideAll, hows, keepChoices, LEAVE, mountName, namesOld, oldNames, portsNow, putIn, samePort, startable, swapOld, undecided } from "@/lib/moves"
 import { STACK_NAME } from "@/lib/stacks"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
-import type { ContainerFolders, Move, MoveCheck, MoveChoice, MoveFolder, MoveMachine, MoveMount, MovePlan, MovePointer, MovePort, MoveSource, MoveWhat } from "@/lib/types"
+import type { ContainerFolders, Move, MoveCheck, MoveChoice, MoveFolder, MoveMachine, MoveMount, MovePlan, MovePointer, MovePort, MoveService, MoveSource, MoveWhat } from "@/lib/types"
 
 const CodeEditor = lazy(() => import("@/components/molecules/code-editor"))
 
@@ -26,14 +26,15 @@ const CHECK_MS = 600
 const WAIT_S = 180
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-// Pick is one of a few answers, none of them given at first.
-function Pick<T extends string>({ label, options, value, onPick }: { label: string; options: { value: T; label: ReactNode; off?: string }[]; value: T | ""; onPick: (v: T) => void }) {
+// Pick is one of a few answers, none of them given at first. With onClear a
+// click on the one that is picked takes it back.
+function Pick<T extends string>({ label, options, value, onPick, onClear }: { onClear?: () => void; label: string; options: { value: T; label: ReactNode; off?: string }[]; value: T | ""; onPick: (v: T) => void }) {
   return (
     <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <Button
           key={o.value} type="button" role="radio" size="sm" aria-checked={value === o.value} disabled={Boolean(o.off)} title={o.off}
-          variant={value === o.value ? "default" : "outline"} className="rounded-lg" onClick={() => onPick(o.value)}
+          variant={value === o.value ? "default" : "outline"} className="rounded-lg" onClick={() => (onClear && value === o.value ? onClear() : onPick(o.value))}
         >
           {o.label}
         </Button>
@@ -100,6 +101,7 @@ function FolderPicker({ node, start, onPick }: { node: string; start: string; on
 function MountRow({ m, c, to, canCopy, size, folder, onChange }: { m: MoveMount; c: MoveChoice; to: MoveMachine; canCopy: boolean; size?: string; folder?: MoveFolder; onChange: (c: MoveChoice) => void }) {
   const [browsing, setBrowsing] = useState(false)
   const name = mountName(m)
+  const placed = c.how !== "" && c.how !== LEAVE && !m.volume
   const kind = m.volume ? "Volume" : m.file ? "File" : "Folder"
   // The check is of what was typed a moment ago.
   const fresh = c.how !== "" && !m.volume && !m.file && folder !== undefined && !folder.exists && folder.path === c.path
@@ -116,15 +118,16 @@ function MountRow({ m, c, to, canCopy, size, folder, onChange }: { m: MoveMount;
         </div>
         {size && <span className="shrink-0 num text-muted-foreground">{size}</span>}
       </div>
-      <Pick label={`What happens to ${name}`} options={hows(m, canCopy).map((h) => ({ value: h.how, label: h.label, off: h.off }))} value={c.how} onPick={(how) => onChange({ ...c, how, replace: undefined })} />
-      {c.how && !m.volume && (
+      <Pick label={`What happens to ${name}`} options={hows(m, canCopy).map((h) => ({ value: h.how, label: h.label, off: h.off }))} value={c.how} onClear={() => onChange({ ...c, how: "", replace: undefined })} onPick={(how) => onChange({ ...c, how, path: how === LEAVE ? c.source : c.path, replace: undefined })} />
+      {c.how === LEAVE && <p className="text-xs text-muted-foreground">It uses the same path on {to.host}, with what is there.</p>}
+      {placed && (
         <div className="flex items-center gap-1.5">
           <Input aria-label={`New path of ${name}`} value={c.path ?? ""} spellCheck={false} autoComplete="off" onChange={(e) => onChange({ ...c, path: e.target.value, replace: undefined })} className="h-8 rounded-lg font-mono text-xs" />
           <Button type="button" size="sm" variant="outline" className="rounded-lg" aria-expanded={browsing} aria-label={`Browse folders for ${name}`} onClick={() => setBrowsing(!browsing)}>Browse</Button>
         </div>
       )}
       {fresh && <p className="text-xs text-muted-foreground" role="status">Not on {to.host} yet: the move makes this folder{c.how === "copy" ? "" : ", and it starts empty"}.</p>}
-      {browsing && c.how && !m.volume && (
+      {browsing && placed && (
         <FolderPicker
           node={to.name} start={c.path ?? ""}
           onPick={(p) => {
@@ -141,6 +144,34 @@ function MountRow({ m, c, to, canCopy, size, folder, onChange }: { m: MoveMount;
         </label>
       )}
     </li>
+  )
+}
+
+// Services says which of the stack's services move. The rest stays and runs.
+function Services({ list, from, to, stack, edited, onChange }: { list: MoveService[]; from: string; to: string; stack: string; edited: boolean; onChange: (names: string[]) => void }) {
+  const on = list.filter((v) => v.moves).map((v) => v.name)
+  return (
+    <DetailSection title="Containers that move">
+      <ul className="divide-y divide-line well p-0">
+        {list.map((v) => (
+          <li key={v.name}>
+            <label className="flex items-center gap-2.5 px-3.5 py-2.5 text-sm" data-testid="move-service">
+              <input
+                type="checkbox" aria-label={`Move ${v.name}`} checked={v.moves} disabled={v.moves && on.length === 1} title={v.moves && on.length === 1 ? "At least one has to move" : undefined}
+                onChange={() => onChange(v.moves ? on.filter((n) => n !== v.name) : [...on, v.name])} className="size-4 shrink-0 accent-brand"
+              />
+              <span className={cn("min-w-0 flex-1 truncate", !v.moves && "text-muted-foreground")}>
+                {v.name}
+                {v.containers.length === 0 ? <span className="text-muted-foreground"> has no container now</span> : v.containers.join() !== v.name && <span className="text-muted-foreground"> {v.containers.join(", ")}</span>}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">{v.moves ? `Goes to ${to}` : `Stays on ${from}`}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {on.length < list.length && <p className="text-xs text-muted-foreground" role="status">The whole Compose file and .env of {stack} go to {to}. What stays is switched off in the file there, and stays as it is on {from}, unless a warning here says otherwise. Only the files and ports of what moves are asked about.</p>}
+      {edited && <p className="text-xs text-warning">You changed the Compose file. A change here reads it again, and your edits of it are lost.</p>}
+    </DetailSection>
   )
 }
 
@@ -280,6 +311,8 @@ export function StackMoveSheet({ what, title, from, machines, onStarted, onClose
   const others = machines.filter((m) => m.name !== from.name)
   const [to, setTo] = useState<MoveMachine | null>(others.length === 1 && others[0].online ? others[0] : null)
   const [src, setSrc] = useState<MoveSource | null>(null)
+  const [now, setNow] = useState(what) // what moves, as ticked
+  const [seen, setSeen] = useState<MoveWhat | null>(null) // what src is about
   const [error, setError] = useState("")
   const [sizes, setSizes] = useState<Record<string, number> | null>(null)
   const [name, setName] = useState("")
@@ -300,29 +333,40 @@ export function StackMoveSheet({ what, title, from, machines, onStarted, onClose
   const { setDirty, leave, dialog } = useLeave()
 
   const first = useRef({ what, from: from.name })
+  const begun = useRef(false)
   useEffect(() => {
     let live = true
-    const blank = { to: "", name: "", compose: "", env: "", choices: [], ...first.current }
-    lookMove(blank).then((s) => {
+    const { from } = first.current
+    lookMove({ to: "", name: "", compose: "", env: "", choices: [], from, what: now }).then((s) => {
       if (!live) return
       setSrc(s)
-      setName(s.name)
+      setSeen(now)
+      setError("")
       setCompose(s.compose)
-      setEnv(s.env)
-      setChoices(firstChoices(s))
+      setChoices((had) => keepChoices(s, had))
+      if (!begun.current) {
+        // Typed by the user from here on.
+        begun.current = true
+        setName(s.name)
+        setEnv(s.env)
+      }
       const paths = asking(s).filter((m) => !m.missing && !m.noCopy).map((m) => m.source)
       if (paths.length === 0) setSizes({})
-      else sizeMove(first.current.from, paths).then((v) => live && setSizes(v.sizes)).catch(() => live && setSizes({}))
+      else sizeMove(from, paths).then((v) => live && setSizes(v.sizes)).catch(() => live && setSizes({}))
     }).catch((e: unknown) => live && setError(said(e)))
     return () => {
       live = false
     }
-  }, [])
+  }, [now])
+  // The services as ticked, also while the machine is asked about them.
+  const services = (src?.services ?? []).map((v) => ({ ...v, moves: !now.service?.length || now.service.includes(v.name) }))
+  const some = services.some((v) => !v.moves)
+  const stale = seen !== now
 
   const old = src ? oldNames(src) : []
-  const plan: MovePlan | null = src && to && {
-    from: from.name, to: to.name, what, name, compose, env, old,
-    choices: choices.map((c) => ({ ...c, bytes: sizes?.[c.source] })),
+  const plan: MovePlan | null = !src || !to || stale ? null : {
+    from: from.name, to: to.name, what: now, name, compose, env, old,
+    choices: choices.map((c) => ({ ...asSent(c), bytes: sizes?.[c.source] })),
     ports, clean: clean && choices.some((c) => c.how === "copy"), auto: auto === "auto", wait: Number(wait) || WAIT_S, confirm: typed || undefined,
   }
   // The check does not depend on the last answers of the form.
@@ -402,8 +446,14 @@ export function StackMoveSheet({ what, title, from, machines, onStarted, onClose
       </DetailSection>
       {error && <p className="rounded-lg bg-danger/10 px-3.5 py-2.5 text-sm break-words text-danger" role="alert">{error}</p>}
       {!src && !error && <Icon icon={LoadingIcon} size={18} className="animate-spin text-muted-foreground" />}
+      {src && services.length > 1 && (
+        <Services
+          list={services} from={from.host} to={to?.host ?? "the other machine"} stack={src.name} edited={compose !== src.compose}
+          onChange={(names) => setNow({ stack: what.stack, service: names.length === services.length ? undefined : names })}
+        />
+      )}
       {src && <NoteList notes={src.notes} />}
-      {src && to && stops.length === 0 && (
+      {src && to && (
         <>
           <Mounts key={to.name} src={src} list={choices} to={to} sizes={sizes} folders={check?.folders ?? []} onChange={setChoices} />
           <DetailSection title="Compose file and variables">
@@ -455,7 +505,7 @@ export function StackMoveSheet({ what, title, from, machines, onStarted, onClose
           )}
           <DetailSection title="Switch">
             <div className="flex flex-col gap-3 well px-3.5 py-3">
-              <p className="text-xs text-muted-foreground">Images{copied.length > 0 ? " and files" : ""} go over while it runs on {from.host}. Then it stops here{copied.length > 0 ? ", the last changes are copied," : ""} and it starts there. Once it is healthy there, its containers, networks and Compose file are removed from {from.host}. If it does not get healthy, it starts here again by itself.</p>
+              <p className="text-xs text-muted-foreground">Images{copied.length > 0 ? " and files" : ""} go over while it runs on {from.host}. Then it stops here{copied.length > 0 ? ", the last changes are copied," : ""} and it starts there. Once it is healthy there, {some ? `what moved is removed from ${from.host}, and taken out of the Compose file there if Cortex keeps it` : `its containers, networks and Compose file are removed from ${from.host}`}. If it does not get healthy, it starts here again by itself.</p>
               <Pick label="When it switches" value={auto} onPick={setAuto} options={[{ value: "wait", label: "Wait for my click" }, { value: "auto", label: "As soon as it is ready" }]} />
               <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 Go back if it is not healthy after
@@ -474,9 +524,9 @@ export function StackMoveSheet({ what, title, from, machines, onStarted, onClose
             {check?.error && <p className="rounded-lg bg-danger/10 px-3.5 py-2.5 font-mono text-xs break-words whitespace-pre-wrap text-danger" role="alert">{check.line ? `Line ${check.line}: ` : ""}{check.error}</p>}
             {check && <NoteList notes={check.notes.filter((n) => !n.text.startsWith("Choose what happens to"))} />}
             <p className="text-sm text-foreground" role="status" data-testid="move-summary">
-              {checking || !check ? `Asking ${to.host}...`
+              {checking || stale || !check ? `Asking ${to.host}...`
                 : left > 0 ? `${left} folder${left === 1 ? " or volume still needs" : "s or volumes still need"} an answer.`
-                  : !startable(check) ? "Solve what is in red first."
+                  : !startable(check) || stops.length > 0 ? "Solve what is in red first."
                     : copied.length > 0 ? `${sizes ? formatBytes(total) : "The files"} in ${copied.length} place${copied.length === 1 ? "" : "s"} go to ${to.host}. The originals ${clean ? "are deleted from" : "stay on"} ${from.host}${clean ? " at the end" : ""}.` : "No file is copied."}
             </p>
             {src.confirm && (

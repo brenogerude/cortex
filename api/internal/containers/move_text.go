@@ -5,7 +5,6 @@ package containers
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -135,25 +134,26 @@ func withPorts(text string, m model, want []types.MovePort) (string, error) {
 			if v.Proto != "tcp" {
 				l += "/" + v.Proto
 			}
-			lines = append(lines, `- "`+l+`"`)
+			lines = append(lines, `"`+l+`"`)
 		}
 		if !changed {
 			continue
 		}
 		var err error
-		if text, err = setPorts(text, n, lines); err != nil {
+		if text, err = setList(text, n, "ports", lines); err != nil {
 			return text, fmt.Errorf("the ports of %s: %w", n, err)
 		}
 	}
 	return text, nil
 }
 
-func setPorts(text, service string, list []string) (string, error) {
+// setList writes the whole list key of a service; an empty one goes.
+func setList(text, service, key string, list []string) (string, error) {
 	sv, err := serviceNode(text, service)
 	if err != nil {
 		return text, err
 	}
-	e := entry(sv, "ports")
+	e := entry(sv, key)
 	if e == nil {
 		return text, errOneLine
 	}
@@ -167,28 +167,33 @@ func setPorts(text, service string, list []string) (string, error) {
 		return text, nil
 	}
 	in := strings.Repeat(" ", at.Column-1)
-	add := []string{in + "ports:"}
+	add := []string{in + key + ":"}
 	for _, l := range list {
-		add = append(add, in+"  "+l)
+		add = append(add, in+"  - "+l)
 	}
 	return strings.Join(slices.Insert(strings.Split(text, "\n"), at.Line-1, add...), "\n"), nil
 }
 
-// ---- one service of a stack ----------------------------------------------
+// ---- some services of a stack --------------------------------------------
+
+// entries is the keys of a block mapping, in order.
+func entries(mapping ast.Node) []*ast.MappingValueNode {
+	switch m := mapping.(type) {
+	case *ast.AnchorNode:
+		return entries(m.Value)
+	case *ast.MappingNode:
+		if !m.IsFlowStyle {
+			return m.Values
+		}
+	case *ast.MappingValueNode:
+		return []*ast.MappingValueNode{m}
+	}
+	return nil
+}
 
 // entry is the key n of a block mapping.
 func entry(mapping ast.Node, n string) *ast.MappingValueNode {
-	var list []*ast.MappingValueNode
-	switch m := mapping.(type) {
-	case *ast.MappingNode:
-		if m.IsFlowStyle {
-			return nil
-		}
-		list = m.Values
-	case *ast.MappingValueNode:
-		list = []*ast.MappingValueNode{m}
-	}
-	for _, v := range list {
+	for _, v := range entries(mapping) {
 		if strings.Trim(v.Key.String(), `"'`) == n {
 			return v
 		}
@@ -270,48 +275,143 @@ func tiedTo(sv ast.Node) string {
 	return ""
 }
 
-// onlyService is the file with one service left, for a machine of its own.
-func onlyService(text, service string) (string, []types.StackNote, error) {
+// awayProfile is the Compose profile of the services that stayed on the
+// other machine. Nobody asks for it, so Compose leaves them out: their
+// volumes and networks too.
+const awayProfile = "not-here"
+
+// onlyServices is the whole file with only the services in move switched on.
+// on is every service that is switched on now. One that uses the network of a
+// service that stays keeps its line: only the user knows what takes its place.
+func onlyServices(text string, on, move []string) (string, []types.StackNote, error) {
 	root, err := composeRoot(text)
 	if err != nil {
 		return text, nil, err
 	}
-	sv := child(child(root, "services"), service)
-	if sv == nil {
-		return text, nil, fmt.Errorf("no service %s in this stack", service)
-	}
+	goes := func(n string) bool { return slices.Contains(move, n) }
 	var notes []types.StackNote
-	if of := tiedTo(sv); of != "" {
-		notes = append(notes, types.StackNote{Stop: true, Service: service, Text: "uses the network or volumes of " + of + ": move the whole stack."})
-	}
-	var rest []string
-	for n, o := range fields(child(root, "services")) {
-		if n == service {
+	list := maps.Collect(fields(child(root, "services")))
+	for _, n := range on {
+		if of := tiedTo(list[n]); of != "" && goes(n) && !goes(of) {
+			notes = append(notes, types.StackNote{Service: n, Text: "uses the network or volumes of " + of + ", which stays. Tick " + of + " too, or change that in compose.yaml below."})
+		}
+		var cut []string
+		for _, need := range needsOf(list[n]) {
+			if goes(need) != goes(n) {
+				cut = append(cut, need)
+			}
+		}
+		if len(cut) > 0 {
+			notes = append(notes, types.StackNote{Service: n, Text: "starts after " + strings.Join(cut, ", ") + " today, and stops waiting for it."})
+		}
+		if !goes(n) {
+			if text, err = switchOff(text, n); err != nil {
+				return text, notes, fmt.Errorf("%s: %w", n, err)
+			}
 			continue
 		}
-		rest = append(rest, n)
-		if tiedTo(o) == service {
-			notes = append(notes, types.StackNote{Stop: true, Service: n, Text: "uses the network or volumes of " + service + ": move the whole stack."})
-		}
-		if slices.Contains(needsOf(o), service) {
-			notes = append(notes, types.StackNote{Service: n, Text: "starts after " + service + " today, and stops waiting for it."})
+		for _, need := range cut {
+			if text, err = dropNeed(text, n, need); err != nil {
+				return text, notes, fmt.Errorf("%s: %w", n, err)
+			}
 		}
 	}
-	if len(rest) == 0 {
-		return text, nil, errors.New("it is the only service of this stack: move the stack")
-	}
-	if needs := needsOf(sv); len(needs) > 0 {
-		notes = append(notes, types.StackNote{Service: service, Text: "starts after " + strings.Join(needs, ", ") + " today. It reaches what stays by name no longer: use the address of that machine."})
-		if text, err = dropField(text, service, "depends_on"); err != nil {
-			return text, notes, err
-		}
-	}
-	for _, n := range rest {
-		if text, err = dropService(text, n); err != nil {
-			return text, notes, err
-		}
-	}
+	notes = append(notes, types.StackNote{Text: "What moves and what stays no longer reach each other by name: where one needs the other, use the address of its machine."})
 	return text, notes, nil
+}
+
+// untied is the file without the ties to what stays, only to read what is in
+// it: Compose refuses it as it is.
+func untied(text string, move []string) (string, error) {
+	for _, n := range move {
+		for {
+			sv, err := serviceNode(text, n)
+			if err != nil {
+				return text, err
+			}
+			of := tiedTo(sv)
+			if of == "" || slices.Contains(move, of) {
+				break
+			}
+			key := "volumes_from"
+			if scalar(child(sv, "network_mode")) == "service:"+of {
+				key = "network_mode"
+			}
+			if text, err = dropField(text, n, key); err != nil {
+				return text, err
+			}
+		}
+	}
+	return text, nil
+}
+
+// loose says which service is on and uses the network or volumes of one that
+// stayed on the other machine, and the line of it. "" for none.
+func loose(text string) (string, int) {
+	root, err := composeRoot(text)
+	if err != nil {
+		return "", 0
+	}
+	list := maps.Collect(fields(child(root, "services")))
+	away := func(n string) bool {
+		return slices.ContainsFunc(items(child(list[n], "profiles")), func(p ast.Node) bool { return scalar(p) == awayProfile })
+	}
+	for _, n := range slices.Sorted(maps.Keys(list)) {
+		of := tiedTo(list[n])
+		if of == "" || away(n) || !away(of) {
+			continue
+		}
+		key, why := "volumes_from", "the volumes of "+of
+		if scalar(child(list[n], "network_mode")) == "service:"+of {
+			key, why = "network_mode", "the network of "+of
+		}
+		line := 0
+		if e := entry(list[n], key); e != nil {
+			line = e.Key.GetToken().Position.Line
+		}
+		text := fmt.Sprintf("%s uses %s, which does not come along. Tick %s too, or change %s in compose.yaml.", n, why, of, key)
+		if key == "network_mode" {
+			text += fmt.Sprintf(" Without that line %s goes out by this machine's own connection, not by that of %s.", n, of)
+		}
+		return text, line
+	}
+	return "", 0
+}
+
+// holds names the services that stay and use the network or volumes of
+// service: the file is refused without it.
+func holds(text, service string, leaving []string) []string {
+	root, err := composeRoot(text)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for n, sv := range fields(child(root, "services")) {
+		if !slices.Contains(leaving, n) && tiedTo(sv) == service {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// switchOff puts a service in awayProfile, and says why beside it. The old
+// machine is not named: a name of it is what the page offers to replace.
+func switchOff(text, service string) (string, error) {
+	text, err := dropField(text, service, "profiles")
+	if err != nil {
+		return text, err
+	}
+	sv, err := serviceNode(text, service)
+	if err != nil {
+		return text, err
+	}
+	list := entries(sv)
+	if len(list) == 0 {
+		return text, errOneLine
+	}
+	at := list[0].Key.GetToken().Position
+	line := strings.Repeat(" ", at.Column-1) + `profiles: ["` + awayProfile + `"] # it stayed on the other machine`
+	return strings.Join(slices.Insert(strings.Split(text, "\n"), at.Line-1, line), "\n"), nil
 }
 
 // withoutService is the file once service left: nobody waits for it.
@@ -346,7 +446,9 @@ func dropNeed(text, service, need string) (string, error) {
 	if e := entry(on, need); e != nil {
 		return cut(text, e.Key.GetToken().Position.Line-1), nil
 	}
-	if l, ok := on.(*ast.SequenceNode); ok && !l.IsFlowStyle {
+	if l, ok := on.(*ast.SequenceNode); ok && l.IsFlowStyle {
+		return setList(text, service, "depends_on", slices.DeleteFunc(needsOf(sv), func(n string) bool { return n == need }))
+	} else if ok {
 		for _, i := range l.Values {
 			if scalar(i) == need {
 				return cut(text, i.GetToken().Position.Line-1), nil

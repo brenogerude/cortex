@@ -95,6 +95,9 @@ func demoModel(file, stack string) (map[string]any, error) {
 	}
 	services := map[string]any{}
 	for n, sv := range in.Services {
+		if len(demoList(sv["profiles"])) > 0 {
+			continue // switched off
+		}
 		if sv["image"] == nil {
 			return nil, fmt.Errorf("service %q has neither an image nor a build context specified", n)
 		}

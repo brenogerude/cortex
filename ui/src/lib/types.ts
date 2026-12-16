@@ -2105,13 +2105,26 @@ internal/types/moves.go - moving a stack from one machine to another.
 */
 
 /**
- * MoveWhat names what moves: a whole stack, one Service of it, or (Stack
- * empty) a container in no stack, by id.
+ * MoveWhat names what moves: a stack, or (Stack empty) a container in no
+ * stack, by id.
  */
 export interface MoveWhat {
   stack?: string;
-  service?: string;
+  /**
+   * Services are those that move; none: all of them. An older Cortex has
+   * one name under this key, so it refuses a list instead of taking the
+   * whole stack.
+   */
+  service?: string[];
   container?: string;
+}
+/**
+ * MoveService is a service of the stack. Moves: it goes to the other machine.
+ */
+export interface MoveService {
+  name: string;
+  containers: string[];
+  moves: boolean;
 }
 /**
  * MoveSource is what a move starts from, as the machine that has it says.
@@ -2128,6 +2141,11 @@ export interface MoveSource {
    * Containers are stopped for the move.
    */
   containers: string[];
+  /**
+   * Services is every service of the stack; empty for a lone container.
+   * The rest is only about those that move.
+   */
+  services: MoveService[];
   mounts: MoveMount[];
   /**
    * Ports are those the stack opens, set to stay as they are.

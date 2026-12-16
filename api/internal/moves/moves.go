@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -143,7 +144,12 @@ func clone(m types.Move) types.Move {
 // Look asks the source what would move.
 func (s *Service) Look(ctx context.Context, p types.MovePlan) (types.MoveSource, error) {
 	var v types.MoveSource
-	return v, s.ask(ctx, p.From, "POST", "/look", p.What, &v)
+	err := s.ask(ctx, p.From, "POST", "/look", p.What, &v)
+	var no refusal
+	if len(p.What.Services) > 0 && errors.As(err, &no) && no.code == http.StatusBadRequest {
+		return v, s.old(p.From) // see types.MoveWhat
+	}
+	return v, err
 }
 
 // Sizes asks the source how large folders are.
@@ -210,6 +216,9 @@ func (s *Service) Start(ctx context.Context, p types.MovePlan) (types.Move, erro
 	if src.Confirm && p.Confirm != src.Name {
 		return types.Move{}, fmt.Errorf("%w: type %s to move a protected container", ErrConfirm, src.Name)
 	}
+	if !slices.ContainsFunc(src.Services, func(v types.MoveService) bool { return !v.Moves }) {
+		p.What.Services = nil // all of them: its networks and files go too
+	}
 	m := &move{wake: make(chan struct{}, 1)}
 	m.Copies = []types.MoveCopy{}
 	for _, v := range src.Mounts {
@@ -244,7 +253,7 @@ func (s *Service) Start(ctx context.Context, p types.MovePlan) (types.Move, erro
 
 	s.mu.Lock()
 	for _, o := range s.list {
-		same := o.From == p.From && (o.What == p.What || o.What.Stack != "" && o.What.Stack == p.What.Stack)
+		same := o.From == p.From && o.What.Stack == p.What.Stack && o.What.Container == p.What.Container
 		if active(o.State) && (same || o.To == p.To && o.Name == p.Name) {
 			s.mu.Unlock()
 			return types.Move{}, fmt.Errorf("%s is in a move to %s that has not ended", o.Source, o.ToHost)

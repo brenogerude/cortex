@@ -57,6 +57,10 @@ func (s *Service) moveCheck(ctx context.Context, p types.MovePlan) (types.MoveCh
 	if err := s.readable(ctx); err != nil {
 		return out, model{}, err
 	}
+	if why, line := loose(p.Compose); why != "" {
+		out.Notes, out.Services, out.Error, out.Line = []types.StackNote{}, []types.StackService{}, why, line
+		return out, model{}, nil
+	}
 	dr, err := s.read(ctx, types.StackDraft{Name: p.Name, Compose: p.Compose, Env: p.Env})
 	var refused composeError
 	if errors.As(err, &refused) {

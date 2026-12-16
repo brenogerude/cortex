@@ -33,12 +33,21 @@ func (s *Service) moving(ctx context.Context, w types.MoveWhat) ([]types.Contain
 		if w.Container != "" {
 			return c.ID != w.Container || c.Stack != ""
 		}
-		return w.Stack == "" || c.Stack != w.Stack || w.Service != "" && c.Service != w.Service
+		return w.Stack == "" || c.Stack != w.Stack || len(w.Services) > 0 && !slices.Contains(w.Services, c.Service)
 	})
 	if len(mine) == 0 {
 		return nil, all, raw, ErrNotFound
 	}
 	return mine, all, raw, nil
+}
+
+// followers are the containers of all that stay and use the network of one in
+// mine: without it they have none.
+func followers(mine, all []types.Container) []types.Container {
+	has := func(f func(types.Container) bool) bool { return slices.ContainsFunc(mine, f) }
+	return slices.DeleteFunc(slices.Clone(all), func(c types.Container) bool {
+		return c.NetworkOf == "" || has(func(o types.Container) bool { return o.ID == c.ID }) || !has(func(o types.Container) bool { return o.Name == c.NetworkOf })
+	})
 }
 
 // systemPath is a part of the server a container looks at: it is there on
@@ -56,30 +65,47 @@ func within(p, dir string) bool {
 }
 
 // filesFor is the Compose file and variables that make what w names again,
-// with full paths and only what moves in it.
+// the whole stack of it.
 func (s *Service) filesFor(ctx context.Context, w types.MoveWhat) (types.StackProposal, error) {
-	var p types.StackProposal
-	var err error
 	switch {
 	case w.Container != "":
 		return s.ProposeOne(ctx, w.Container)
 	case s.managed(w.Stack):
 		f, ferr := s.Files(w.Stack)
-		p, err = types.StackProposal{Name: w.Stack, From: "cortex", Compose: f.Compose, Env: f.Env}, ferr
-	default:
-		p, err = s.Propose(ctx, w.Stack)
+		return types.StackProposal{Name: w.Stack, From: "cortex", Compose: f.Compose, Env: f.Env}, ferr
 	}
-	if err != nil || w.Service == "" {
-		return p, err
+	return s.Propose(ctx, w.Stack)
+}
+
+// servicesOf lists every service of a stack, from its file and from what
+// runs, and whether w takes it along.
+func servicesOf(w types.MoveWhat, m model, all []types.Container) []types.MoveService {
+	by := map[string]*types.MoveService{}
+	at := func(n string) *types.MoveService {
+		if by[n] == nil {
+			by[n] = &types.MoveService{Name: n, Containers: []string{}, Moves: len(w.Services) == 0 || slices.Contains(w.Services, n)}
+		}
+		return by[n]
 	}
-	text, notes, err := onlyService(p.Compose, w.Service)
-	p.Compose, p.Notes = text, append(p.Notes, notes...)
-	return p, err
+	for n := range m.Services {
+		at(n)
+	}
+	for _, c := range all {
+		if c.Stack == w.Stack && c.Service != "" {
+			v := at(c.Service)
+			v.Containers = append(v.Containers, c.Name)
+		}
+	}
+	out := []types.MoveService{}
+	for _, n := range slices.Sorted(maps.Keys(by)) {
+		out = append(out, *by[n])
+	}
+	return out
 }
 
 // Look says what a move of w would take along.
 func (s *Service) Look(ctx context.Context, w types.MoveWhat) (types.MoveSource, error) {
-	out := types.MoveSource{Containers: []string{}, Mounts: []types.MoveMount{}, Ports: []types.MovePort{}, Addresses: []types.ServerAddress{}, Images: []types.MoveImage{}, Names: []string{}, Notes: []types.StackNote{}}
+	out := types.MoveSource{Containers: []string{}, Services: []types.MoveService{}, Mounts: []types.MoveMount{}, Ports: []types.MovePort{}, Addresses: []types.ServerAddress{}, Images: []types.MoveImage{}, Names: []string{}, Notes: []types.StackNote{}}
 	mine, all, raw, err := s.moving(ctx, w)
 	if err != nil {
 		return out, err
@@ -94,6 +120,41 @@ func (s *Service) Look(ctx context.Context, w types.MoveWhat) (types.MoveSource,
 	}
 	out.Name, out.From, out.Env = p.Name, p.From, p.Env
 	out.Notes = append(out.Notes, p.Notes...)
+	if w.Container == "" {
+		out.Services = servicesOf(w, dr.m, all)
+	}
+	if slices.ContainsFunc(out.Services, func(v types.MoveService) bool { return !v.Moves }) {
+		text, notes, err := onlyServices(p.Compose, slices.Sorted(maps.Keys(dr.m.Services)), w.Services)
+		out.Notes = append(out.Notes, notes...)
+		if err != nil {
+			return out, err
+		}
+		was := p.Compose
+		p.Compose = text
+		if text, err = untied(text, w.Services); err != nil {
+			return out, err
+		}
+		if dr, err = s.read(ctx, types.StackDraft{Name: p.Name, Compose: text, Env: p.Env}); err != nil {
+			return out, fmt.Errorf("its Compose file with only %s switched on: %w", strings.Join(w.Services, ", "), err)
+		}
+		for _, v := range out.Services {
+			// Services that share a part of the file are switched together.
+			if _, on := dr.m.Services[v.Name]; on && !v.Moves {
+				return out, fmt.Errorf("%s cannot be switched off in the Compose file: it shares a part of it with what moves", v.Name)
+			}
+		}
+		var held []string
+		for _, n := range w.Services {
+			by := holds(was, n, w.Services)
+			held = append(held, by...)
+			if len(by) > 0 && p.From == "cortex" {
+				out.Notes = append(out.Notes, types.StackNote{Text: fmt.Sprintf("The Compose file on this machine keeps %s, because %s cannot be without it: deploying it again here runs %s here too.", n, strings.Join(by, ", "), n)})
+			}
+		}
+		if p.From != "cortex" {
+			out.Notes = append(out.Notes, types.StackNote{Text: fmt.Sprintf("The Compose file of %s on this machine is not kept by Cortex, so it is not changed: take %s out of it yourself, or its next start runs a second one.", w.Stack, strings.Join(append(slices.Clone(w.Services), held...), ", "))})
+		}
+	}
 	// A folder named relative to the file has its full path from here on:
 	// the file goes to another place.
 	beside := map[string]string{}
@@ -138,10 +199,14 @@ func (s *Service) Look(ctx context.Context, w types.MoveWhat) (types.MoveSource,
 		}
 		for _, o := range all {
 			if o.NetworkOf == c.Name && !ids[o.ID] {
-				add(true, "", "%s uses the network of %s: it would lose it. Move them together.", o.Name, c.Name)
+				add(false, "", "%s uses the network of %s. It stays here, but stops when %s leaves, and cannot run again without it.", o.Name, c.Name, c.Name)
+				out.Confirm = out.Confirm || o.Protected
 			}
 		}
-		if c.NetworkOf != "" && !slices.ContainsFunc(mine, func(o types.Container) bool { return o.Name == c.NetworkOf }) {
+		// The network of a service of the stack is a line of its file.
+		if c.NetworkOf != "" && !slices.ContainsFunc(all, func(o types.Container) bool {
+			return o.Name == c.NetworkOf && (ids[o.ID] || w.Stack != "" && o.Stack == w.Stack)
+		}) {
 			add(true, c.Service, "uses the network of %s, which does not move.", c.NetworkOf)
 		}
 		for _, m := range c.Mounts {
@@ -367,16 +432,18 @@ func (s *Service) Pointers(ctx context.Context, l types.MoveLookup) (types.MoveP
 
 // ---- leaving -------------------------------------------------------------
 
-// Leave stops what moves and sees that a reboot does not start it again. It
-// can be asked again when the answer was lost.
+// Leave stops what moves, and what cannot run without it, and sees that a
+// reboot does not start it again. It can be asked again when the answer was
+// lost.
 func (s *Service) Leave(ctx context.Context, m types.MoveStop, from string) error {
 	if !moveID.MatchString(m.ID) {
 		return errors.New("not a move")
 	}
-	mine, _, raw, err := s.moving(ctx, m.What)
+	mine, all, raw, err := s.moving(ctx, m.What)
 	if err != nil {
 		return err
 	}
+	mine = append(mine, followers(mine, all)...)
 	old, again := s.moves().Out[m.ID]
 	if !again {
 		old = moveOut{What: m.What, To: m.To, Kept: map[string]keptOut{}, Clean: m.Clean}
@@ -416,10 +483,11 @@ func (s *Service) Return(ctx context.Context, id, from string) error {
 		return errors.New("it runs on the other machine and the old containers are gone")
 	}
 	ctx = context.WithoutCancel(ctx)
-	mine, _, raw, err := s.moving(ctx, old.What)
+	mine, all, raw, err := s.moving(ctx, old.What)
 	if err != nil {
 		return err
 	}
+	mine = append(mine, followers(mine, all)...)
 	mine = slices.DeleteFunc(mine, func(c types.Container) bool { _, kept := old.Kept[c.ID]; return !kept })
 	for _, c := range mine {
 		k := old.Kept[c.ID]
@@ -518,7 +586,7 @@ func (s *Service) forget(ctx context.Context, id string, old moveOut, from strin
 	if err := s.changeMoves(func(v *moves) { old.Done = true; v.Out[id] = old }); err != nil {
 		return err
 	}
-	if w := old.What; w.Stack != "" && w.Service == "" {
+	if w := old.What; w.Stack != "" && len(w.Services) == 0 {
 		_, err := s.removeStack(ctx, w.Stack, types.StackRemoval{Files: true, Confirm: w.Stack}, from)
 		if err == nil {
 			err = s.settled(ctx, w.Stack)
@@ -539,9 +607,14 @@ func (s *Service) forget(ctx context.Context, id string, old moveOut, from strin
 		}); err != nil {
 			return err
 		}
-		if f, err := s.Files(w.Stack); w.Service != "" && err == nil {
-			if f.Compose, err = withoutService(f.Compose, w.Service); err != nil {
-				return fmt.Errorf("%s is gone, but not its part of the Compose file: %w", w.Service, err)
+		if f, err := s.Files(w.Stack); w.Stack != "" && err == nil {
+			for _, n := range w.Services {
+				if len(holds(f.Compose, n, w.Services)) > 0 {
+					continue
+				}
+				if f.Compose, err = withoutService(f.Compose, n); err != nil {
+					return fmt.Errorf("%s is gone, but not its part of the Compose file: %w", n, err)
+				}
 			}
 			if err := writeFiles(s.stackDir(w.Stack), f); err != nil {
 				return err

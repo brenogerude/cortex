@@ -15,9 +15,20 @@ export function hows(m: MoveMount, canCopy = true): { how: string; label: string
   const off = m.noCopy || (m.missing ? "There is nothing at this path to copy." : canCopy ? undefined : "This machine needs rsync to copy.")
   return [
     { how: "copy", label: "Copy the files", off },
-    m.volume ? { how: "empty", label: "Start empty" } : { how: "path", label: "Only change the path" },
+    ...(m.volume ? [{ how: "empty", label: "Start empty" }] : [{ how: "path", label: "Only change the path" }, { how: LEAVE, label: "Do not copy" }]),
   ]
 }
+
+// LEAVE is the page's own answer: nothing is copied and the path stays. To
+// the machines that is a path that changes to itself.
+export const LEAVE = "leave"
+export const asSent = (c: MoveChoice): MoveChoice => (c.how === LEAVE ? { ...c, how: "path", path: c.source } : c)
+
+// keepChoices carries the answers over to what moves now.
+export const keepChoices = (s: MoveSource, had: MoveChoice[]): MoveChoice[] => firstChoices(s).map((c) => had.find((o) => o.source === c.source) ?? c)
+
+// movedWhat is what a move is about: the stack, or some services of it.
+export const movedWhat = (m: Move) => (m.what.service?.length ? `${m.what.service.join(", ")} of ${m.source}` : m.source)
 
 // firstChoices has an entry per mount, none of them decided.
 export function firstChoices(s: MoveSource): MoveChoice[] {
@@ -40,7 +51,7 @@ export function putIn(list: MoveChoice[], base: string): MoveChoice[] {
     while (n < 9 && all.some((o) => o !== p && last(o, n) === last(p, n))) n++
     return `${root}/${last(p, n)}`
   }
-  return list.map((c) => (c.volume ? c : { ...c, path: place(c.source), replace: undefined }))
+  return list.map((c) => (c.volume || c.how === LEAVE ? c : { ...c, path: place(c.source), replace: undefined }))
 }
 
 // decideAll gives every mount the same answer, where it can have it.

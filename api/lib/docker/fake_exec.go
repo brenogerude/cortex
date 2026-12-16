@@ -2,6 +2,7 @@ package docker
 
 import (
 	"bufio"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +19,8 @@ type fakeExec struct {
 	running    bool
 	cols, rows int
 	hangup     func()
+	argv       []string
+	code       int
 }
 
 // Terminals is how many shells run.
@@ -41,6 +44,7 @@ func (f *Fake) exec(w http.ResponseWriter, r *http.Request, path string, answer 
 		var in struct {
 			Tty  bool
 			User string
+			Cmd  []string
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		f.mu.Lock()
@@ -49,7 +53,7 @@ func (f *Fake) exec(w http.ResponseWriter, r *http.Request, path string, answer 
 			if c.ID != p[1] {
 				continue
 			}
-			e := &fakeExec{name: strings.TrimPrefix(c.Names[0], "/"), user: in.User, shell: in.Tty, none: f.NoShell != "" && strings.Contains(c.Image, f.NoShell)}
+			e := &fakeExec{name: strings.TrimPrefix(c.Names[0], "/"), user: in.User, shell: in.Tty, argv: in.Cmd, none: f.NoShell != "" && strings.Contains(c.Image, f.NoShell)}
 			if e.user == "" {
 				e.user = "root"
 			}
@@ -73,7 +77,7 @@ func (f *Fake) exec(w http.ResponseWriter, r *http.Request, path string, answer 
 	case "json":
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		answer(http.StatusOK, map[string]any{"Running": e.running})
+		answer(http.StatusOK, map[string]any{"Running": e.running, "ExitCode": e.code})
 	case "resize":
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -81,6 +85,14 @@ func (f *Fake) exec(w http.ResponseWriter, r *http.Request, path string, answer 
 		_, _ = fmt.Sscan(r.URL.Query().Get("h"), &e.rows)
 		w.WriteHeader(http.StatusOK)
 	default:
+		if f.Ran != nil && len(e.argv) > 0 && e.argv[0] != "sh" {
+			out, code := f.Ran(e.name, e.argv)
+			f.mu.Lock()
+			e.code = code
+			f.mu.Unlock()
+			_, _ = w.Write(append(binary.BigEndian.AppendUint32([]byte{1, 0, 0, 0}, uint32(len(out))), out...))
+			return
+		}
 		if !e.shell { // the one command Cortex runs: end the shells
 			f.mu.Lock()
 			for _, o := range f.execs {

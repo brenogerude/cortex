@@ -16,8 +16,8 @@ import type { StackFiles, StackJob, StackVersion } from "@/lib/types"
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 // useLeave asks before unsaved edits, or an open terminal, are lost. leave
-// runs f at once when there is nothing to lose.
-export function useLeave() {
+// runs f at once when there is nothing to lose. lost says what edits are.
+export function useLeave(lost = "What you changed in the Compose file or its variables was not deployed.") {
   const [edits, setDirty] = useState(false)
   const [shell, setShell] = useState(false)
   const dirty = edits || shell
@@ -28,7 +28,7 @@ export function useLeave() {
       <DialogContent className="surface rounded-xl sm:max-w-md" data-testid="discard">
         <DialogHeader>
           <DialogTitle>{shell ? "Close the terminal?" : "Discard your changes?"}</DialogTitle>
-          <DialogDescription>{shell ? "What runs in it ends too." : "What you changed in the Compose file or its variables was not deployed."}</DialogDescription>
+          <DialogDescription>{shell ? "What runs in it ends too." : lost}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" className="rounded-lg" onClick={() => setThen(null)}>{shell ? "Keep it open" : "Keep editing"}</Button>

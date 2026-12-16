@@ -738,6 +738,134 @@ export interface State {
 }
 
 //////////
+// source: container_files.go
+/*
+internal/types/container_files.go
+*/
+
+/**
+ * ContainerPlace is a folder or file of the server a container was given,
+ * where the file editor starts. Path is its name in the container, Host on
+ * the server. Why says why it is not edited here.
+ */
+export interface ContainerPlace {
+  path: string;
+  host: string;
+  kind: string; // dir, file, or "" when Why is set
+  readOnly: boolean;
+  why?: string;
+}
+/**
+ * ContainerPlaces is every one of a container.
+ */
+export interface ContainerPlaces {
+  places: ContainerPlace[];
+}
+/**
+ * ContainerFile is one thing in a folder. Link: a symlink to it.
+ */
+export interface ContainerFile {
+  name: string;
+  kind: string; // dir, file, other
+  link?: boolean;
+  size: number /* int64 */;
+  modified: string;
+}
+/**
+ * ContainerFolder is one folder of a container, as it is on the server. More:
+ * it holds more than is listed.
+ */
+export interface ContainerFolder {
+  path: string;
+  host: string;
+  entries: ContainerFile[];
+  more?: boolean;
+}
+/**
+ * ContainerText is one text file. Hash names this content: a change says
+ * which one it was made from.
+ */
+export interface ContainerText {
+  path: string;
+  host: string;
+  text: string;
+  hash: string;
+  modified: string;
+}
+/**
+ * ContainerTextEdit is a new text for a file. Base is the Hash it was made
+ * from; "" writes over whatever is there. Confirm is the container's name,
+ * for a protected one that is restarted.
+ */
+export interface ContainerTextEdit {
+  path: string;
+  text: string;
+  base?: string;
+  confirm?: string;
+}
+/**
+ * ContainerFileChange makes Path (Folder: a folder), renames it to To, or
+ * removes it.
+ */
+export interface ContainerFileChange {
+  path: string;
+  to?: string;
+  folder?: boolean;
+}
+/**
+ * FileState is what came of applying a file.
+ */
+export type FileState = string;
+/**
+ * FileSaved: written, nothing was restarted.
+ */
+export const FileSaved: FileState = "saved";
+/**
+ * FileApplied: the container runs with it.
+ */
+export const FileApplied: FileState = "applied";
+/**
+ * FileRefused: the program does not accept it; the old text is back and
+ * nothing was restarted.
+ */
+export const FileRefused: FileState = "refused";
+/**
+ * FileUndone: the container ended with it, so the old text is back and
+ * it runs with that.
+ */
+export const FileUndone: FileState = "undone";
+/**
+ * FileDown: the container does not stay up, with the new text (Back is
+ * false) or the old one.
+ */
+export const FileDown: FileState = "down";
+/**
+ * ContainerFileOutcome is what came of saving or applying a file. Said is
+ * what the program printed about it; Hash is the file's now.
+ */
+export interface ContainerFileOutcome {
+  state: FileState;
+  said?: string;
+  back?: boolean;
+  hash: string;
+}
+/**
+ * ContainerFileVersion is one earlier text of a file, kept when it was
+ * changed here.
+ */
+export interface ContainerFileVersion {
+  id: string;
+  at: string;
+  size: number /* int64 */;
+}
+/**
+ * ContainerFileVersions are those of one file, newest first.
+ */
+export interface ContainerFileVersions {
+  versions: ContainerFileVersion[];
+}
+
+//////////
 // source: containers.go
 /*
 internal/types/containers.go

@@ -4,6 +4,7 @@ package docker
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -91,6 +92,46 @@ func (c *Client) Run(ctx context.Context, id, user string, argv []string) error 
 	defer res.Body.Close()
 	_, err = io.Copy(io.Discard, res.Body)
 	return err
+}
+
+// Output runs argv in container id to its end: what it printed, and its exit
+// code.
+func (c *Client) Output(ctx context.Context, id, user string, argv []string) (string, int, error) {
+	ex, err := c.Exec(ctx, id, user, argv, false)
+	if err != nil {
+		return "", 0, err
+	}
+	res, err := c.post(ctx, "/exec/"+url.PathEscape(ex)+"/start", map[string]any{}, false)
+	if err != nil {
+		return "", 0, err
+	}
+	defer res.Body.Close()
+	out, err := unframe(io.LimitReader(res.Body, 256<<10))
+	if err != nil {
+		return out, 0, err
+	}
+	var v struct {
+		ExitCode int `json:"ExitCode"`
+	}
+	err = c.versioned(ctx, "/exec/"+url.PathEscape(ex)+"/json", nil, &v)
+	return out, v.ExitCode, err
+}
+
+// unframe reads the engine's frames as one text.
+func unframe(r io.Reader) (string, error) {
+	var out bytes.Buffer
+	var head [8]byte
+	for {
+		if _, err := io.ReadFull(r, head[:]); err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				err = nil
+			}
+			return out.String(), err
+		}
+		if _, err := io.CopyN(&out, r, int64(binary.BigEndian.Uint32(head[4:]))); err != nil {
+			return out.String(), err
+		}
+	}
 }
 
 // Resize tells the command its terminal's new size.

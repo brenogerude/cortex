@@ -65,6 +65,14 @@ const DID: Record<string, string> = {
   terminal: "Terminal opened", "terminal closed": "Terminal closed",
 }
 
+const FILE_DID: Record<string, string> = { save: "Saved", apply: "Applied", create: "Made", delete: "Deleted", rename: "Renamed" }
+
+// did words an action; those on a file have its path after the verb.
+function did(action: string): string {
+  const at = action.indexOf(" /")
+  return at > 0 ? `${FILE_DID[action.slice(0, at)] ?? action.slice(0, at)}${action.slice(at)}` : (DID[action] ?? action)
+}
+
 // ActivitySection is what was done through Cortex to a container or a
 // stack, from where. at changes when there may be more.
 export function ActivitySection({ name, stack, at }: { name?: string; stack?: string; at: string }) {
@@ -83,7 +91,7 @@ export function ActivitySection({ name, stack, at }: { name?: string; stack?: st
         {events.map((e, i) => (
           <li key={`${e.at}${i}`} className="flex items-baseline gap-3 px-3 py-1.5 text-xs">
             <div className="min-w-0 flex-1">
-              <span className={e.error ? "text-danger" : "text-foreground"}>{e.error ? (e.action === "crash loop" ? "Keeps crashing" : e.action === "terminal" ? "Terminal did not open" : `Failed to ${e.action}`) : (DID[e.action] ?? e.action)}</span>
+              <span className={e.error ? "text-danger" : "text-foreground"}>{e.error ? (e.action === "crash loop" ? "Keeps crashing" : e.action === "terminal" ? "Terminal did not open" : `Failed to ${e.action}`) : did(e.action)}</span>
               {!name && e.name && <span className="text-muted-foreground"> {e.name}</span>}
               {e.error && <p className="break-words text-muted-foreground">{e.error}</p>}
             </div>

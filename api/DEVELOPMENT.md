@@ -53,8 +53,10 @@ api/                 module cortex/api (this)
     few VPN containers (Gluetun on two networks, running) and a fake upstream DHCP server;
   - dpkg-query and apt-get (`sysdeps.FakeApt`), output paced at 250 ms a
     line;
-  - Docker (`docker.Fake`), an in-memory engine with two stacks and a
-    standalone container (`containers.DemoDeps`);
+  - Docker (`docker.Fake`), an in-memory engine with two stacks and two
+    standalone containers (`containers.DemoDeps`). Their files are real, under
+    `<containers dir>/demo-files`: its nginx refuses braces that do not match,
+    and a container with the word "broken" in one of its files does not stay up;
   - the Linux accounts, sudo, sshd and Samba (`accounts.FakeHost`);
   - the packages to update and the automatic updates (`updates.FakeApt`);
   - pools mounted under `<storage>/mock-mnt`.
@@ -68,7 +70,8 @@ real tools in a throwaway Debian container (Docker needed).
 `api/internal/updates/real_test.sh [image]` does the same for the Updates
 service, with systemd, on an old Debian or Ubuntu image: it updates it.
 
-To read a real engine from the tests (read-only, skipped otherwise):
+To use a real engine from the tests (skipped otherwise; they change only the
+`cortex-test-*` containers they make):
 `DOCKER_TEST_SOCKET=/var/run/docker.sock go test -run TestReal -v ./lib/docker
 ./internal/containers`.
 

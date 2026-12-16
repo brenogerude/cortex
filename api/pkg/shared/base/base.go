@@ -40,6 +40,7 @@ import (
 	"cortex/api/internal/containers"
 	"cortex/api/internal/gateway"
 	"cortex/api/internal/health"
+	"cortex/api/internal/hostfile"
 	hostctl "cortex/api/internal/hostname"
 	"cortex/api/internal/httpapi"
 	"cortex/api/internal/kernlog"
@@ -112,6 +113,10 @@ func Main(b Binary) {
 	if len(os.Args) > 1 && os.Args[1] == "pipe" {
 		// Run by rsync in place of ssh, for a stack that moves.
 		os.Exit(containers.Pipe(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "files" {
+		// Run through sudo by this same program, for the file editor.
+		os.Exit(hostfile.Main(os.Stdin, os.Stdout))
 	}
 	envPath := flag.String("env", "../.env", "path to the shared .env (relative to api/)")
 	setupPath := flag.String("setup", "/srv/cortex/setup.toml", "path to setup.toml")

@@ -7,6 +7,7 @@ import { ContainerRow, StateMark } from "@/components/molecules/container-row"
 import { DangerZone, DetailList, DetailRow, DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
 import { SettingRow } from "@/components/molecules/setting-row"
 import { ControlBar, useControl } from "@/components/organisms/container-controls"
+import { ContainerFiles } from "@/components/organisms/container-files"
 import { ContainerLog } from "@/components/organisms/container-logs"
 import { ContainerTerminal } from "@/components/organisms/container-terminal"
 import { ActivitySection, SizeRow, UsageSection } from "@/components/organisms/container-usage"
@@ -237,12 +238,13 @@ export function ContainerSheet({ c, all, onBack, onAdopt, onMove, onClose }: {
     }
   }, [c.id, c.state, c.status])
 
-  const [tab, setTab] = useState<"details" | "logs" | "terminal">("details")
-  const { setShell, leave, dialog } = useLeave()
+  const [tab, setTab] = useState<"details" | "files" | "logs" | "terminal">("details")
+  const { setDirty, setShell, leave, dialog } = useLeave("What you changed in the file was not saved.")
+  const sharing = all.filter((o) => o.networkOf === c.name && o.state === "running").map((o) => o.name)
   const control = useControl({
     name: c.name,
     confirmName: c.protected ? c.name : undefined,
-    sharing: all.filter((o) => o.networkOf === c.name && o.state === "running").map((o) => o.name),
+    sharing,
     run: (verb, confirm) => actContainer(c.id, verb, confirm),
   })
   async function protect(v: boolean) {
@@ -276,10 +278,10 @@ export function ContainerSheet({ c, all, onBack, onAdopt, onMove, onClose }: {
       )}
       <MovedNote of={[c]} />
       <ControlBar name={c.name} start={!on(c) && !c.movedTo} stop={on(c)} busy={control.busy} ask={control.ask} onMove={c.movedTo ? undefined : onMove} />
-      <SheetTabs tabs={{ details: "Details", logs: "Logs", terminal: "Terminal" }} tab={tab} onTab={(k) => leave(() => setTab(k))} />
+      <SheetTabs tabs={{ details: "Details", ...(!c.movedTo && c.mounts.some((m) => m.kind === "bind") && { files: "Files" }), logs: "Logs", terminal: "Terminal" }} tab={tab} onTab={(k) => leave(() => setTab(k))} />
       {control.dialog}
       {dialog}
-      {tab === "logs" ? <ContainerLog of={[c]} name={c.name} /> : tab === "terminal" ? <ContainerTerminal of={[c]} onOpen={setShell} /> : (
+      {tab === "logs" ? <ContainerLog of={[c]} name={c.name} /> : tab === "terminal" ? <ContainerTerminal of={[c]} onOpen={setShell} /> : tab === "files" ? <ContainerFiles c={c} sharing={sharing} onDirty={setDirty} leave={leave} /> : (
       <>
       <UsageSection of={[c]} />
       <DetailSection title="Container">

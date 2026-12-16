@@ -30,6 +30,10 @@ type Fake struct {
 	Archs     map[string][]string // the CPU types of an image there
 	Arch      string              // of its machine, amd64 when empty
 	NoShell   string              // images with this in their name have no shell
+	// Ran answers a command run in a container (not a shell); Dies reports a
+	// container that ends as soon as it is started.
+	Ran  func(name string, argv []string) (out string, code int)
+	Dies func(name string) bool
 
 	mu      sync.Mutex
 	list    []Container
@@ -238,6 +242,9 @@ func (f *Fake) change(w http.ResponseWriter, r *http.Request, path string, answe
 		return
 	case verb == "start" || verb == "restart":
 		c.State, c.Status = "running", "Up 1 second"
+		if f.Dies != nil && f.Dies(strings.TrimPrefix(c.Names[0], "/")) {
+			c.State, c.Status = "exited", "Exited (1) 1 second ago"
+		}
 	case verb == "kill":
 		c.State, c.Status = "exited", "Exited (137) 1 second ago"
 	default:

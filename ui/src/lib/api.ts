@@ -13,6 +13,7 @@ import type {
   StorageResult, Leftovers, LeftoverCompare, SnapshotBrowse, ScrubSchedule, ScrubSchedules, MountCandidates, MountRequest,
   SnapshotPolicies, SnapshotPolicy, SnapshotPathInfo, PoolSubvolumes, PoolDevices, PoolDeviceRequest, PoolBalance, BalanceRequest,
   ContainersData, ContainerDetail, ContainerSecret, ContainerUsage, ContainerSize, ContainerActivity, ContainerLogs,
+  ContainerPlaces, ContainerFolder, ContainerText, ContainerTextEdit, ContainerFileVersions, ContainerFileOutcome, ContainerFileChange,
   TerminalMessage, StackCheck, StackDraft, StackFiles, StackHistory, StackJob, StackJobFrame, StackRemoval, StackVersion, StackProposal, StackProposals, PortainerLogin,
   ServiceTuning, StackTuning, StackUpdate, ContainerImages, ContainerNetworkDraft, ContainerNetworks, ContainerRegistries, ContainerVolumes, ContainerVolumeSizes, RegistryLogin,
   ContainerFolders, Move, MoveCheck, MovePlan, MovePointers, Moves, MoveSizes, MoveSource,
@@ -859,6 +860,35 @@ export async function getContainerSecret(id: string, name: string): Promise<Cont
 }
 export async function getContainerSize(id: string): Promise<ContainerSize> {
   return containersCall(`/api/containers/${id}/size`, "size")
+}
+const ofFile = (id: string, what: string, path: string) => `/api/containers/${id}/${what}?${new URLSearchParams({ path })}`
+export async function getContainerPlaces(id: string): Promise<ContainerPlaces> {
+  return containersCall(`/api/containers/${id}/places`, "folders")
+}
+export async function getContainerFolder(id: string, path: string): Promise<ContainerFolder> {
+  return containersCall(ofFile(id, "folder", path), "folder")
+}
+export async function getContainerFile(id: string, path: string): Promise<ContainerText> {
+  return containersCall(ofFile(id, "file", path), "file")
+}
+export async function getContainerFileVersions(id: string, path: string): Promise<ContainerFileVersions> {
+  return containersCall(ofFile(id, "file/versions", path), "versions")
+}
+export async function getContainerFileVersion(id: string, path: string, version: string): Promise<ContainerText> {
+  return containersCall(ofFile(id, `file/versions/${encodeURIComponent(version)}`, path), "version")
+}
+// FileChangedError: the file is another than the one the edit was made from.
+export class FileChangedError extends Error {}
+// writeContainerFile saves a file, or applies it: the container restarts
+// with it, or gets the old one back.
+export async function writeContainerFile(id: string, d: ContainerTextEdit, apply: boolean): Promise<ContainerFileOutcome> {
+  const res = await (apply ? send("POST", `/api/containers/${id}/file/apply`, d) : send("PUT", `/api/containers/${id}/file`, d))
+  if (res.status === 412) throw new FileChangedError("It was changed meanwhile")
+  if (!res.ok) throw await errorOf(res, "file")
+  return (await res.json()) as ContainerFileOutcome
+}
+export async function changeContainerFile(id: string, what: "make" | "rename" | "delete", d: ContainerFileChange): Promise<void> {
+  return containersDo(what === "delete" ? "DELETE" : "POST", `/api/containers/${id}/file${what === "rename" ? "/rename" : ""}`, what, d)
 }
 export async function getContainerActivity(of: { name?: string; stack?: string }): Promise<ContainerActivity> {
   return containersCall(`/api/containers/activity?${new URLSearchParams(of)}`, "activity")

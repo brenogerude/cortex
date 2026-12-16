@@ -22,6 +22,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ import (
 	"cortex/api/internal/disks"
 	"cortex/api/internal/gateway"
 	"cortex/api/internal/health"
+	"cortex/api/internal/hostfile"
 	hostctl "cortex/api/internal/hostname"
 	"cortex/api/internal/httpapi"
 	"cortex/api/internal/kernlog"
@@ -217,6 +219,10 @@ func newContainersCapability(mock, other bool, dir string) (httpapi.Option, func
 	if os.Geteuid() != 0 {
 		prefix = []string{"sudo", "-n"}
 	}
+	self, err := os.Executable()
+	if err != nil {
+		log.Printf("containers: where this program is: %v", err)
+	}
 	access := docker.HostAccess(docker.Socket, btrfs.Run)
 	sv := containers.New(containers.Deps{
 		Client: docker.New(docker.Unix(docker.Socket)),
@@ -227,6 +233,8 @@ func newContainersCapability(mock, other bool, dir string) (httpapi.Option, func
 			_, err := exec.LookPath("rsync")
 			return err == nil
 		},
+		Edit:   hostfile.AsRoot(append(slices.Clone(prefix), self, "files")),
+		Own:    []string{filepath.Dir(self), dir},
 		Runner: &detach.Runner{Dir: filepath.Join(dir, "runs"), Prefix: prefix, Unit: "cortex-stack-", About: "Cortex stack", Systemd: hasSystemd()},
 		Host:   containers.Host{Listening: host.Listening, Mounts: mountPoints, Addresses: ownAddresses, Links: ownLinks, Subvolume: subvolumeOf},
 		Installed: func() bool {

@@ -94,6 +94,11 @@ func (s *Service) Act(ctx context.Context, id, verb, confirm, from string) error
 	if verb != "start" && verb != "restart" {
 		return nil
 	}
+	return s.renew(ctx, c, all, from)
+}
+
+// renew restarts those of all that run on the network of c.
+func (s *Service) renew(ctx context.Context, c types.Container, all []types.Container, from string) error {
 	return each(all, func(o types.Container) error {
 		if o.NetworkOf != c.Name || o.State != "running" {
 			return nil

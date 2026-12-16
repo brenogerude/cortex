@@ -64,6 +64,7 @@ type ContainersService interface {
 	Terminal(ctx context.Context, id string, sh containers.Shell, from string, con containers.Console) error
 	Logs(ctx context.Context, ids []string, tail int, emit func(types.ContainerLogs)) error
 	MovingService
+	EditingService
 }
 
 // WithContainers mounts the Containers routes.
@@ -217,6 +218,7 @@ func registerContainers(api *gin.RouterGroup, h *handlers) {
 		}
 		respondAction(c, s.Protect(c.Request.Context(), c.Param("id"), req.On, c.ClientIP()))
 	})
+	registerEditing(one, s)
 	one.GET("/size", func(c *gin.Context) {
 		v, err := s.Size(c.Request.Context(), c.Param("id"))
 		respondContainer(c, v, err)

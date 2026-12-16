@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"cortex/api/internal/hostfile"
 	"cortex/api/internal/types"
 	"cortex/api/lib/docker"
 )
@@ -63,6 +64,10 @@ type Deps struct {
 	Copier Copier
 	// CanCopy reports whether this machine can copy folders.
 	CanCopy func() bool
+	// Edit works on files of this machine as root; nil: it cannot.
+	Edit func(ctx context.Context, q hostfile.Request) (hostfile.Answer, error)
+	// Own are folders of Cortex, which the file editor never opens.
+	Own []string
 }
 
 // Service reads the engine.
@@ -84,6 +89,7 @@ type Service struct {
 	crashes map[string]*crashes // by container id
 	found   *found              // what the registries have; nil until read
 	asking  sync.Mutex          // held while the registries are asked
+	edits   sync.Mutex          // held while a file is changed
 }
 
 // UnitStopped reads `systemctl show docker.service` (LoadState and

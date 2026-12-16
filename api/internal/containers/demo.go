@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -62,6 +63,8 @@ func DemoDeps(dir string, other bool) Deps {
 	f.Remote = map[string]string{"jellyfin/jellyfin:10.11.4": "sha256:" + demoID("newer jellyfin"), "cloudflare/cloudflared:2026.11.1": "sha256:" + demoID("newer cloudflared")}
 	disk := &demoDisk{has: map[string]bool{"/mnt/pool/backup": true}}
 	c := &demoCompose{f: f, disk: disk}
+	editor, mounts := &demoEditor{dir: filepath.Join(dir, "demo-files")}, map[string][]docker.Mount{}
+	editor.behave(f, mounts)
 	address := "192.168.1.10"
 	if other {
 		f.Arch, address = "arm64", "192.168.1.20"
@@ -87,6 +90,8 @@ func DemoDeps(dir string, other bool) Deps {
 			env:    []string{"POSTGRES_USER=grafana", "POSTGRES_PASSWORD=demo-db-pass"}, cmd: []string{"docker-entrypoint.sh", "postgres"}},
 		{name: "prometheus", image: "prom/prometheus:v3.8.0", stack: "monitoring", dir: watch, state: "exited", status: "Exited (137) 20 minutes ago", exit: 137, oom: true,
 			mounts: []docker.Mount{volume("monitoring_prometheus", "/prometheus")}, cmd: []string{"/bin/prometheus", "--config.file=/etc/prometheus/prometheus.yml"}},
+		{name: "nginx", image: "nginx:1.29-alpine", state: "running", status: "Up 3 weeks", ports: both(80, 80, "tcp"),
+			mounts: []docker.Mount{bind(demoNginx, "/etc/nginx", true), bind("/etc/localtime", "/etc/localtime", false)}, cmd: []string{"nginx", "-g", "daemon off;"}},
 		{name: "cloudflared", image: "cloudflare/cloudflared:2026.11.1", state: "running", status: "Up 3 weeks",
 			cmd: []string{"cloudflared", "tunnel", "run", "--token", "demo-tunnel-token-0001"}},
 	} {
@@ -95,6 +100,7 @@ func DemoDeps(dir string, other bool) Deps {
 			continue
 		}
 		c.image(d.image)
+		mounts[d.name] = d.mounts
 		f.Put(d.entry(), d.record())
 		for _, m := range d.mounts {
 			disk.fill(m.Source)
@@ -134,7 +140,7 @@ func DemoDeps(dir string, other bool) Deps {
 			f.Write(demoID("grafana"), demoTime(now.Add(time.Millisecond)), "level=info msg=\"Request Completed\" method=GET status=200")
 		}
 	}()
-	return Deps{Client: docker.New(f.Dial), Dir: dir, Exec: c.exec, Runner: c, Copier: demoCopier{disk}, Installed: func() bool { return true }, Stopped: func(context.Context) bool { return false }, Host: Host{
+	return Deps{Client: docker.New(f.Dial), Dir: dir, Exec: c.exec, Edit: editor.edit, Runner: c, Copier: demoCopier{disk}, Installed: func() bool { return true }, Stopped: func(context.Context) bool { return false }, Host: Host{
 		Mounts: func() ([]string, []string) { return []string{"/", "/mnt/pool"}, []string{"/mnt/pool"} },
 		Links: func() []types.ServerAddress {
 			return []types.ServerAddress{{Address: address, Interface: "eth0"}, {Address: "10.8.0.1", Interface: "wg0", VPN: true}}

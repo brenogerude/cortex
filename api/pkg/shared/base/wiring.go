@@ -47,6 +47,7 @@ import (
 	"cortex/api/internal/store"
 	"cortex/api/internal/sysdeps"
 	"cortex/api/internal/types"
+	"cortex/api/internal/updates"
 	"cortex/api/internal/worker"
 	"cortex/api/lib/config"
 	"cortex/api/lib/cron"
@@ -703,6 +704,21 @@ func newAccounts(storage string) *accounts.Service {
 	}
 	s := accounts.New(d)
 	go s.Recover(context.Background())
+	return s
+}
+
+// newUpdates builds the Updates page. SYSTEM_MOCK=1 (dev only) gives it a
+// made-up machine in memory.
+func newUpdates(storage string) *updates.Service {
+	d := updates.Deps{Dir: filepath.Join(storage, "updates")}
+	if env.Bool("SYSTEM_MOCK") {
+		f := updates.NewFakeApt()
+		f.Delay = 250 * time.Millisecond
+		d = f.Deps(d.Dir)
+	}
+	s := updates.New(d)
+	s.Resume()
+	go s.Watch(context.Background())
 	return s
 }
 

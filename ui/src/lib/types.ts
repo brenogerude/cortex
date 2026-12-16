@@ -3668,3 +3668,134 @@ export interface ResourceSnapshot {
    */
   vpu?: Vpu;
 }
+
+//////////
+// source: updates.go
+/*
+internal/types/updates.go - the Updates page: the packages of one machine
+that have a newer version, the programs still running an old one, and the
+system's own automatic updates.
+*/
+
+/**
+ * UpdatePackage is one package with a newer version. Interrupts says what
+ * taking it means: "machine" (works only after a restart), "containers" or
+ * "shares" (its service restarts and drops them), or "".
+ */
+export interface UpdatePackage {
+  name: string;
+  from: string;
+  to: string;
+  source: string;
+  security: boolean;
+  interrupts: string;
+}
+/**
+ * KeptPackage has a newer version apt leaves alone: held (by someone),
+ * phased (Ubuntu hands it out gradually) or kept (it would break another).
+ */
+export interface KeptPackage {
+  name: string;
+  reason: string;
+}
+/**
+ * StaleService runs files an update has replaced. Restart is safe, careful
+ * (Why says what it interrupts), machine (only a restart of the machine
+ * renews it) or session (it ends when the person signs out).
+ */
+export interface StaleService {
+  unit: string;
+  restart: string;
+  why: string;
+}
+/**
+ * UpdatesRestart says whether the machine waits for a restart, and for what.
+ */
+export interface UpdatesRestart {
+  needed: boolean;
+  kernel: string; // running
+  newKernel: string; // installed and waiting; "" for none
+  packages: string[];
+}
+/**
+ * AutoSettings are the automatic updates as chosen here. Scope is security,
+ * system (everything from Debian or Ubuntu) or all (other repositories too).
+ * At and RestartAt are HH:MM, the machine's time.
+ */
+export interface AutoSettings {
+  on: boolean;
+  scope: string;
+  at: string;
+  kernel: boolean;
+  services: boolean;
+  restart: boolean;
+  restartAt: string;
+}
+/**
+ * AutoUpdates is their state: what is in force (Set), whether unattended-upgrades is installed,
+ * whether Cortex or someone else set it, and when it runs next.
+ */
+export interface AutoUpdates {
+  set: AutoSettings;
+  installed: boolean;
+  managed: boolean;
+  next: string;
+}
+/**
+ * UpdateRun is one past apt run. By is automatic, cortex or terminal.
+ */
+export interface UpdateRun {
+  when: string;
+  by: string;
+  updated: string[];
+  added: string[];
+  removed: string[];
+  finished: boolean;
+}
+/**
+ * UpdatesJob is the running or last job: check, update, restart or setup.
+ */
+export interface UpdatesJob {
+  id: string;
+  action: string;
+  names: string[];
+  state: string; // running, ok, failed
+  log: string[];
+  started: string;
+  finished: string;
+  error: string;
+}
+export interface UpdatesData {
+  system: string;
+  checked: string; // when the lists were last refreshed
+  packages: UpdatePackage[];
+  kept: KeptPackage[];
+  services: StaleService[];
+  restart: UpdatesRestart;
+  auto: AutoUpdates;
+  runs: UpdateRun[];
+  job?: UpdatesJob;
+}
+/**
+ * UpdatesRequest names packages or services. Remove accepts the packages
+ * the update would take away, as the preview listed them.
+ */
+export interface UpdatesRequest {
+  names: string[];
+  remove: string[];
+}
+/**
+ * UpdatesHold keeps a package at its version, or lets it go.
+ */
+export interface UpdatesHold {
+  name: string;
+  held: boolean;
+}
+/**
+ * UpdatesPreview is what apt would do for a set of packages.
+ */
+export interface UpdatesPreview {
+  updated: string[];
+  added: string[];
+  removed: string[];
+}

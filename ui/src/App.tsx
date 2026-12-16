@@ -7,6 +7,7 @@ import { ControlPanelShell } from "@/components/templates/control-panel-shell"
 import { Dashboard } from "@/components/organisms/dashboard"
 import { LoginForm } from "@/components/organisms/login-form"
 import { FileServicesPage } from "@/components/organisms/file-services-page"
+import { UpdatesPage } from "@/components/organisms/updates-page"
 import { DependenciesPage } from "@/components/organisms/dependencies-page"
 import { ContainersPage } from "@/components/organisms/containers-page"
 import { NodesPage } from "@/components/organisms/nodes-page"
@@ -125,6 +126,7 @@ function AuthedApp({ skipAuth }: { skipAuth: boolean }) {
           <Route path="scheduler" element={<SchedulerPage />} />
           <Route path="backup" element={<BackupPage />} />
           <Route path="network" element={<NetworkPage />} />
+          <Route path="updates" element={<UpdatesPage />} />
           <Route path="dependencies" element={<DependenciesPage />} />
           <Route path="firewall" element={<FirewallPage />} />
           <Route path="topology" element={<TopologyPage />} />

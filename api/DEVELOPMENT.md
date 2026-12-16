@@ -56,14 +56,17 @@ api/                 module cortex/api (this)
   - Docker (`docker.Fake`), an in-memory engine with two stacks and a
     standalone container (`containers.DemoDeps`);
   - the Linux accounts, sudo, sshd and Samba (`accounts.FakeHost`);
+  - the packages to update and the automatic updates (`updates.FakeApt`);
   - pools mounted under `<storage>/mock-mnt`.
 
-  The Users and Groups, Background Services, Scheduled Tasks, Connections,
+  The Users and Groups, Updates, Background Services, Scheduled Tasks, Connections,
   Dependencies and Storage Pools pages then work off a server. Never set either
   flag on a real server.
 
 `api/internal/accounts/real_test.sh` runs the Users and Groups service with the
 real tools in a throwaway Debian container (Docker needed).
+`api/internal/updates/real_test.sh [image]` does the same for the Updates
+service, with systemd, on an old Debian or Ubuntu image: it updates it.
 
 To read a real engine from the tests (read-only, skipped otherwise):
 `DOCKER_TEST_SOCKET=/var/run/docker.sock go test -run TestReal -v ./lib/docker

@@ -113,6 +113,7 @@ func TestKindAndServes(t *testing.T) {
 		{"a storage-only node", "the LAN is set", "the router is not its", []string{"storage"}, []string{"net"}, "/api/gateway/lan", Advanced, false},
 		{"any node", "its services are asked", "core: it serves them", nil, nil, "/api/services/x", Core, true},
 		{"any node", "its accounts are asked", "core: it serves them", nil, nil, "/api/accounts/users/ana", Core, true},
+		{"any node", "its updates are asked", "core: it serves them", nil, nil, "/api/updates/run", Core, true},
 		{"any node", "its state is asked", "core: it serves it", nil, nil, "/api/state", Core, true},
 		{"a joined storage-only core", "the master orders an update", "internal: it serves it", []string{"storage"}, []string{"disks"}, "/api/node/update", Internal, true},
 		{"a joined core with no module", "the master renames it", "internal: it serves it", nil, nil, "/api/node/hostname", Internal, true},

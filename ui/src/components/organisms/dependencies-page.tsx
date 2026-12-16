@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Figure, FigureStrip } from "@/components/atoms/figure"
-import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { Panel } from "@/components/atoms/panel"
 import { DepRow, DepSheet } from "@/components/molecules/dep-item"
 import { ActionButton } from "@/components/molecules/action-button"
 import { HeaderActions } from "@/components/molecules/header-actions"
+import { JobPanel } from "@/components/molecules/job-panel"
 import { Pager } from "@/components/molecules/pager"
 import { SectionHead } from "@/components/molecules/section-head"
-import { StatusBadge } from "@/components/atoms/status-badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -21,10 +20,10 @@ import {
 import { DepsError, dismissDepsJob, getDeps, installDeps, uninstallDeps } from "@/lib/api"
 import { ACTION_LABEL, aptPreview, GROUPS, jobRunning, packageFor, summarize, type DepsAction } from "@/lib/deps"
 import { paginate } from "@/lib/health"
-import { CancelCircleIcon, DeleteIcon, Icon, LoadingIcon, PackageIcon, RefreshIcon, type IconGlyph } from "@/lib/icons"
+import { DeleteIcon, Icon, LoadingIcon, PackageIcon, RefreshIcon, type IconGlyph } from "@/lib/icons"
 import type { TileHue } from "@/components/atoms/glyph-tile"
 import { toast } from "@/lib/toast"
-import type { Dependency, DepsData, DepsJob } from "@/lib/types"
+import type { Dependency, DepsData } from "@/lib/types"
 
 type Ask = { items: Dependency[]; action: DepsAction }
 
@@ -41,54 +40,6 @@ const GROUP_LOOK: Record<string, { icon: IconGlyph; hue: TileHue }> = {
   storage: { icon: PackageIcon, hue: "purple" },
   containers: { icon: PackageIcon, hue: "pink" },
   leftover: { icon: DeleteIcon, hue: "orange" },
-}
-
-// JobPanel shows the running or last apt job with its output, kept scrolled
-// to the newest line while it runs. A finished job can be dismissed; lost
-// says the page could not reach the server on its last reads.
-function JobPanel({ job, lost, dismissing, onDismiss }: {
-  job: DepsJob
-  lost: boolean
-  dismissing: boolean
-  onDismiss: () => void
-}) {
-  const ref = useRef<HTMLPreElement>(null)
-  useEffect(() => {
-    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight
-  }, [job.log.length])
-  const tone = job.state === "running" ? "live" : job.state === "ok" ? "ok" : "bad"
-  const label = job.state === "running" ? "Running" : job.state === "ok" ? "Done" : "Failed"
-  return (
-    <Panel className="flex flex-col gap-3" data-testid="job-panel">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <GlyphTile icon={job.action === "uninstall" ? DeleteIcon : PackageIcon} hue={job.state === "running" ? "blue" : job.state === "ok" ? "green" : "orange"} />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm leading-5 font-medium text-foreground">
-            {ACTION_LABEL[job.action as DepsAction] ?? "Install"}{" "}
-            <span className="font-mono">{job.packages.join(" ")}</span>
-          </h2>
-          <p className="micro num truncate">
-            {job.finished ? `Finished ${new Date(job.finished).toLocaleTimeString()}` : `Started ${new Date(job.started).toLocaleTimeString()}`}
-          </p>
-        </div>
-        <StatusBadge tone={tone} pulse={job.state === "running"}>{label}</StatusBadge>
-        {job.state !== "running" && (
-          <Button size="sm" variant="outline" className="rounded-lg" disabled={dismissing} onClick={onDismiss}>
-            <Icon icon={CancelCircleIcon} size={14} />
-            Dismiss
-          </Button>
-        )}
-      </div>
-      {lost && job.state === "running" && (
-        <p className="text-xs text-warning" role="status">Lost contact with the server; still checking. apt-get keeps running there.</p>
-      )}
-      {job.error && <p className="text-sm text-danger" role="alert">apt-get failed: {job.error}. The output below says why.</p>}
-      <pre ref={ref} data-testid="job-log"
-        className="max-h-72 overflow-auto whitespace-pre-wrap break-all well p-3 font-mono text-2xs leading-relaxed text-muted-foreground">
-        {job.log.length ? job.log.join("\n") : "Waiting for apt-get..."}
-      </pre>
-    </Panel>
-  )
 }
 
 // DependenciesPage lists the OS packages Cortex relies on, in blocks: the
@@ -216,7 +167,8 @@ export function DependenciesPage() {
       )}
 
       {data?.job && (
-        <JobPanel job={data.job} lost={lost} dismissing={dismissing} onDismiss={() => void dismiss(data.job!.id)} />
+        <JobPanel job={data.job} icon={data.job.action === "uninstall" ? DeleteIcon : PackageIcon} title={ACTION_LABEL[data.job.action as DepsAction] ?? "Install"}
+          names={data.job.packages.join(" ")} tool="apt-get" lost={lost} dismissing={dismissing} onDismiss={() => void dismiss(data.job!.id)} />
       )}
 
       {error && !data ? (

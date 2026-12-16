@@ -22,6 +22,7 @@ import type {
   BackupData, BackupJobRequest, BackupLogLine, BackupRun, BrowseData, RestoreRequest,
   DepsData, DepsDismissRequest, DepsInstallRequest, DepsUninstallRequest,
   DnsServer, DnsServers,
+  AutoSettings, UpdatesData, UpdatesHold, UpdatesPreview, UpdatesRequest,
   FirewallConfig, FirewallData, GatewayData, IfaceConfig, LanConfig, MdnsRequest, PoliciesRequest, VpnRequest,
 } from "./types"
 
@@ -1188,6 +1189,35 @@ export async function installDeps(ids: string[], reinstall: boolean): Promise<De
 // in only for them.
 export async function uninstallDeps(ids: string[]): Promise<DepsData> {
   return depsCall("POST", "/api/deps/uninstall", { ids } satisfies DepsUninstallRequest)
+}
+
+// --- Updates (the machine's packages, its services and automatic updates) ---
+// UpdatesError carries the page's fresh state when the server sent it along.
+export class UpdatesError extends Error {
+  data?: UpdatesData
+  constructor(message: string, data?: UpdatesData) {
+    super(message)
+    this.data = data
+  }
+}
+async function updatesCall(method: string, path: string, body?: unknown): Promise<UpdatesData> {
+  const res = await send(method, `/api/updates${path}`, body)
+  const b = (await res.json().catch(() => ({}))) as { updates?: UpdatesData; error?: string }
+  if (!res.ok || !b.updates) throw new UpdatesError(b.error ?? `${method} /api/updates${path}: ${res.status}`, b.updates)
+  return b.updates
+}
+export const getUpdates = () => updatesCall("GET", "")
+export const checkPackages = () => updatesCall("POST", "/check")
+export const runUpdates = (names: string[], remove: string[]) => updatesCall("POST", "/run", { names, remove } satisfies UpdatesRequest)
+export const restartStale = (names: string[]) => updatesCall("POST", "/services", { names, remove: [] } satisfies UpdatesRequest)
+export const holdPackage = (name: string, held: boolean) => updatesCall("PUT", "/hold", { name, held } satisfies UpdatesHold)
+export const setAutoUpdates = (a: AutoSettings) => updatesCall("PUT", "/auto", a)
+export const dismissUpdatesJob = (id: string) => updatesCall("DELETE", `/job/${encodeURIComponent(id)}`)
+export async function previewUpdates(names: string[]): Promise<UpdatesPreview> {
+  const res = await send("POST", "/api/updates/preview", { names, remove: [] } satisfies UpdatesRequest)
+  const b = (await res.json().catch(() => ({}))) as { preview?: UpdatesPreview; error?: string }
+  if (!res.ok || !b.preview) throw new Error(b.error ?? `POST /api/updates/preview: ${res.status}`)
+  return b.preview
 }
 
 // --- Security (this instance's web server and sessions) ---

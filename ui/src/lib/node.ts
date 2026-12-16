@@ -110,6 +110,7 @@ export const SECTION_SCOPE: Record<string, string> = {
   disks: "baseline",
   services: "core",
   scheduler: "core",
+  updates: "core",
   dependencies: "core",
   users: "core",
   containers: "containers",

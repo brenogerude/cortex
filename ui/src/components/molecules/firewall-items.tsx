@@ -57,15 +57,15 @@ export function RuleRow({
       <Chip className="num hidden sm:inline-flex" title="Packets matched since the rules were applied">{r.hits} hits</Chip>
       <span className="hidden sm:inline">{ruleBadge(r)}</span>
       <div className="flex shrink-0 items-center">
-        <Button variant="ghost" size="icon-sm" aria-label={`Move ${label} up`} disabled={locked || first} onClick={() => onMove(-1)}>
+        <Button variant="ghost" size="icon" aria-label={`Move ${label} up`} disabled={locked || first} onClick={() => onMove(-1)}>
           <Icon icon={ArrowUpIcon} size={14} />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label={`Move ${label} down`} disabled={locked || last} onClick={() => onMove(1)}>
+        <Button variant="ghost" size="icon" aria-label={`Move ${label} down`} disabled={locked || last} onClick={() => onMove(1)}>
           <Icon icon={ArrowDownIcon} size={14} />
         </Button>
       </div>
       <ToggleSwitch aria-label={`Rule ${label} on`} checked={r.enabled} disabled={locked} onChange={onToggle} />
-      <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Show details of ${label}`} title="Match, hits, edit, remove">
+      <Button variant="ghost" size="icon" onClick={onOpen} aria-label={`Show details of ${label}`} title="Match, hits, edit, remove">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>
     </li>
@@ -134,7 +134,7 @@ export function AliasRow({ a, builtin, onOpen }: { a: FwAlias; builtin: boolean;
       </div>
       <Chip className="num">{a.members.length} {a.members.length === 1 ? "address" : "addresses"}</Chip>
       {onOpen && (
-        <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Show details of alias ${a.name}`} title="Addresses, change, remove">
+        <Button variant="ghost" size="icon" onClick={onOpen} aria-label={`Show details of alias ${a.name}`} title="Addresses, change, remove">
           <Icon icon={ChevronRightIcon} size={14} />
         </Button>
       )}
@@ -189,7 +189,7 @@ export function RouteRow({ r, onOpen }: { r: StaticRoute; onOpen: () => void }) 
         <p className="truncate font-mono text-xs text-muted-foreground">via {r.via}{r.dev ? ` dev ${r.dev}` : ""}{r.note ? ` - ${r.note}` : ""}</p>
       </div>
       <StatusBadge tone={r.active ? "ok" : "warn"}>{r.active ? "Active" : "Missing"}</StatusBadge>
-      <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Show details of route ${r.dst}`} title="Gateway, interface, remove">
+      <Button variant="ghost" size="icon" onClick={onOpen} aria-label={`Show details of route ${r.dst}`} title="Gateway, interface, remove">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>
     </li>

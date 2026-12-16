@@ -39,7 +39,7 @@ export function ProcessFilterSheet({ value, onChange, onClose }: { value: ProcFi
 
         <div className="flex flex-col gap-1.5">
           <span className="label">Sort by</span>
-          <div role="radiogroup" aria-label="Sort by" className="grid grid-cols-4 gap-1 rounded-lg bg-muted p-1">
+          <div role="radiogroup" aria-label="Sort by" className="grid h-control grid-cols-4 gap-0.5 rounded-lg bg-muted p-0.5">
             {SORTS.map((s) => (
               <button
                 key={s.id}
@@ -48,7 +48,7 @@ export function ProcessFilterSheet({ value, onChange, onClose }: { value: ProcFi
                 aria-checked={value.sort === s.id}
                 onClick={() => set("sort", s.id)}
                 className={cn(
-                  "rounded-md px-2 py-1.5 text-xs font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                  "rounded-md px-2 text-xs font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
                   value.sort === s.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
                 )}
               >

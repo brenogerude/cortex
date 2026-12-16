@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 
-import { NativeSelect } from "@/components/atoms/native-select"
 import { Button } from "@/components/ui/button"
+import { Select } from "@/components/ui/select"
 import { markKernelSeen } from "@/lib/api"
 import { hintFor, isSeen, KIND_LABEL } from "@/lib/kernel-events"
 import { toast } from "@/lib/toast"
@@ -82,12 +82,8 @@ export function KernelEventsPanel({ kernel }: { kernel?: KernelLog }) {
           </Button>
         )}
         {disks.length > 1 && (
-          <NativeSelect value={disk} aria-label="Filter kernel events by disk" className="w-44" onChange={(e) => setDisk(e.target.value)}>
-            <option value="">All disks</option>
-            {disks.map(([id, name]) => (
-              <option key={id} value={id}>{name}</option>
-            ))}
-          </NativeSelect>
+          <Select value={disk} aria-label="Filter kernel events by disk" className="w-44" onChange={setDisk}
+            options={[{ value: "", label: "All disks" }, ...disks.map(([value, label]) => ({ value, label }))]} />
         )}
       </div>
 

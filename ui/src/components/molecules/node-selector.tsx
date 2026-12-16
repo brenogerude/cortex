@@ -51,7 +51,7 @@ export function NodeSelector({
     </>
   )
   const trigger =
-    "inline-flex h-8 min-w-0 max-w-full items-center gap-2 rounded-lg border border-input bg-card px-2.5 text-sm font-medium text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    "inline-flex h-control min-w-0 max-w-full items-center gap-2 rounded-lg border border-input bg-card px-2.5 text-sm font-medium text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
   if (fixed) {
     return (
       <span data-testid="node-selector" aria-label="Node" title={title(current)} className={cn(trigger, className)}>
@@ -80,7 +80,7 @@ export function NodeSelector({
                 title={title(h)}
                 onClick={() => { setOpen(false); onChange(h.key) }}
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+                  "flex w-full items-center gap-2 rounded-lg min-h-control px-2.5 py-1 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
                   active ? "font-medium text-foreground" : "text-muted-foreground",
                 )}
               >

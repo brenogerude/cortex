@@ -455,7 +455,7 @@ const CSS = `
 .tp-cell.row > * { flex: 1; }
 .tp-zoombar { position: absolute; right: 12px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 2px; background: var(--card);
   border: 1px solid var(--card-line); border-radius: 10px; padding: 3px; box-shadow: 0 4px 14px -6px #00000030; cursor: default; }
-.tp-zoombar button { border: 0; background: transparent; font-size: 14px; font-weight: 500; color: var(--foreground); min-width: 30px; height: 28px; border-radius: 7px; cursor: pointer; padding: 0 8px; }
+.tp-zoombar button { border: 0; background: transparent; font-size: 14px; font-weight: 500; color: var(--foreground); min-width: 30px; height: var(--control); border-radius: 7px; cursor: pointer; padding: 0 8px; }
 .tp-zoombar button:hover { background: var(--muted); }
 .tp-zoombar .pct { font: 11px var(--font-mono); min-width: 52px; }
 .tp-zoombar .txt { font-size: 12px; }

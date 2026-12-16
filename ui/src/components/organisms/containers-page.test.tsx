@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { openOptions, pickOption } from "@/lib/pick-option"
 import type { Container, ContainerDetail, ContainerLogs, ContainersData, ContainerUsage } from "@/lib/types"
 
 type Stream = { onData: (d: ContainersData) => void; onUsage: (u: ContainerUsage) => void; onError: (refused: boolean) => void }
@@ -326,9 +327,9 @@ describe("ContainersPage", () => {
     fireEvent.click(await screen.findByLabelText("Show details of stack media"))
     fireEvent.click(screen.getByRole("tab", { name: "Compose and .env" }))
     fireEvent.click(await screen.findByRole("tab", { name: "Ports and limits" }))
-    const reach = (await screen.findByLabelText("Who reaches port 8096 of app")) as HTMLSelectElement
-    expect([...reach.options].map((o) => o.text)).toEqual(["Every network", "This server only", "VPN only (10.8.0.1, wg0)"])
-    fireEvent.change(reach, { target: { value: "127.0.0.1" } })
+    const reach = await screen.findByLabelText("Who reaches port 8096 of app")
+    expect((await openOptions(reach)).map((o) => o.textContent)).toEqual(["Every network", "This server only", "VPN only (10.8.0.1, wg0)"])
+    await pickOption(reach, "This server only")
     fireEvent.click(screen.getByText("Write to the file"))
     await waitFor(() => expect(api.tuneStack).toHaveBeenLastCalledWith("new"))
     expect(api.tuneStack.mock.calls[1]).toEqual(["old", [s("app", [{ ...port, address: "127.0.0.1" }])]])

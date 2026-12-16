@@ -124,7 +124,7 @@ export function ShareDialog({
               <div className="flex flex-wrap items-center justify-end gap-1 text-xs text-muted-foreground">
                 <span>On:</span>
                 {data.roots.map((r) => (
-                  <Button key={r} type="button" variant="outline" size="sm" className="h-6 px-2 font-mono text-xs"
+                  <Button key={r} type="button" variant="outline" size="sm" className="px-2 font-mono text-xs"
                     onClick={() => set("path", s.name ? `${r}/${s.name}` : r)}>
                     {r}{s.name ? `/${s.name}` : ""}
                   </Button>
@@ -186,7 +186,7 @@ export function ShareDialog({
                 <div className="flex flex-wrap items-center justify-end gap-1 text-xs text-muted-foreground">
                   <span>Samba accounts:</span>
                   {data.users.map((u) => (
-                    <Button key={u} type="button" variant="outline" size="sm" className="h-6 px-2 font-mono text-xs" onClick={() => addUser(u)}>
+                    <Button key={u} type="button" variant="outline" size="sm" className="px-2 font-mono text-xs" onClick={() => addUser(u)}>
                       + {u}
                     </Button>
                   ))}
@@ -209,7 +209,7 @@ export function ShareDialog({
                 <Input aria-label={`Parameter ${i + 1} value`} value={c.value} placeholder="0660"
                   onChange={(e) => set("custom", s.custom.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
                   className="flex-1 rounded-lg font-mono text-xs" />
-                <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove parameter ${c.key || i + 1}`}
+                <Button type="button" variant="ghost" size="icon" aria-label={`Remove parameter ${c.key || i + 1}`}
                   onClick={() => set("custom", s.custom.filter((_, j) => j !== i))}>
                   <Icon icon={DeleteIcon} size={14} />
                 </Button>

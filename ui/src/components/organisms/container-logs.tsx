@@ -1,8 +1,8 @@
 import { memo, useEffect, useRef, useState } from "react"
 
-import { NativeSelect } from "@/components/atoms/native-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { openContainerLogs } from "@/lib/api"
 import { filterLogs, LOG_KEPT, plainText } from "@/lib/containers"
 import { ArrowDownIcon, ClockIcon, DownloadIcon, Icon } from "@/lib/icons"
@@ -93,13 +93,11 @@ export function ContainerLog({ of, name }: { of: Container[]; name: string }) {
     <div className="flex flex-col gap-2" data-testid="container-log">
       <div className="flex flex-wrap items-center gap-2">
         <Input aria-label="Filter log lines" placeholder="Filter lines" value={query} onChange={(e) => setQuery(e.target.value)} className="min-w-32 flex-1 rounded-lg" />
-        <NativeSelect aria-label="Lines to start with" className="w-auto" value={tail} onChange={(e) => setTail(Number(e.target.value))}>
-          {TAILS.map((t) => <option key={t} value={t}>Last {t}</option>)}
-        </NativeSelect>
-        <Button size="icon-sm" variant={times ? "secondary" : "outline"} className="rounded-lg" aria-pressed={times} aria-label="Show times" title="Show times" onClick={() => setTimes(!times)}>
+        <Select aria-label="Lines to start with" className="w-auto" value={tail} onChange={setTail} options={TAILS.map((t) => ({ value: t, label: `Last ${t}` }))} />
+        <Button size="icon" variant={times ? "secondary" : "outline"} className="rounded-lg" aria-pressed={times} aria-label="Show times" title="Show times" onClick={() => setTimes(!times)}>
           <Icon icon={ClockIcon} size={14} />
         </Button>
-        <Button size="icon-sm" variant="outline" className="rounded-lg" aria-label="Download these lines" title="Download these lines" disabled={found.length === 0} onClick={download}>
+        <Button size="icon" variant="outline" className="rounded-lg" aria-label="Download these lines" title="Download these lines" disabled={found.length === 0} onClick={download}>
           <Icon icon={DownloadIcon} size={14} />
         </Button>
       </div>

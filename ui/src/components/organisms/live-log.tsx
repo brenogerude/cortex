@@ -28,13 +28,13 @@ export function LiveLog({ lines, live, onClear }: { lines: BackupLogLine[]; live
         <span className="text-xs text-muted-foreground" data-testid="live-state">{live ? "live" : "reconnecting..."}</span>
         <span className="text-xs text-muted-foreground num">{lines.length} lines</span>
         <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter" aria-label="Filter log"
-          className="ml-auto h-7 w-36 rounded-lg text-xs" />
+          className="ml-auto w-36 rounded-lg text-xs" />
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           Follow
           <ToggleSwitch checked={follow} onChange={setFollow} aria-label="Follow the log" />
         </label>
         {onClear && (
-          <Button size="sm" variant="outline" className="h-7 rounded-lg text-xs" onClick={onClear}>Clear</Button>
+          <Button size="sm" variant="outline" className="rounded-lg text-xs" onClick={onClear}>Clear</Button>
         )}
       </div>
       <div ref={box} role="log" aria-live="off" aria-label="Backup log"

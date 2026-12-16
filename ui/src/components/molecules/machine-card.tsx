@@ -70,7 +70,7 @@ export function MachineCard({ inst, self, reading: r, history }: {
           to={inst.node === null ? "/control-panel/system-health" : `/control-panel/system-health?instance=${encodeURIComponent(inst.name)}`}
           aria-label={`Show System Health of ${inst.name}`}
           title="System Health"
-          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+          className={buttonVariants({ variant: "ghost", size: "icon" })}
         >
           <Icon icon={ChevronRightIcon} size={14} />
         </Link>

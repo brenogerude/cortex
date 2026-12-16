@@ -67,14 +67,14 @@ export function FolderBrowser({
         <div className="flex flex-wrap gap-1">
           {roots.map((r) => (
             <Button key={r.path} type="button" size="sm" variant={data?.root === r.path ? "secondary" : "ghost"}
-              className="h-7 rounded-lg px-2.5 text-xs" onClick={() => void open(r.path)}>
+              className="rounded-lg px-2.5 text-xs" onClick={() => void open(r.path)}>
               {r.name}
             </Button>
           ))}
         </div>
       )}
       <div className="flex items-center gap-1.5">
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Up one folder" disabled={!canUp || loading}
+        <Button type="button" variant="ghost" size="icon" aria-label="Up one folder" disabled={!canUp || loading}
           onClick={() => data?.parent && void open(data.parent)}>
           <Icon icon={FolderUpIcon} size={15} />
         </Button>

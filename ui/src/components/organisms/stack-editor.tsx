@@ -29,15 +29,15 @@ function EnvTableRow({ r, onSet, onRemove }: { r: EnvRow; onSet: (name: string, 
   const [shown, setShown] = useState(false)
   return (
     <li className="flex items-center gap-1.5 px-2 py-1.5" data-testid="env-edit">
-      <Input aria-label={`Name of ${r.name}`} value={r.name} spellCheck={false} onChange={(e) => onSet(e.target.value.replace(/[^\w.-]/g, ""), r.value)} className="h-8 flex-2 rounded-lg font-mono text-xs" />
+      <Input aria-label={`Name of ${r.name}`} value={r.name} spellCheck={false} onChange={(e) => onSet(e.target.value.replace(/[^\w.-]/g, ""), r.value)} className="flex-2 rounded-lg font-mono text-xs" />
       <Input
         aria-label={`Value of ${r.name}`} value={r.value} spellCheck={false} autoComplete="off"
-        type={secret && !shown ? "password" : "text"} onChange={(e) => onSet(r.name, e.target.value)} className="h-8 flex-3 rounded-lg font-mono text-xs"
+        type={secret && !shown ? "password" : "text"} onChange={(e) => onSet(r.name, e.target.value)} className="flex-3 rounded-lg font-mono text-xs"
       />
-      <Button variant="ghost" size="icon-sm" className={cn(!secret && "invisible")} aria-label={shown ? `Hide ${r.name}` : `Show ${r.name}`} onClick={() => setShown(!shown)}>
+      <Button variant="ghost" size="icon" className={cn(!secret && "invisible")} aria-label={shown ? `Hide ${r.name}` : `Show ${r.name}`} onClick={() => setShown(!shown)}>
         <Icon icon={shown ? EyeOffIcon : EyeIcon} size={14} />
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label={`Remove ${r.name}`} onClick={onRemove}>
+      <Button variant="ghost" size="icon" aria-label={`Remove ${r.name}`} onClick={onRemove}>
         <Icon icon={DeleteIcon} size={14} />
       </Button>
     </li>
@@ -76,8 +76,8 @@ export function EnvEditor({ text, onChange }: { text: string; onChange: (v: stri
                 add()
               }}
             >
-              <Input aria-label="New variable" placeholder="NAME" value={name} spellCheck={false} onChange={(e) => setName(e.target.value.replace(/[^\w.-]/g, ""))} className="h-8 flex-2 rounded-lg font-mono text-xs" />
-              <Input aria-label="New value" placeholder="value" value={value} spellCheck={false} autoComplete="off" onChange={(e) => setValue(e.target.value)} className="h-8 flex-3 rounded-lg font-mono text-xs" />
+              <Input aria-label="New variable" placeholder="NAME" value={name} spellCheck={false} onChange={(e) => setName(e.target.value.replace(/[^\w.-]/g, ""))} className="flex-2 rounded-lg font-mono text-xs" />
+              <Input aria-label="New value" placeholder="value" value={value} spellCheck={false} autoComplete="off" onChange={(e) => setValue(e.target.value)} className="flex-3 rounded-lg font-mono text-xs" />
               <Button type="submit" size="sm" variant="outline" className="rounded-lg" disabled={!name}><Icon icon={PlusIcon} size={14} /> Add</Button>
             </form>
           </li>

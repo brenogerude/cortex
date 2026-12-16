@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { Figure, FigureStrip } from "@/components/atoms/figure"
-import { NativeSelect } from "@/components/atoms/native-select"
 import { DetailSection } from "@/components/molecules/detail-sheet"
 import { Banner, ConfirmField, PlanView } from "@/components/molecules/pool-plan"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Select } from "@/components/ui/select"
 import { usePoolFlow } from "@/hooks/use-pool-flow"
 import { controlPoolBalance, poolBalance, startPoolBalance } from "@/lib/api"
 import { toast } from "@/lib/toast"
@@ -171,9 +171,7 @@ function BalanceDialog({ uuid, pool, kind, data, onClose }: { uuid: string; pool
             {kind === "compact" && (
               <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
                 Repack chunks filled at most
-                <NativeSelect aria-label="Usage threshold" value={usage} onChange={(e) => setUsage(Number(e.target.value))}>
-                  {USAGES.map((u) => <option key={u} value={u}>{u}%</option>)}
-                </NativeSelect>
+                <Select aria-label="Usage threshold" value={usage} onChange={setUsage} options={USAGES.map((u) => ({ value: u, label: `${u}%` }))} />
                 <span className="text-xs font-normal text-muted-foreground">Start low: 10-25% finishes in minutes and frees most of the waste.</span>
               </label>
             )}
@@ -184,17 +182,13 @@ function BalanceDialog({ uuid, pool, kind, data, onClose }: { uuid: string; pool
               <>
                 <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
                   Data
-                  <NativeSelect aria-label="Data profile" value={dataTo} onChange={(e) => setDataTo(e.target.value)}>
-                    <option value="">Keep {listText(data.data)}</option>
-                    {data.dataTargets.map((p) => <option key={p} value={p}>{profileText(p)}</option>)}
-                  </NativeSelect>
+                  <Select aria-label="Data profile" value={dataTo} onChange={setDataTo}
+                  options={[{ value: "", label: `Keep ${listText(data.data)}` }, ...data.dataTargets.map((p) => ({ value: p, label: profileText(p) }))]} />
                 </label>
                 <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
                   Metadata
-                  <NativeSelect aria-label="Metadata profile" value={metaTo} onChange={(e) => setMetaTo(e.target.value)}>
-                    <option value="">Keep {listText(data.metadata)}</option>
-                    {data.metadataTargets.map((p) => <option key={p} value={p}>{profileText(p)}</option>)}
-                  </NativeSelect>
+                  <Select aria-label="Metadata profile" value={metaTo} onChange={setMetaTo}
+                  options={[{ value: "", label: `Keep ${listText(data.metadata)}` }, ...data.metadataTargets.map((p) => ({ value: p, label: profileText(p) }))]} />
                 </label>
                 <p className="text-xs text-muted-foreground">
                   Only levels this pool's {data.devices} disks can hold are listed. Metadata should survive at least as many failed disks as data.

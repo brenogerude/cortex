@@ -3,7 +3,6 @@ import { useEffect, useState } from "react"
 import { Chip } from "@/components/atoms/chip"
 import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { GlyphTile } from "@/components/atoms/glyph-tile"
-import { NativeSelect } from "@/components/atoms/native-select"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { DangerZone, DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
@@ -13,6 +12,7 @@ import { FolderBrowser } from "@/components/organisms/folder-browser"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { convertToSubvolume, deleteSnapshotPolicy, runSnapshotPolicy, saveSnapshotPolicy, snapshotPathInfo } from "@/lib/api"
 import { relativeTime } from "@/lib/format"
 import { CameraIcon, Icon } from "@/lib/icons"
@@ -137,7 +137,7 @@ export function SnapshotPolicySheet({
                   aria-label="Folder to snapshot"
                   placeholder={roots[0]?.path ?? "/mnt/POOL"}
                 />
-                <Button type="button" size="sm" variant="outline" className="h-9 rounded-lg" onClick={() => setBrowsing(!browsing)}>
+                <Button type="button" size="sm" variant="outline" className="rounded-lg" onClick={() => setBrowsing(!browsing)}>
                   {browsing ? "Done" : "Browse"}
                 </Button>
               </div>
@@ -188,21 +188,10 @@ export function SnapshotPolicySheet({
               aria-label="Run every"
               disabled={!draft.enabled}
             />
-            <NativeSelect aria-label="Interval unit" value={draft.unit} disabled={!draft.enabled} onChange={(e) => set("unit", e.target.value)}>
-              {UNITS.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select aria-label="Interval unit" value={draft.unit} disabled={!draft.enabled} onChange={(v) => set("unit", v)} options={UNITS.map((u) => ({ value: u, label: u }))} />
             {draft.unit !== "hours" && (
-              <NativeSelect aria-label="Snapshot hour" value={draft.hour} disabled={!draft.enabled} onChange={(e) => set("hour", Number(e.target.value))}>
-                {HOURS.map((h) => (
-                  <option key={h} value={h}>
-                    at {String(h).padStart(2, "0")}:00
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select aria-label="Snapshot hour" value={draft.hour} disabled={!draft.enabled} onChange={(v) => set("hour", v)}
+                  options={HOURS.map((h) => ({ value: h, label: `at ${String(h).padStart(2, "0")}:00` }))} />
             )}
           </div>
           <p className="text-xs text-muted-foreground">{draft.enabled ? (draft.every >= 1 ? scheduleText(draft) : "Run at least every 1 " + draft.unit.replace(/s$/, "")) : "Off: snapshots are taken only by hand."}</p>

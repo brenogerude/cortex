@@ -46,7 +46,7 @@ export function ProcessRow({ proc, onKill }: { proc: ProcInfo; onKill: (p: ProcI
       </div>
       <Share pct={proc.cpuPct} label="CPU" />
       <Share pct={proc.memPct} label="Memory" />
-      <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${proc.name} (${proc.pid})`} title="Usage, stop">
+      <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label={`Show details of ${proc.name} (${proc.pid})`} title="Usage, stop">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>
       {open && (

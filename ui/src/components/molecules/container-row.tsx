@@ -78,7 +78,7 @@ function Row({ mark, name, chips, line, bad, ids, ports, state, label, onOpen, t
       <UseSpark ids={ids} />
       <PortChips ports={ports} />
       <StatusBadge tone={state.tone} pulse={state.tone === "ok"} className="shrink-0" compact>{state.label}</StatusBadge>
-      <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={label}>
+      <Button variant="ghost" size="icon" onClick={onOpen} aria-label={label}>
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>
     </li>

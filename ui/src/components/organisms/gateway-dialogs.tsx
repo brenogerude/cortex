@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { GatewayError, setLan, setReservations } from "@/lib/api"
 import { toast } from "@/lib/toast"
 import { lanCandidates, KIND_LABEL, suggestLanAddress } from "@/lib/gateway"
@@ -109,23 +110,17 @@ export function LanDialog({
 
         <div className="flex flex-col gap-4">
           <SettingRow label="WAN port" hint="Internet side; LAN traffic is masqueraded out of it. Only the port with the default route qualifies." htmlFor="lan-wan">
-            <select id="lan-wan" value={lan.wan || data.wanIface} onChange={(e) => set("wan", e.target.value)}
-              className="h-9 w-56 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-              {data.links.filter((l) => l.kind === "ethernet" || l.kind === "usb-ethernet").map((l) => (
-                <option key={l.name} value={l.name} disabled={l.name !== data.wanIface}>
-                  {l.name} ({KIND_LABEL[l.kind] ?? l.kind}){l.name !== data.wanIface ? " - no default route" : ""}
-                </option>
-              ))}
-            </select>
+            <Select id="lan-wan" value={lan.wan || data.wanIface} onChange={(v) => set("wan", v)} className="w-56"
+              options={data.links.filter((l) => l.kind === "ethernet" || l.kind === "usb-ethernet").map((l) => ({
+                value: l.name,
+                label: `${l.name} (${KIND_LABEL[l.kind] ?? l.kind})${l.name !== data.wanIface ? " - no default route" : ""}`,
+                disabled: l.name !== data.wanIface,
+              }))} />
           </SettingRow>
           <SettingRow label="LAN port" hint="A second Ethernet port, e.g. the USB adapter." htmlFor="lan-iface">
-            <select id="lan-iface" value={lan.iface} onChange={(e) => set("iface", e.target.value)}
-              className="h-9 w-56 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-              {candidates.length === 0 && <option value="">No free port</option>}
-              {candidates.map((l) => (
-                <option key={l.name} value={l.name}>{l.name} ({KIND_LABEL[l.kind] ?? l.kind})</option>
-              ))}
-            </select>
+            <Select id="lan-iface" value={lan.iface} onChange={(v) => set("iface", v)} className="w-56"
+              options={candidates.length === 0 ? [{ value: "", label: "No free port" }]
+                : candidates.map((l) => ({ value: l.name, label: `${l.name} (${KIND_LABEL[l.kind] ?? l.kind})` }))} />
           </SettingRow>
           <SettingRow label="Router address" hint="Cortex's address on the LAN, with the subnet size." htmlFor="lan-addr">
             <Input id="lan-addr" value={lan.address} onChange={(e) => set("address", e.target.value)} className={`${field} font-mono text-xs`} />
@@ -134,11 +129,11 @@ export function LanDialog({
           <fieldset className="flex flex-col gap-3 border-t border-line pt-3">
             <legend className="micro">DHCP server</legend>
             <SettingRow label="Server" hint={data.dnsmasq ? "dnsmasq also answers DNS and names devices; built-in is systemd-networkd's." : "Install dnsmasq on the Dependencies page to use it."} htmlFor="lan-engine">
-              <select id="lan-engine" value={lan.dhcpServer} onChange={(e) => { set("dhcpServer", e.target.value); if (e.target.value !== "dnsmasq") answerDns(false) }}
-                className="h-9 w-56 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                <option value="dnsmasq" disabled={!data.dnsmasq}>dnsmasq{data.dnsmasq ? "" : " (not installed)"}</option>
-                <option value="networkd">Built-in (systemd-networkd)</option>
-              </select>
+              <Select id="lan-engine" value={lan.dhcpServer} onChange={(v) => { set("dhcpServer", v); if (v !== "dnsmasq") answerDns(false) }} className="w-56"
+                options={[
+                  { value: "dnsmasq", label: `dnsmasq${data.dnsmasq ? "" : " (not installed)"}`, disabled: !data.dnsmasq },
+                  { value: "networkd", label: "Built-in (systemd-networkd)" },
+                ]} />
             </SettingRow>
             <SettingRow label="Hand out addresses" hint="Off: clients need a fixed address in the subnet." htmlFor="lan-dhcp">
               <ToggleSwitch id="lan-dhcp" checked={lan.dhcp} onChange={(v) => set("dhcp", v)} />
@@ -160,10 +155,8 @@ export function LanDialog({
                   </div>
                 </SettingRow>
                 <SettingRow label="Lease time" hint="How long a device keeps its address. Devices ask again at half of it, so a shorter lease moves them to a new fixed IP sooner." htmlFor="lan-lease">
-                  <select id="lan-lease" value={lan.leaseMinutes || 720} onChange={(e) => set("leaseMinutes", Number(e.target.value))}
-                    className="h-9 w-56 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                    {leaseChoices(lan.leaseMinutes).map(([m, label]) => <option key={m} value={m}>{label}</option>)}
-                  </select>
+                  <Select id="lan-lease" value={lan.leaseMinutes || 720} onChange={(v) => set("leaseMinutes", v)} className="w-56"
+                    options={leaseChoices(lan.leaseMinutes).map(([value, label]) => ({ value, label }))} />
                 </SettingRow>
               </>
             )}

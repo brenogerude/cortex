@@ -98,7 +98,7 @@ export function InterfaceCard({
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <span className="mr-1"><StatusBadge tone={state[0]} compact>{state[1]}</StatusBadge></span>
-          <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${l.name}`} title="Address, link, lease, actions">
+          <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label={`Show details of ${l.name}`} title="Address, link, lease, actions">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>
         </div>
@@ -269,10 +269,10 @@ export function IfaceDialog({
               <p className="text-sm font-medium text-foreground">Address</p>
               <p className="text-xs text-muted-foreground">DHCP: the router hands one out. Static: you pick it.</p>
             </div>
-            <div id="if-mode" role="radiogroup" aria-label="Address mode" className="flex gap-1 well p-1">
+            <div id="if-mode" role="radiogroup" aria-label="Address mode" className="flex h-control gap-0.5 well p-0.5">
               {(["dhcp", "static"] as const).map((m) => (
                 <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => switchMode(m)}
-                  className={`flex-1 rounded-md border px-2 py-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${mode === m ? "border-card-line bg-card font-medium text-foreground shadow-lift-drop" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
+                  className={`flex-1 rounded-md border px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${mode === m ? "border-card-line bg-card font-medium text-foreground shadow-lift-drop" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
                   {m === "dhcp" ? "DHCP (automatic)" : "Static IP"}
                 </button>
               ))}
@@ -354,8 +354,8 @@ export function MdnsPanel({
         </p>
       )}
       <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void onSave({ enabled: true, name }) }}>
-        <div className="flex items-center rounded-lg border border-input pr-2">
-          <Input aria-label="Local name" value={name} onChange={(e) => setName(e.target.value)} className="w-32 border-0 font-mono text-xs shadow-none" />
+        <div className="flex h-control items-center rounded-lg border border-input bg-card pr-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+          <Input aria-label="Local name" value={name} onChange={(e) => setName(e.target.value)} className="h-full w-32 border-0 bg-transparent font-mono text-xs focus-visible:ring-0" />
           <span className="font-mono text-xs text-muted-foreground">.local</span>
         </div>
         <Button type="submit" size="sm" className="rounded-lg" disabled={locked || !m.installed || (m.enabled && m.active && name === m.name)}>

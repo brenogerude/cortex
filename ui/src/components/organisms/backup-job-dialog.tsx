@@ -1,6 +1,5 @@
 import { useState } from "react"
 
-import { NativeSelect } from "@/components/atoms/native-select"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { SettingRow } from "@/components/molecules/setting-row"
 import { FolderBrowser } from "@/components/organisms/folder-browser"
@@ -14,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { BackupError, saveBackupJob } from "@/lib/api"
 import { baseName, formatRate, newJob, pacingWarnings, pad, suggestTarget, WEEKDAYS } from "@/lib/backup"
 import { Icon, DeleteIcon, PacingIcon } from "@/lib/icons"
@@ -93,7 +93,7 @@ export function BackupJobDialog({
           <section className="flex min-w-0 flex-col gap-2">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-medium text-foreground">Sources ({r.sources.length})</h3>
-              <Button type="button" size="sm" variant="outline" className="h-7 rounded-lg text-xs"
+              <Button type="button" size="sm" variant="outline" className="rounded-lg text-xs"
                 onClick={() => setPicking(picking === "sources" ? null : "sources")}>
                 {picking === "sources" ? "Done picking" : "Pick folders"}
               </Button>
@@ -108,7 +108,7 @@ export function BackupJobDialog({
                     <span className="font-medium text-foreground">{baseName(s)}</span>
                     <span className="font-mono text-muted-foreground"> {s}</span>
                   </span>
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove source ${s}`} onClick={() => toggleSource(s, false)}>
+                  <Button type="button" variant="ghost" size="icon" aria-label={`Remove source ${s}`} onClick={() => toggleSource(s, false)}>
                     <Icon icon={DeleteIcon} size={13} />
                   </Button>
                 </li>
@@ -122,7 +122,7 @@ export function BackupJobDialog({
           <section className="flex min-w-0 flex-col gap-2">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-medium text-foreground">Target folder</h3>
-              <Button type="button" size="sm" variant="outline" className="h-7 rounded-lg text-xs"
+              <Button type="button" size="sm" variant="outline" className="rounded-lg text-xs"
                 onClick={() => setPicking(picking === "target" ? null : "target")}>
                 {picking === "target" ? "Done" : "Browse"}
               </Button>
@@ -160,33 +160,32 @@ export function BackupJobDialog({
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Repeat
-                <NativeSelect value={r.schedule.frequency} aria-label="Repeat" onChange={(e) => setSched({ frequency: e.target.value })}>
-                  <option value="manual">Manual only</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="biweekly">Every 2 weeks</option>
-                  <option value="monthly">Monthly</option>
-                </NativeSelect>
+                <Select value={r.schedule.frequency} aria-label="Repeat" onChange={(frequency) => setSched({ frequency })}
+                  options={[
+                    { value: "manual", label: "Manual only" },
+                    { value: "weekly", label: "Weekly" },
+                    { value: "biweekly", label: "Every 2 weeks" },
+                    { value: "monthly", label: "Monthly" },
+                  ]} />
               </label>
               {(r.schedule.frequency === "weekly" || r.schedule.frequency === "biweekly") && (
                 <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                   On
-                  <NativeSelect value={r.schedule.weekday} aria-label="Weekday" onChange={(e) => setSched({ weekday: Number(e.target.value) })}>
-                    {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
-                  </NativeSelect>
+                  <Select value={r.schedule.weekday} aria-label="Weekday" onChange={(weekday) => setSched({ weekday })}
+                    options={WEEKDAYS.map((d, i) => ({ value: i, label: d }))} />
                 </label>
               )}
               {r.schedule.frequency === "monthly" && (
                 <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                   Day
-                  <NativeSelect value={r.schedule.day} aria-label="Day of month" onChange={(e) => setSched({ day: Number(e.target.value) })}>
-                    {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d}</option>)}
-                  </NativeSelect>
+                  <Select value={r.schedule.day} aria-label="Day of month" onChange={(day) => setSched({ day })}
+                    options={Array.from({ length: 28 }, (_, i) => ({ value: i + 1, label: String(i + 1) }))} />
                 </label>
               )}
               {r.schedule.frequency !== "manual" && (
                 <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                   At ({data.timeZone})
-                  <Input type="time" value={time} aria-label="Time" className="h-8 rounded-lg"
+                  <Input type="time" value={time} aria-label="Time" className="rounded-lg"
                     onChange={(e) => {
                       const [h, m] = e.target.value.split(":").map(Number)
                       if (!Number.isNaN(h) && !Number.isNaN(m)) setSched({ hour: h, minute: m })
@@ -203,7 +202,7 @@ export function BackupJobDialog({
             <div className="flex items-center gap-2">
               <Icon icon={PacingIcon} size={16} className="text-brand" />
               <h3 className="text-sm font-medium text-foreground">Disk and USB protection</h3>
-              <Button type="button" size="sm" variant="outline" className="ml-auto h-7 rounded-lg text-xs"
+              <Button type="button" size="sm" variant="outline" className="ml-auto rounded-lg text-xs"
                 onClick={() => set("pacing", { ...data.defaults })}>
                 Reset to safe defaults
               </Button>
@@ -214,7 +213,7 @@ export function BackupJobDialog({
             </p>
             <SettingRow label="Bandwidth cap" hint={`rsync --bwlimit. Safe default ${formatRate(data.defaults.bwLimitKBps)}; 0 is no cap.`} htmlFor="pace-bw">
               <div className="flex items-center gap-1.5">
-                <Input id="pace-bw" type="number" min={0} step={1} className="num h-8 w-24 rounded-lg text-right"
+                <Input id="pace-bw" type="number" min={0} step={1} className="num w-24 rounded-lg text-right"
                   value={Math.round(r.pacing.bwLimitKBps / 1024)} aria-label="Bandwidth cap in MB/s"
                   onChange={(e) => setPace("bwLimitKBps", Math.max(0, Math.round(Number(e.target.value) || 0)) * 1024)} />
                 <span className="text-xs text-muted-foreground">MB/s</span>
@@ -228,10 +227,10 @@ export function BackupJobDialog({
             <SettingRow label="Rest periods" hint="Pause the copy so the SMR disk drains its cache. 0 turns rests off." htmlFor="pace-run">
               <div className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
                 rest
-                <Input type="number" min={0} max={1440} className="num h-8 w-16 rounded-lg text-right" aria-label="Rest minutes"
+                <Input type="number" min={0} max={1440} className="num w-16 rounded-lg text-right" aria-label="Rest minutes"
                   value={r.pacing.restMinutes} onChange={(e) => setPace("restMinutes", Math.max(0, Math.round(Number(e.target.value) || 0)))} />
                 min every
-                <Input id="pace-run" type="number" min={0} max={1440} className="num h-8 w-16 rounded-lg text-right" aria-label="Copy minutes between rests"
+                <Input id="pace-run" type="number" min={0} max={1440} className="num w-16 rounded-lg text-right" aria-label="Copy minutes between rests"
                   value={r.pacing.runMinutes} onChange={(e) => setPace("runMinutes", Math.max(0, Math.round(Number(e.target.value) || 0)))} />
                 min
               </div>

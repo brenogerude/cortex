@@ -97,10 +97,6 @@ export function busSlowerText(b: NetBus): string {
   return `The card supports ${b.max} but runs at ${b.standard}. Move it to a faster slot to get its full bandwidth.`
 }
 
-// SELECT_CLASS dresses a native select like the other fields.
-export const SELECT_CLASS =
-  "h-9 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
-
 // vpnState is one VPN's state as a phrase, with its badge tone.
 export function vpnState(v: VpnInfo): { tone: "ok" | "bad" | "idle"; label: string } {
   if (!v.enabled) return { tone: "idle", label: "Off" }

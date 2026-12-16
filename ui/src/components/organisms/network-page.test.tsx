@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { openOptions, pickOption } from "@/lib/pick-option"
 import type { GatewayData, NetLink, VpnInfo } from "@/lib/types"
 
 const getGateway = vi.fn()
@@ -153,21 +154,45 @@ describe("NetworkPage", () => {
   const office = boxVpn("vpn2", "office", { enabled: false, linkUp: false })
   const several: GatewayData = { ...withLan, vpns: [vpn({ enabled: false, linkUp: false }), gluetun, office], policies: [] }
   const routeCases = [
-    { given: "pixel-8 on the WAN", when: "a VPN is picked for it", then: "a route for its address is added", data: withLan, label: "Internet route of pixel-8", value: "vpn0",
+    { given: "pixel-8 on the WAN", when: "a VPN is picked for it", then: "a route for its address is added", data: withLan, label: "Internet route of pixel-8", option: "Home",
       want: { lanVpn: "", policies: [{ name: "laptop", address: "10.42.0.30", vpn: "vpn0" }, { name: "pixel-8", address: "10.42.0.101", vpn: "vpn0" }] } },
-    { given: "the laptop on a VPN", when: "it follows the LAN again", then: "its route goes", data: withLan, label: "Internet route of laptop", value: "",
+    { given: "the laptop on a VPN", when: "it follows the LAN again", then: "its route goes", data: withLan, label: "Internet route of laptop", option: "WAN",
       want: { lanVpn: "", policies: [] } },
-    { given: "the whole LAN on the WAN", when: "a VPN is picked for it", then: "only the LAN's route changes", data: withLan, label: "Whole LAN goes out by", value: "vpn0",
+    { given: "the whole LAN on the WAN", when: "a VPN is picked for it", then: "only the LAN's route changes", data: withLan, label: "Whole LAN goes out by", option: "Home",
       want: { lanVpn: "vpn0", policies: [{ name: "laptop", address: "10.42.0.30", vpn: "vpn0" }] } },
-    { given: "the whole LAN on a VPN", when: "pixel-8 is kept on the WAN", then: "it gets that route", data: { ...several, lanVpn: "vpn1" }, label: "Internet route of pixel-8", value: "wan",
+    { given: "the whole LAN on a VPN", when: "pixel-8 is kept on the WAN", then: "it gets that route", data: { ...several, lanVpn: "vpn1" }, label: "Internet route of pixel-8", option: "Always WAN",
       want: { lanVpn: "vpn1", policies: [{ name: "pixel-8", address: "10.42.0.101", vpn: "wan" }] } },
   ]
-  it.each(routeCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ data, label, value, want }) => {
+  it.each(routeCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ data, label, option, want }) => {
     getGateway.mockResolvedValue(data)
     setVpnPolicies.mockResolvedValue(data)
     render(<NetworkPage />)
-    fireEvent.change(await screen.findByLabelText(label), { target: { value } })
+    await pickOption(await screen.findByLabelText(label), option)
     await waitFor(() => expect(setVpnPolicies).toHaveBeenCalledWith(want))
+  })
+
+  const addDeviceCases = [
+    { given: "a new address", when: "it is added with a name", then: "its route goes with the others", ip: "10.42.0.20", name: "tv", option: "office (off)", note: "office is off",
+      want: { lanVpn: "", policies: [{ name: "tv", address: "10.42.0.20", vpn: "vpn2" }] } },
+    { given: "the address of pixel-8", when: "it is added", then: "it says so and keeps the name", ip: "10.42.0.101", name: "", option: "gluetun", note: "already in the list as pixel-8",
+      want: { lanVpn: "", policies: [{ name: "pixel-8", address: "10.42.0.101", vpn: "vpn1" }] } },
+    { given: "an address outside the LAN", when: "it is typed", then: "it cannot be added", ip: "192.168.9.9", name: "", option: "gluetun", note: "", want: null },
+  ]
+  it.each(addDeviceCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ ip, name, option, note, want }) => {
+    getGateway.mockResolvedValue(several)
+    setVpnPolicies.mockResolvedValue(several)
+    render(<NetworkPage />)
+    fireEvent.click(await screen.findByRole("button", { name: "Add a device by address" }))
+    const dialog = within(screen.getByRole("dialog"))
+    fireEvent.change(dialog.getByLabelText("Address"), { target: { value: ip } })
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: name } })
+    await pickOption(dialog.getByLabelText("Goes out by"), option)
+    const add = dialog.getByText("Add device") as HTMLButtonElement
+    if (note) expect(screen.getByRole("dialog").textContent).toContain(note)
+    if (!want) return expect(add.disabled).toBe(true)
+    fireEvent.submit(document.getElementById("add-device")!)
+    await waitFor(() => expect(setVpnPolicies).toHaveBeenCalledWith(want))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
   const orderClients = [
@@ -346,22 +371,22 @@ describe("NetworkPage", () => {
   ]
   const addCases = [
     { given: "a container VPN on", when: "another container is added", then: "only free containers are offered and it is sent", type: "Container",
-      fill: () => {
-        const pick = screen.getByLabelText("Container") as HTMLSelectElement
-        expect([...pick.options].map((o) => o.value)).toEqual(["", "wg-office", "vpn-host"])
-        fireEvent.change(pick, { target: { value: "wg-office" } })
+      fill: async () => {
+        const pick = screen.getByLabelText("Container")
+        expect((await openOptions(pick)).map((o) => o.textContent)).toEqual(["Choose a container", "wg-office (stopped)", "vpn-host (stopped)"])
+        await pickOption(pick, "wg-office (stopped)")
         expect(screen.queryByTestId("vpn-note")).toBeNull()
-        fireEvent.change(screen.getByLabelText("Docker network"), { target: { value: "vpn" } })
+        await pickOption(screen.getByLabelText("Docker network"), "vpn")
       },
       want: { id: "", backend: "container", container: "wg-office", network: "vpn", enabled: true, killSwitch: true, wireGuard: "" } },
     { given: "a container VPN on", when: "one on the server's network is added", then: "it says the other turns off", type: "Container",
-      fill: () => {
-        fireEvent.change(screen.getByLabelText("Container"), { target: { value: "vpn-host" } })
+      fill: async () => {
+        await pickOption(screen.getByLabelText("Container"), "vpn-host (stopped)")
         expect(screen.getByTestId("vpn-note").textContent).toContain("Turned off when you apply: gluetun")
       },
       want: { backend: "container", container: "vpn-host", network: "" } },
     { given: "a container VPN on", when: "a WireGuard config is added", then: "its text and name are sent", type: "WireGuard config",
-      fill: () => {
+      fill: async () => {
         expect((screen.getByText("Apply") as HTMLButtonElement).disabled).toBe(true)
         fireEvent.change(screen.getByLabelText("Provider config (.conf)"), { target: { value: "[Interface]" } })
         fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Travel" } })
@@ -376,7 +401,7 @@ describe("NetworkPage", () => {
     fireEvent.click(await screen.findByText("Add VPN"))
     expect(screen.queryByText("Apply")).toBeNull() // the type comes first
     fireEvent.click(await screen.findByRole("button", { name: type }))
-    fill()
+    await fill()
     fireEvent.click(screen.getByText("Apply"))
     await waitFor(() => expect(setVpn).toHaveBeenCalled())
     expect(setVpn.mock.calls[0][0]).toMatchObject(want)
@@ -650,7 +675,7 @@ describe("NetworkPage", () => {
     setLan.mockResolvedValue(withLan)
     render(<NetworkPage />)
     fireEvent.click((await screen.findAllByRole("button", { name: "Change" }))[0]) // LAN, then VPN
-    fireEvent.change(screen.getByLabelText("Lease time"), { target: { value: "60" } })
+    await pickOption(screen.getByLabelText("Lease time"), "1 hour")
     fireEvent.click(screen.getByText("Apply"))
     await waitFor(() => expect(setLan).toHaveBeenCalled())
     expect(setLan.mock.calls[0][0]).toMatchObject({ leaseMinutes: 60 })

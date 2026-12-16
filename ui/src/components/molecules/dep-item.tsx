@@ -35,7 +35,7 @@ export function DepRow({ d, leftover, onOpen }: { d: Dependency; leftover: boole
         <p className="truncate text-xs text-muted-foreground">{d.note || d.role}</p>
       </div>
       <StatusBadge tone={st.tone} className="shrink-0" compact>{st.label}</StatusBadge>
-      <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Show details of ${d.name}`} title="Package, binary, install, uninstall">
+      <Button variant="ghost" size="icon" onClick={onOpen} aria-label={`Show details of ${d.name}`} title="Package, binary, install, uninstall">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>
     </li>

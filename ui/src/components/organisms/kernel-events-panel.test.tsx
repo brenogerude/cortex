@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
+import { pickOption } from "@/lib/pick-option"
 import type { KernelEvent, KernelLog } from "@/lib/types"
 
 const markKernelSeen = vi.fn()
@@ -26,7 +27,7 @@ describe("KernelEventsPanel", () => {
     expect(screen.getByTestId("kernel-events").textContent).toContain(text)
   })
 
-  it("shows the kernel's words, the disk and the repeat count; filters by disk; caps the list", () => {
+  it("shows the kernel's words, the disk and the repeat count; filters by disk; caps the list", async () => {
     const evs = [
       ev({ count: 571 }),
       ...Array.from({ length: 9 }, (_, i) => ev({ diskId: "d1", disk: "D1", device: "sdb", kind: "link", severity: "warn", message: `usb 8-1.1: reset ${i}` })),
@@ -39,7 +40,7 @@ describe("KernelEventsPanel", () => {
     expect(first).toContain("critical target error, dev sda")
     fireEvent.click(screen.getByText("Show all 10"))
     expect(screen.getAllByTestId("kernel-event")).toHaveLength(10)
-    fireEvent.change(screen.getByLabelText("Filter kernel events by disk"), { target: { value: "d4" } })
+    await pickOption(screen.getByLabelText("Filter kernel events by disk"), "D4")
     expect(screen.getAllByTestId("kernel-event")).toHaveLength(1)
   })
 

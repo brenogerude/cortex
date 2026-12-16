@@ -432,7 +432,7 @@ export function ControlPanelShell({
               {showSelector && (
                 <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground max-sm:order-last max-sm:basis-full">
                   <span className="max-sm:hidden">on</span>
-                  <NodeSelector hosts={hosts} value={hostKey} onChange={pick} latency={latency} className="max-sm:h-10 max-sm:w-full max-sm:px-3" />
+                  <NodeSelector hosts={hosts} value={hostKey} onChange={pick} latency={latency} className="max-sm:w-full max-sm:px-3" />
                 </span>
               )}
               {resolved.degraded && <span className="max-sm:order-last max-sm:basis-full"><DegradedChip unit={resolved.stopped} host={hostName} /></span>}

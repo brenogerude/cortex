@@ -150,7 +150,7 @@ function PolicyRow({ policy, onOpen }: { policy: SnapshotPolicy; onOpen: () => v
           <StatusBadge tone={state.tone} className="mr-1" compact>
             {state.label}
           </StatusBadge>
-          <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Edit snapshot policy ${policy.name}`} title="Schedule, retention, run now, delete">
+          <Button variant="ghost" size="icon" onClick={onOpen} aria-label={`Edit snapshot policy ${policy.name}`} title="Schedule, retention, run now, delete">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>
         </div>

@@ -350,14 +350,14 @@ export function DiskItem({
         <div className="flex shrink-0 items-center gap-0.5">
           <StatusBadge tone={status.tone} className="mr-1.5" compact>{status.label}</StatusBadge>
           {!disk.present && onEdit && (
-            <Button variant="ghost" size="icon-sm" onClick={onEdit} aria-label={`Edit ${disk.alias}`} title="Name, bay, notes">
+            <Button variant="ghost" size="icon" onClick={onEdit} aria-label={`Edit ${disk.alias}`} title="Name, bay, notes">
               <Icon icon={EditIcon} size={14} />
             </Button>
           )}
           {!disk.present && onForget && (
             <Button
               variant="destructive"
-              size="icon-sm"
+              size="icon"
               onClick={onForget}
               aria-label={`Forget ${disk.alias}`}
               title="Remove this detached disk from the list"
@@ -368,7 +368,7 @@ export function DiskItem({
           {disk.present && (
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               onClick={() => setOpen(true)}
               aria-label={`Show details of ${disk.alias}`}
               title="Link, identity, SMART"

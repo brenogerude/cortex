@@ -3,7 +3,7 @@ import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import { DangerZone, DetailList, DetailRow, DetailSection, DetailSheet, type DangerAction } from "@/components/molecules/detail-sheet"
 import { Button } from "@/components/ui/button"
-import { SELECT_CLASS } from "@/lib/gateway"
+import { Select } from "@/components/ui/select"
 import { CancelCircleIcon, ChevronRightIcon, Icon, LockIcon, NetworkIcon, ShieldIcon } from "@/lib/icons"
 import type { VpnInfo, VpnPolicy } from "@/lib/types"
 
@@ -70,12 +70,10 @@ export function DeviceRow({
       <span className="hidden font-mono text-xs text-muted-foreground md:inline">{r.mac}</span>
       <span className="hidden sm:inline">{stateBadge(r)}</span>
       {routes.length > 0 && (
-        <select value={r.policy?.vpn ?? ""} disabled={locked} aria-label={`Internet route of ${label}`} title="Goes out by"
-          onChange={(e) => onRoute(e.target.value)} className={`${SELECT_CLASS} w-28 shrink-0 text-xs sm:w-40`}>
-          {routes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
+        <Select value={r.policy?.vpn ?? ""} options={routes} disabled={locked} aria-label={`Internet route of ${label}`} title="Goes out by"
+          onChange={onRoute} className="w-28 shrink-0 text-xs sm:w-44" />
       )}
-      <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Show details of ${label}`} title="Address, fixed IP, route">
+      <Button variant="ghost" size="icon" onClick={onOpen} aria-label={`Show details of ${label}`} title="Address, fixed IP, route">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>
     </li>

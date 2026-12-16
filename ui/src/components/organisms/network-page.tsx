@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react"
 import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { Panel } from "@/components/atoms/panel"
 import { StatusBadge } from "@/components/atoms/status-badge"
+import { AddDeviceDialog } from "@/components/organisms/add-device-dialog"
 import { FixedIpDialog, LanDialog, type FixedDevice } from "@/components/organisms/gateway-dialogs"
 import { IfaceDialog, InterfaceCard, MdnsPanel } from "@/components/organisms/interface-cards"
 import { DetailList, DetailRow } from "@/components/molecules/detail-sheet"
@@ -24,13 +25,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { useModuleChange } from "@/hooks/modules-context"
 import { useTelemetry } from "@/hooks/telemetry-context"
 import {
   cleanClients, confirmGateway, dhcpAction, forgetClient, GatewayError, getGateway, revertGateway, setMdns, setVpnPolicies, switchUsbNic,
 } from "@/lib/api"
-import { dnsPath, exitOf, inSubnet, mdnsUrl, routeChoices, secondsLeft, SELECT_CLASS } from "@/lib/gateway"
+import { dnsPath, exitOf, mdnsUrl, routeChoices, secondsLeft } from "@/lib/gateway"
 import { paginate } from "@/lib/health"
 import { Icon, AlertIcon, InfoIcon, LoadingIcon, NetworkIcon, PlusIcon, RefreshIcon } from "@/lib/icons"
 import { pendingNote } from "@/lib/lease"
@@ -108,8 +109,7 @@ export function NetworkPage() {
   const [editing, setEditing] = useState<NetLink | null>(null)
   const [release, setRelease] = useState<NetLink | null>(null)
   const [busy, setBusy] = useState(false)
-  const [newIp, setNewIp] = useState("")
-  const [newVia, setNewVia] = useState("")
+  const [adding, setAdding] = useState(false)
   const [fixing, setFixing] = useState<FixedDevice | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [page, setPage] = useState(0)
@@ -225,10 +225,7 @@ export function NetworkPage() {
       setBusy(false)
     }
   }
-  const addVia = newVia || data.vpns.find((v) => v.enabled)?.id || data.vpns[0]?.id || ""
-  const addRoute = async () => {
-    if (await routeDevice(newIp.trim(), "", addVia)) setNewIp("")
-  }
+  const vpnOptions = data.vpns.map((v) => ({ value: v.id, label: v.enabled ? v.name : `${v.name} (off)` }))
 
   return (
     <div className="flex flex-col gap-4">
@@ -326,7 +323,7 @@ export function NetworkPage() {
           )}
           <LanHealth data={data} locked={locked} run={run} />
           <div>
-            <Button className="rounded-lg" variant={data.lan ? "ghost" : "default"} disabled={locked} onClick={() => setDialog("lan")}>
+            <Button className="rounded-lg" variant={data.lan ? "outline" : "default"} disabled={locked} onClick={() => setDialog("lan")}>
               {data.lan ? "Change" : "Set up LAN"}
             </Button>
           </div>
@@ -341,6 +338,10 @@ export function NetworkPage() {
             sub={data.vpns.length ? "Which way the LAN and each device go out" : "Add a VPN to route devices through it"}>
             <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh and remove duplicate devices"
               title="Refresh: keep one entry per device, its fixed IP first" disabled={locked} onClick={() => void clean()} />
+            {data.vpns.length > 0 && (
+              <ActionButton icon={PlusIcon} label="Add device" aria-label="Add a device by address"
+                title="Pick the route of a device that is not in the list yet" disabled={locked} onClick={() => setAdding(true)} />
+            )}
           </SectionHead>
           {data.vpns.length > 0 && (
             <div className="well px-3 py-2.5">
@@ -348,11 +349,8 @@ export function NetworkPage() {
                 hint={!lanVpn ? "Every device without a route of its own." : lanVpn.enabled
                   ? `Every device without a route of its own. Names are still looked up by ${data.lan.localDns ? "this server's DNS" : "the LAN's DNS"}, outside the VPN.`
                   : `${lanVpn.name} is off, so the LAN uses the WAN until it is turned on.`}>
-                <select id="lan-route" value={data.lanVpn} disabled={locked} className={`${SELECT_CLASS} w-40`}
-                  onChange={(e) => void saveRoutes({ lanVpn: e.target.value }, `The LAN goes out by ${routeName(e.target.value)}`)}>
-                  <option value="">WAN</option>
-                  {data.vpns.map((v) => <option key={v.id} value={v.id}>{v.enabled ? v.name : `${v.name} (off)`}</option>)}
-                </select>
+                <Select id="lan-route" value={data.lanVpn} disabled={locked} className="w-44 text-xs" options={[{ value: "", label: "WAN" }, ...vpnOptions]}
+                  onChange={(v) => void saveRoutes({ lanVpn: v }, `The LAN goes out by ${routeName(v)}`)} />
               </SettingRow>
             </div>
           )}
@@ -368,18 +366,6 @@ export function NetworkPage() {
               </ul>
               <Pager view={view} total={rows.length} onPage={setPage} testId="devices-pager" />
             </>
-          )}
-          {data.vpns.length > 0 && (
-            <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void addRoute() }}>
-              <Input aria-label="Device address for a route" value={newIp} placeholder={data.lan.address.replace(/\.\d+\/\d+$/, ".20")}
-                onChange={(e) => setNewIp(e.target.value)} className="w-44 rounded-lg font-mono text-xs" />
-              <select aria-label="Route of the added device" value={addVia} onChange={(e) => setNewVia(e.target.value)} className={`${SELECT_CLASS} w-40 text-xs`}>
-                {data.vpns.map((v) => <option key={v.id} value={v.id}>{v.enabled ? v.name : `${v.name} (off)`}</option>)}
-              </select>
-              <Button type="submit" variant="outline" size="sm" disabled={locked || !inSubnet(newIp.trim(), data.lan.address)}>
-                <Icon icon={PlusIcon} size={14} /> Add by address
-              </Button>
-            </form>
           )}
         </Panel>
       )}
@@ -405,6 +391,11 @@ export function NetworkPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+      )}
+      {adding && (
+        <AddDeviceDialog data={data} onClose={() => setAdding(false)}
+          listed={(ip) => { const r = rows.find((d) => d.ip === ip); return r && (r.name || "unnamed device") }}
+          onAdd={(ip, name, vpn) => routeDevice(ip, name || rows.find((r) => r.ip === ip)?.name || "", vpn)} />
       )}
       {fixing && <FixedIpDialog data={data} device={fixing} onOpenChange={(v) => !v && setFixing(null)} onSaved={(d) => { setData(d); setNow(Date.now()) }} />}
       {dialog === "lan" && <LanDialog data={data} onOpenChange={(v) => !v && setDialog(null)} onSaved={setData} />}

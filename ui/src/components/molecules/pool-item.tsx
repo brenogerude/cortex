@@ -68,7 +68,7 @@ export function PoolItem({
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <StatusBadge tone={state.tone} className="mr-1" compact>{state.label}</StatusBadge>
-          <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${name}`} title="Members, UUID, errors, lock, actions">
+          <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label={`Show details of ${name}`} title="Members, UUID, errors, lock, actions">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>
         </div>

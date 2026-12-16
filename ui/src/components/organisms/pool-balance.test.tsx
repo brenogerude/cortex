@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { pickOption } from "@/lib/pick-option"
 import type { PoolBalance as Data } from "@/lib/types"
 
 const api = vi.hoisted(() => ({
@@ -71,7 +72,7 @@ describe("PoolBalance start", () => {
     {
       given: "an idle pool", when: "a compact runs at 10%", then: "it starts without a typed name",
       act: async (dialog: HTMLElement) => {
-        fireEvent.change(within(dialog).getByLabelText("Usage threshold"), { target: { value: "10" } })
+        await pickOption(within(dialog).getByLabelText("Usage threshold"), "10%")
         fireEvent.click(within(dialog).getByRole("button", { name: "Review plan" }))
         await within(dialog).findByText("heavy I/O")
         expect(within(dialog).queryByRole("textbox")).toBeNull()
@@ -83,8 +84,8 @@ describe("PoolBalance start", () => {
     {
       given: "a four-disk raid5", when: "data converts to RAID 6 and metadata to RAID 1C3 with the name typed", then: "the convert starts with both targets",
       act: async (dialog: HTMLElement) => {
-        fireEvent.change(within(dialog).getByLabelText("Data profile"), { target: { value: "raid6" } })
-        fireEvent.change(within(dialog).getByLabelText("Metadata profile"), { target: { value: "raid1c3" } })
+        await pickOption(within(dialog).getByLabelText("Data profile"), "RAID 6")
+        await pickOption(within(dialog).getByLabelText("Metadata profile"), "RAID 1C3")
         fireEvent.click(within(dialog).getByRole("button", { name: "Review plan" }))
         await within(dialog).findByText("heavy I/O")
         fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "tank" } })

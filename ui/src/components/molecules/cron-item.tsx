@@ -30,7 +30,7 @@ export function CronRow({ j, onOpen }: { j: CronJob; onOpen: () => void }) {
       </div>
       {j.enabled && j.nextRun && <Chip icon={ClockIcon} className="hidden md:inline-flex">{formatNextRun(j.nextRun)}</Chip>}
       <StatusBadge tone={j.enabled ? "ok" : "idle"} className="shrink-0" compact>{j.enabled ? "On" : "Off"}</StatusBadge>
-      <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={`Show details of job ${j.id}`} title="Schedule, command, controls">
+      <Button variant="ghost" size="icon" onClick={onOpen} aria-label={`Show details of job ${j.id}`} title="Schedule, command, controls">
         <Icon icon={ChevronRightIcon} size={14} />
       </Button>
     </li>

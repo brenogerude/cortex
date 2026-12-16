@@ -41,7 +41,7 @@ export function VolumeRow({ fs }: { fs: Filesystem }) {
         <Chip mono className="max-sm:hidden">{fs.raidProfile || "single"}</Chip>
         {fs.balanceRunning && <Chip tone="brand" dot="live">Balancing</Chip>}
         {badge}
-        <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${fs.mount}`} title="Disks, errors">
+        <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label={`Show details of ${fs.mount}`} title="Disks, errors">
           <Icon icon={ChevronRightIcon} size={14} />
         </Button>
       </div>

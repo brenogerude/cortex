@@ -11,9 +11,10 @@ import { SettingRow } from "@/components/molecules/setting-row"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { GatewayError, setVpn } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
-import { SELECT_CLASS, turnsOff, vpnState } from "@/lib/gateway"
+import { turnsOff, vpnState } from "@/lib/gateway"
 import { CancelCircleIcon, ChevronRightIcon, ContainerIcon, FileTextIcon, Icon, PlusIcon, SettingsIcon, ShieldIcon } from "@/lib/icons"
 import { toast } from "@/lib/toast"
 import type { GatewayData, VpnInfo, VpnRequest } from "@/lib/types"
@@ -109,7 +110,7 @@ export function VpnPanel({
                 </div>
                 <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
                 <ToggleSwitch checked={v.enabled} disabled={locked} aria-label={`Turn on the VPN ${v.name}`} onChange={(on) => toggle(v, on)} />
-                <Button variant="ghost" size="icon-sm" onClick={() => setOpen(v.id)} aria-label={`Show details of the VPN ${v.name}`} title="Route, kill switch, change, remove">
+                <Button variant="ghost" size="icon" onClick={() => setOpen(v.id)} aria-label={`Show details of the VPN ${v.name}`} title="Route, kill switch, change, remove">
                   <Icon icon={ChevronRightIcon} size={14} />
                 </Button>
               </li>
@@ -262,18 +263,17 @@ function VpnDialog({ data, vpn, onOpenChange, onSaved }: {
             {backend === "container" && (
               <div className="flex flex-col gap-3" data-testid="container-fields">
                 <SettingRow label="Container" hint={containers.length ? "It is started when the VPN turns on and stopped when it turns off." : "No container on this server can be used."} htmlFor="vpn-container">
-                  <select id="vpn-container" value={container} onChange={(e) => { setContainer(e.target.value); setNetwork("") }} className={`${SELECT_CLASS} w-56`}>
-                    <option value="" disabled>Choose a container</option>
-                    {container && !picked && <option value={container}>{container} (does not exist)</option>}
-                    {containers.map((c) => <option key={c.name} value={c.name}>{c.name}{c.running ? "" : " (stopped)"}</option>)}
-                  </select>
+                  <Select id="vpn-container" value={container} onChange={(v) => { setContainer(v); setNetwork("") }} className="w-56"
+                    options={[
+                      { value: "", label: "Choose a container", disabled: true },
+                      ...(container && !picked ? [{ value: container, label: `${container} (does not exist)` }] : []),
+                      ...containers.map((c) => ({ value: c.name, label: `${c.name}${c.running ? "" : " (stopped)"}` })),
+                    ]} />
                 </SettingRow>
                 {picked && picked.networks.length > 1 && (
                   <SettingRow label="Docker network" hint="The one the server reaches the container by." htmlFor="vpn-network">
-                    <select id="vpn-network" value={network} onChange={(e) => setNetwork(e.target.value)} className={`${SELECT_CLASS} w-56`}>
-                      <option value="">Automatic</option>
-                      {picked.networks.map((n) => <option key={n} value={n}>{n}</option>)}
-                    </select>
+                    <Select id="vpn-network" value={network} onChange={setNetwork} className="w-56"
+                      options={[{ value: "", label: "Automatic" }, ...picked.networks.map((n) => ({ value: n, label: n }))]} />
                   </SettingRow>
                 )}
               </div>

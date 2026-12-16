@@ -165,7 +165,7 @@ function SyncFlag({ name, sync, onRestore }: { name: string; sync?: NodeSync; on
         {sync.error ? "Sync unknown" : off.length > 0 ? "Out of sync" : "In sync"}
       </StatusBadge>
       {off.length > 0 && (
-        <Button size="sm" variant="outline" className="h-6 rounded-lg px-2 text-2xs" aria-label={`Restore ${name}`} onClick={() => onRestore(off)}>
+        <Button size="sm" variant="outline" className="rounded-lg" aria-label={`Restore ${name}`} onClick={() => onRestore(off)}>
           Restore
         </Button>
       )}
@@ -212,7 +212,7 @@ export function ServiceTile({ m, local, sync, onRestore, onRemove }: {
           <SyncFlag name={m.name} sync={sync} onRestore={(ds) => onRestore(m.name, ds)} />
           {badge}
         </div>
-        <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${m.name}`} title="Unit, reach, config copy, actions">
+        <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label={`Show details of ${m.name}`} title="Unit, reach, config copy, actions">
           <Icon icon={ChevronRightIcon} size={14} />
         </Button>
       </div>
@@ -376,7 +376,7 @@ export function InstanceCard({ h, readOnly, run, onDismissRun, onUnlink, onUpdat
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <span className="mr-1">{h.self ? <Chip tone="brand" className="max-sm:hidden">This instance</Chip> : <StatusBadge tone={st.tone} pulse={st.pulse} compact>{st.label}</StatusBadge>}</span>
-          <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${name}`} title="Machine, specs, services, actions">
+          <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label={`Show details of ${name}`} title="Machine, specs, services, actions">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>
         </div>
@@ -526,7 +526,7 @@ function UpdateProgress({ run, onDismiss }: { run: UpdateRun; onDismiss: () => v
         {run.phase === "done" ? "Updated" : run.phase === "failed" ? "Update failed" : "Updating"}
         <span className="num text-muted-foreground" data-testid="update-elapsed">{elapsed(run, now)}</span>
         {!live && (
-          <Button size="sm" variant="outline" className="ml-auto h-6 rounded-lg px-2 text-2xs" onClick={onDismiss}>Dismiss</Button>
+          <Button size="sm" variant="outline" className="ml-auto rounded-lg" onClick={onDismiss}>Dismiss</Button>
         )}
       </div>
       <ol className="flex flex-col gap-1.5">

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { openOptions, pickOption } from "@/lib/pick-option"
 import { ScrubItem } from "@/components/molecules/scrub-item"
 import { MountItem } from "@/components/molecules/mount-item"
 import { AddMountDialog } from "@/components/organisms/add-mount-dialog"
@@ -37,7 +38,7 @@ describe("AddMountDialog /mnt/ prefix and pool guard", () => {
   it.each(testCases)("GIVEN $given: WHEN typed -> THEN the field holds '$value' and Mount enabled=$enabled", async ({ typed, value, enabled }) => {
     api.mountCandidates.mockResolvedValue(cands)
     render(<AddMountDialog open onOpenChange={() => {}} />)
-    await screen.findByRole("option", { name: /\/dev\/sdf1 - ext4/ })
+    await waitFor(() => expect(screen.getByLabelText("Filesystem").textContent).toContain("/dev/sdf1 - ext4"))
     expect(screen.getByTestId("mount-prefix").textContent).toBe("/mnt/")
     const input = screen.getByLabelText("Mount point") as HTMLInputElement
     fireEvent.change(input, { target: { value: typed } })
@@ -53,8 +54,9 @@ describe("AddMountDialog /mnt/ prefix and pool guard", () => {
   it("GIVEN a PROBOX member disk: WHEN the dialog opens -> THEN it is listed disabled with the reason", async () => {
     api.mountCandidates.mockResolvedValue(cands)
     render(<AddMountDialog open onOpenChange={() => {}} />)
-    const opt = (await screen.findByRole("option", { name: /\/dev\/sdb/ })) as HTMLOptionElement
-    expect(opt.disabled).toBe(true)
+    await waitFor(() => expect(screen.getByLabelText("Filesystem").textContent).toContain("/dev/sdf1 - ext4"))
+    const member = (await openOptions(screen.getByLabelText("Filesystem"))).find((o) => o.textContent?.includes("/dev/sdb"))
+    expect(member?.getAttribute("aria-disabled")).toBe("true")
     expect(screen.getByTestId("mount-blocked").textContent).toContain("member of btrfs pool PROBOX")
   })
 })
@@ -129,8 +131,8 @@ describe("ScrubItem controls", () => {
     expect(screen.getByTestId("scrub-schedule-chip").textContent).toBe("Automatic scrub off")
     fireEvent.click(screen.getByLabelText("Schedule scrub of /mnt/PROBOX"))
     fireEvent.click(screen.getByRole("switch"))
-    fireEvent.change(screen.getByLabelText("Scrub frequency"), { target: { value: "weekly" } })
-    fireEvent.change(screen.getByLabelText("Scrub start hour"), { target: { value: "2" } })
+    await pickOption(screen.getByLabelText("Scrub frequency"), "Weekly")
+    await pickOption(screen.getByLabelText("Scrub start hour"), "at 02:00")
     fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
     await waitFor(() => expect(onSchedule).toHaveBeenCalledWith({ mount: "/mnt/PROBOX", enabled: true, frequency: "weekly", hour: 2, nextRun: "" }))
     await waitFor(() => expect(screen.queryByTestId("scrub-schedule")).toBeNull())

@@ -183,7 +183,7 @@ export function MovesPanel({ moves, onOpen }: { moves: Move[]; onOpen: (id: stri
                 <p className={cn("truncate text-xs", m.error ? "text-danger" : "text-muted-foreground")} title={moveLine(m)}>{moveLine(m)}</p>
               </div>
               <StatusBadge tone={st.tone} pulse={isActive(m)} className="shrink-0" compact>{st.label}</StatusBadge>
-              <Button variant="ghost" size="icon-sm" onClick={() => onOpen(m.id)} aria-label={`Show the move of ${m.source}`}><Icon icon={ChevronRightIcon} size={14} /></Button>
+              <Button variant="ghost" size="icon" onClick={() => onOpen(m.id)} aria-label={`Show the move of ${m.source}`}><Icon icon={ChevronRightIcon} size={14} /></Button>
             </li>
           )
         })}

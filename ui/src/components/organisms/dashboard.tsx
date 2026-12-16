@@ -95,7 +95,7 @@ export function Dashboard({
               to="/control-panel"
               aria-label="Control Panel"
               title="Control Panel"
-              className={buttonVariants({ variant: "outline", size: "icon-lg" })}
+              className={buttonVariants({ variant: "outline", size: "icon" })}
             >
               <Icon icon={SettingsIcon} size={18} />
             </Link>

@@ -1,8 +1,8 @@
 import { useState } from "react"
 
-import { NativeSelect } from "@/components/atoms/native-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { setSataCap } from "@/lib/api"
 import { relativeTime } from "@/lib/format"
 import { toast } from "@/lib/toast"
@@ -62,11 +62,9 @@ export function SataCap({ disk }: { disk: DiskEntry }) {
             The disk must be unmounted.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Link speed cap" className="w-48">
-              {LIMITS.map((l) => <option key={l.v} value={l.v}>{l.label}</option>)}
-            </NativeSelect>
+            <Select value={limit} options={LIMITS.map((l) => ({ value: l.v, label: l.label }))} onChange={setLimit} aria-label="Link speed cap" className="w-48" />
             <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={`Type ${disk.alias} to confirm`}
-              aria-label="Confirm disk name" className="h-8 w-56 rounded-lg" />
+              aria-label="Confirm disk name" className="w-56 rounded-lg" />
             <Button size="sm" className="rounded-lg" disabled={busy || confirm !== disk.alias} onClick={() => void apply()}>
               {busy ? "Applying..." : "Apply"}
             </Button>

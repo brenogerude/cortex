@@ -1,6 +1,5 @@
 import { useState } from "react"
 
-import { NativeSelect } from "@/components/atoms/native-select"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { SettingRow } from "@/components/molecules/setting-row"
 import { Button } from "@/components/ui/button"
@@ -13,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { saveCronJob, SchedulerError } from "@/lib/api"
 import { SCHEDULE_PRESETS, scheduleShape, unescapedPercent } from "@/lib/scheduler"
 import { toast } from "@/lib/toast"
@@ -72,11 +72,7 @@ export function CronJobDialog({
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
             Run as
-            <NativeSelect value={r.user} disabled={!!job} onChange={(e) => set("user", e.target.value)} aria-label="Run as user">
-              {data.users.map((u) => (
-                <option key={u} value={u}>{u}</option>
-              ))}
-            </NativeSelect>
+            <Select value={r.user} disabled={!!job} onChange={(v) => set("user", v)} aria-label="Run as user" options={data.users.map((u) => ({ value: u, label: u }))} />
           </label>
           <div className="flex flex-col gap-1">
             <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
@@ -87,7 +83,7 @@ export function CronJobDialog({
             <div className="flex flex-wrap gap-1">
               {SCHEDULE_PRESETS.map((p) => (
                 <Button key={p.value} type="button" size="sm" variant={r.schedule === p.value ? "secondary" : "ghost"}
-                  className="h-7 rounded-lg px-2.5 text-xs" onClick={() => set("schedule", p.value)}>
+                  className="rounded-lg px-2.5 text-xs" onClick={() => set("schedule", p.value)}>
                   {p.label}
                 </Button>
               ))}

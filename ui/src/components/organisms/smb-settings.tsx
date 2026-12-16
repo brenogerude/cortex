@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "react"
 import { Chip } from "@/components/atoms/chip"
 import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { GlyphTile } from "@/components/atoms/glyph-tile"
-import { NativeSelect } from "@/components/atoms/native-select"
 import { Panel } from "@/components/atoms/panel"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import type { Tone } from "@/components/atoms/status-dot"
@@ -22,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { getSmb, setSmbGlobal, SmbError, smbService, type SmbAction, type SmbDaemon } from "@/lib/api"
 import { ChevronRightIcon, ClockIcon, Icon, LoadingIcon, NetworkIcon, PlayIcon, PowerIcon, RefreshIcon, RestartIcon, ServerStackIcon, StopIcon, type IconGlyph } from "@/lib/icons"
 import { toast } from "@/lib/toast"
@@ -298,7 +298,7 @@ function DaemonCard({
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <StatusBadge tone={tone} pulse={running} className="mr-1" compact>{label}</StatusBadge>
-          <Button variant="ghost" size="icon-sm" onClick={() => setOpen(true)} aria-label={`Show details of ${name}`} title="State and controls">
+          <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label={`Show details of ${name}`} title="State and controls">
             <Icon icon={ChevronRightIcon} size={14} />
           </Button>
         </div>
@@ -388,16 +388,12 @@ function GlobalForm({ st, onStatus }: { st: SmbStatus; onStatus: (s: SmbStatus) 
           onChange={(e) => set("serverString", e.target.value)} className="w-full rounded-lg sm:w-48" />
       </SettingRow>
       <SettingRow label="Minimum protocol" hint="Clients older than this are refused." htmlFor="smb-proto">
-        <NativeSelect id="smb-proto" value={g.minProtocol} onChange={(e) => set("minProtocol", e.target.value)} className="w-full sm:w-48">
-          <option value="">Default ({st.defaults.minProtocol})</option>
-          {options(PROTOCOLS, g.minProtocol).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </NativeSelect>
+        <Select id="smb-proto" value={g.minProtocol} onChange={(v) => set("minProtocol", v)} className="w-full sm:w-48"
+              options={[{ value: "", label: `Default (${st.defaults.minProtocol})` }, ...options(PROTOCOLS, g.minProtocol)]} />
       </SettingRow>
       <SettingRow label="Encryption" hint="server smb encrypt, for SMB 3 clients. Required refuses clients without it." htmlFor="smb-encrypt">
-        <NativeSelect id="smb-encrypt" value={g.encryption} onChange={(e) => set("encryption", e.target.value)} className="w-full sm:w-48">
-          <option value="">Default</option>
-          {options(ENCRYPTION, g.encryption).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </NativeSelect>
+        <Select id="smb-encrypt" value={g.encryption} onChange={(v) => set("encryption", v)} className="w-full sm:w-48"
+              options={[{ value: "", label: "Default" }, ...options(ENCRYPTION, g.encryption)]} />
       </SettingRow>
       <SettingRow
         label="Guest access for unknown users"

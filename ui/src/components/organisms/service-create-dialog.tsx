@@ -1,6 +1,5 @@
 import { useState } from "react"
 
-import { NativeSelect } from "@/components/atoms/native-select"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { SettingRow } from "@/components/molecules/setting-row"
 import { Button } from "@/components/ui/button"
@@ -13,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { createService, ServicesError } from "@/lib/api"
 import { toast } from "@/lib/toast"
 import type { ServicesData, ServiceSpec } from "@/lib/types"
@@ -95,11 +95,8 @@ export function ServiceCreateDialog({
           </div>
           <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
             Restart
-            <NativeSelect value={sp.restart} onChange={(e) => set("restart", e.target.value)} aria-label="Restart policy">
-              <option value="on-failure">When it fails</option>
-              <option value="always">Always</option>
-              <option value="no">Never</option>
-            </NativeSelect>
+            <Select value={sp.restart} onChange={(v) => set("restart", v)} aria-label="Restart policy"
+                options={[{ value: "on-failure", label: "When it fails" }, { value: "always", label: "Always" }, { value: "no", label: "Never" }]} />
           </label>
           <div className="flex flex-col gap-3 border-t border-line pt-3">
             <SettingRow label="Start at boot" htmlFor="svc-enable">

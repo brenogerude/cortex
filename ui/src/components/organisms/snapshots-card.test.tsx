@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { pickOption } from "@/lib/pick-option"
 import type { CardSlot, SnapshotPolicy } from "@/lib/types"
 
 const api = vi.hoisted(() => ({
@@ -119,7 +120,7 @@ describe("New policy", () => {
     const sheet = await screen.findByTestId("snapshot-policy")
     fireEvent.change(within(sheet).getByLabelText("Folder to snapshot"), { target: { value: "/mnt/PROBOX/media" } })
     fireEvent.change(within(sheet).getByLabelText("Run every"), { target: { value: "2" } })
-    fireEvent.change(within(sheet).getByLabelText("Interval unit"), { target: { value: "weeks" } })
+    await pickOption(within(sheet).getByLabelText("Interval unit"), "weeks")
     fireEvent.change(within(sheet).getByLabelText("Snapshots to keep"), { target: { value: "6" } })
     await waitFor(() => expect(api.snapshotPathInfo).toHaveBeenCalledWith("/mnt/PROBOX/media"))
     const add = within(sheet).getByRole("button", { name: "Add policy" }) as HTMLButtonElement

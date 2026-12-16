@@ -11,7 +11,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { NativeSelect } from "@/components/atoms/native-select"
+import { Select } from "@/components/ui/select"
 import { updateDisk } from "@/lib/api"
 import { DEFAULT_IDLE, IDLE_CHOICES, idleText, NO_PASS_THROUGH, type PowerPolicy } from "@/lib/power"
 import { toast } from "@/lib/toast"
@@ -164,11 +164,7 @@ export function DiskEditDialog({
           </fieldset>
           <div className="flex flex-col gap-1.5" data-testid="cmd-timeout">
             <Label htmlFor="disk-timeout">Command timeout</Label>
-            <NativeSelect id="disk-timeout" value={timeout} onChange={(e) => setTimeoutSec(e.target.value)}>
-              {TIMEOUT_CHOICES.map(([v, label]) => (
-                <option key={v} value={v}>{label}</option>
-              ))}
-            </NativeSelect>
+            <Select id="disk-timeout" value={timeout} onChange={setTimeoutSec} options={TIMEOUT_CHOICES.map(([value, label]) => ({ value, label }))} />
             <p className="text-xs text-muted-foreground">
               How long the kernel waits for one command before it aborts and resets the disk. An SMR drive can pause
               longer than the 30 s default while it reorganizes data; behind a USB bridge that reset can hang the bridge

@@ -22,13 +22,13 @@ export function Pager({
         {view.from}-{view.to} of {total}
       </span>
       <div className="flex items-center gap-1">
-        <Button variant="ghost" size="icon-sm" aria-label="Previous page" disabled={view.page === 0} onClick={() => onPage(view.page - 1)}>
+        <Button variant="ghost" size="icon" aria-label="Previous page" disabled={view.page === 0} onClick={() => onPage(view.page - 1)}>
           <Icon icon={ChevronLeftIcon} size={15} />
         </Button>
         <span className="num min-w-12 text-center">
           {view.page + 1} / {view.pages}
         </span>
-        <Button variant="ghost" size="icon-sm" aria-label="Next page" disabled={view.page >= view.pages - 1} onClick={() => onPage(view.page + 1)}>
+        <Button variant="ghost" size="icon" aria-label="Next page" disabled={view.page >= view.pages - 1} onClick={() => onPage(view.page + 1)}>
           <Icon icon={ChevronRightIcon} size={15} />
         </Button>
       </div>

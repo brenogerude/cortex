@@ -38,7 +38,7 @@ export function DetailSheet({
       <SheetContent side="right" className={cn("surface w-full gap-0 overflow-y-auto p-0 data-[side=right]:w-full", wide ? "data-[side=right]:sm:max-w-[45rem]" : "data-[side=right]:sm:max-w-lg")} data-testid={testId}>
         <header className="flex items-start gap-3 border-b border-line px-5 pt-5 pb-4 pr-12">
           {onBack && (
-            <Button variant="ghost" size="icon-sm" onClick={onBack} aria-label={backLabel} title={backLabel}>
+            <Button variant="ghost" size="icon" onClick={onBack} aria-label={backLabel} title={backLabel}>
               <Icon icon={ChevronLeftIcon} size={16} />
             </Button>
           )}

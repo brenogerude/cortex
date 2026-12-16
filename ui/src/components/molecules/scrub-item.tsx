@@ -3,12 +3,12 @@ import { useState } from "react"
 import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { MeterBar } from "@/components/atoms/meter-bar"
-import { NativeSelect } from "@/components/atoms/native-select"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import { StatusDot } from "@/components/atoms/status-dot"
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
 import { Button } from "@/components/ui/button"
+import { Select } from "@/components/ui/select"
 import { Icon, SchedulerIcon, ShieldIcon } from "@/lib/icons"
 import { formatBytes, formatDuration, relativeTime } from "@/lib/format"
 import type { ScrubSchedule, ScrubStatus } from "@/lib/types"
@@ -146,27 +146,20 @@ export function ScrubItem({
                 <ToggleSwitch id={`sched-${scrub.mount}`} checked={sc.enabled} onChange={(v) => setDraft({ ...sc, enabled: v })} />
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <NativeSelect
+                <Select
                   aria-label="Scrub frequency"
                   value={sc.frequency}
                   disabled={!sc.enabled}
-                  onChange={(e) => setDraft({ ...sc, frequency: e.target.value })}
-                >
-                  <option value="weekly">Weekly</option>
-                  <option value="monthly">Monthly</option>
-                </NativeSelect>
-                <NativeSelect
+                  onChange={(frequency) => setDraft({ ...sc, frequency })}
+                  options={[{ value: "weekly", label: "Weekly" }, { value: "monthly", label: "Monthly" }]}
+                />
+                <Select
                   aria-label="Scrub start hour"
                   value={sc.hour}
                   disabled={!sc.enabled}
-                  onChange={(e) => setDraft({ ...sc, hour: Number(e.target.value) })}
-                >
-                  {HOURS.map((h) => (
-                    <option key={h} value={h}>
-                      at {String(h).padStart(2, "0")}:00
-                    </option>
-                  ))}
-                </NativeSelect>
+                  onChange={(hour) => setDraft({ ...sc, hour })}
+                  options={HOURS.map((h) => ({ value: h, label: `at ${String(h).padStart(2, "0")}:00` }))}
+                />
               </div>
               <p className="text-xs text-muted-foreground">
                 {sc.enabled && !dirty && sc.nextRun ? `Next run ${new Date(sc.nextRun).toLocaleString()}` : sc.enabled ? "A scrub reads every block of the pool and repairs what it can from the other copies." : "Off: scrubs run only when started by hand."}

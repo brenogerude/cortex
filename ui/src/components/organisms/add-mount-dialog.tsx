@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 
-import { NativeSelect } from "@/components/atoms/native-select"
 import { FormField } from "@/components/molecules/form-field"
 import { Button } from "@/components/ui/button"
 import {
@@ -11,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Select } from "@/components/ui/select"
 import { mountCandidates, mountDevice } from "@/lib/api"
 import { MOUNT_NAME_RE } from "@/lib/mounts"
 import { toast } from "@/lib/toast"
@@ -89,19 +89,12 @@ export function AddMountDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               ) : undefined
             }
           >
-            <NativeSelect id="mount-device" value={device} disabled={eligible.length === 0} onChange={(e) => setDevice(e.target.value)}>
-              {!cands && <option value="">Reading disks...</option>}
-              {eligible.map((c) => (
-                <option key={c.device} value={c.device}>
-                  {candidateText(c)}
-                </option>
-              ))}
-              {blocked.map((c) => (
-                <option key={c.device} value={c.device} disabled>
-                  {candidateText(c)}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select id="mount-device" value={device} disabled={eligible.length === 0} onChange={setDevice}
+              options={[
+                ...(cands ? [] : [{ value: "", label: "Reading disks..." }]),
+                ...eligible.map((c) => ({ value: c.device, label: candidateText(c) })),
+                ...blocked.map((c) => ({ value: c.device, label: candidateText(c), disabled: true })),
+              ]} />
           </FormField>
 
           {blocked.length > 0 && (
@@ -119,7 +112,7 @@ export function AddMountDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             label="Mount point"
             hint={name !== "" && !nameOk ? <span className="text-danger">Letters, digits, '.', '_' or '-' only; no slashes.</span> : "A folder of this name is created under /mnt/."}
           >
-            <div className="flex h-8 w-full items-stretch overflow-hidden rounded-lg border border-input focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+            <div className="flex h-control w-full items-stretch overflow-hidden rounded-lg border border-input bg-card focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
               <span className="flex items-center border-r border-input bg-muted/50 px-2.5 font-mono text-sm text-muted-foreground select-none" data-testid="mount-prefix">
                 /mnt/
               </span>

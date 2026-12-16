@@ -3,6 +3,7 @@ import { Link } from "react-router-dom"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { tuneStack } from "@/lib/api"
 import { Icon, LoadingIcon } from "@/lib/icons"
 import { reachOptions, tuned } from "@/lib/stacks"
@@ -18,23 +19,21 @@ function ServiceForm({ s, addresses, onChange }: { s: ServiceTuning; addresses: 
       <div className="grid grid-cols-2 gap-3">
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           Most memory
-          <Input aria-label={`Most memory of ${s.name}`} value={s.memory} placeholder="none, or 512m" spellCheck={false} onChange={(e) => onChange({ ...s, memory: e.target.value.trim() })} className="h-8 rounded-lg font-mono text-xs" />
+          <Input aria-label={`Most memory of ${s.name}`} value={s.memory} placeholder="none, or 512m" spellCheck={false} onChange={(e) => onChange({ ...s, memory: e.target.value.trim() })} className="rounded-lg font-mono text-xs" />
         </label>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           Most CPUs
-          <Input aria-label={`Most CPUs of ${s.name}`} value={s.cpus} placeholder="none, or 1.5" spellCheck={false} onChange={(e) => onChange({ ...s, cpus: e.target.value.trim() })} className="h-8 rounded-lg font-mono text-xs" />
+          <Input aria-label={`Most CPUs of ${s.name}`} value={s.cpus} placeholder="none, or 1.5" spellCheck={false} onChange={(e) => onChange({ ...s, cpus: e.target.value.trim() })} className="rounded-lg font-mono text-xs" />
         </label>
       </div>
       {s.ports.map((p, i) => (
         <label key={p.index} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           <span className="min-w-24 font-mono text-foreground">{p.published}{p.proto !== "tcp" && `/${p.proto}`}</span>
-          <select
-            aria-label={`Who reaches port ${p.published} of ${s.name}`} value={p.address}
-            onChange={(e) => onChange({ ...s, ports: s.ports.map((o, j) => (j === i ? { ...o, address: e.target.value } : o)) })}
-            className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-background px-2 text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            {reachOptions(addresses, p.address).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          <Select
+            aria-label={`Who reaches port ${p.published} of ${s.name}`} value={p.address} options={reachOptions(addresses, p.address)}
+            onChange={(address) => onChange({ ...s, ports: s.ports.map((o, j) => (j === i ? { ...o, address } : o)) })}
+            className="w-auto flex-1"
+          />
         </label>
       ))}
     </li>

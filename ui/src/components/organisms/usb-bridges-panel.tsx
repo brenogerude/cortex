@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import { NativeSelect } from "@/components/atoms/native-select"
+import { Select } from "@/components/ui/select"
 import { setBridgeMode } from "@/lib/api"
 import { toast } from "@/lib/toast"
 import type { UsbBridge } from "@/lib/types"
@@ -39,11 +39,8 @@ export function UsbBridgesPanel({ bridges }: { bridges: UsbBridge[] }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-foreground">{b.id}</span>
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{b.name}</span>
-            <NativeSelect value={b.mode} disabled={busy === b.id} aria-label={`Mode of bridge ${b.id}`} className="w-56"
-              onChange={(e) => void change(b, e.target.value as "auto" | "usb-storage")}>
-              <option value="auto">Kernel default (UAS when offered)</option>
-              <option value="usb-storage">Force usb-storage (no UAS)</option>
-            </NativeSelect>
+            <Select value={b.mode} disabled={busy === b.id} aria-label={`Mode of bridge ${b.id}`} className="w-56" onChange={(v) => void change(b, v as "auto" | "usb-storage")}
+                options={[{ value: "auto", label: "Kernel default (UAS when offered)" }, { value: "usb-storage", label: "Force usb-storage (no UAS)" }]} />
           </div>
           <p className="text-muted-foreground" data-testid="bridge-status">{b.status}</p>
           {b.mode === "usb-storage" && <p className="text-muted-foreground">{BOOT_TEXT[b.boot] ?? b.boot}</p>}

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { pickOption } from "@/lib/pick-option"
 import type { Container, ContainersData, Move, MoveCheck, MovePlan, MovePort, Moves, MoveSource } from "@/lib/types"
 
 const api = vi.hoisted(() => ({
@@ -264,7 +265,7 @@ describe("moving a stack", () => {
     expect(name.getByText(/not an address of this server/)).toBeTruthy()
     expect(name.queryByText("Keep it, I will free this port")).toBeNull()
     fireEvent.click(web.getByRole("checkbox", { name: /I will free this port/ }))
-    fireEvent.change(name.getByLabelText("Address for 53/udp"), { target: { value: "10.0.0.2" } })
+    await pickOption(name.getByLabelText("Address for 53/udp"), "10.0.0.2 (eth0)")
     await settled()
     expect(lastCheck().ports).toMatchObject([{ published: "8096", wait: true }, { published: "53", toAddress: "10.0.0.2", to: "53" }])
     fireEvent.click(name.getByRole("checkbox", { name: "Open 53/udp on opi5" }))

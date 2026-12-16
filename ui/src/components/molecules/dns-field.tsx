@@ -52,9 +52,9 @@ export function DnsField({ id, value, container, containers, onValue, onContaine
   return (
     <div className="flex w-56 items-center gap-1">
       {container ? (
-        <div className="flex h-9 min-w-0 flex-1 items-center justify-between rounded-lg border border-input pl-2.5 pr-1 text-sm">
+        <div className="flex h-control min-w-0 flex-1 items-center justify-between rounded-lg border border-input bg-card pl-2.5 pr-1 text-sm">
           <span className="truncate" data-testid="dns-container">{container}</span>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Stop using ${container}`} onClick={() => onContainer("")}>
+          <Button type="button" variant="ghost" size="icon" className="size-6 rounded-md pointer-coarse:size-8" aria-label={`Stop using ${container}`} onClick={() => onContainer("")}>
             <Icon icon={CloseIcon} size={14} />
           </Button>
         </div>

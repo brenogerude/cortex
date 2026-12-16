@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 
-import { NativeSelect } from "@/components/atoms/native-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Select } from "@/components/ui/select"
 import { Icon, TerminalIcon } from "@/lib/icons"
 import type { Container } from "@/lib/types"
 
@@ -39,14 +39,11 @@ export function ContainerTerminal({ of, onOpen }: { of: Container[]; onOpen: (op
         }}
       >
         {of.length > 1 && (
-          <NativeSelect aria-label="Container" className="w-40" value={picked?.name} disabled={live} onChange={(e) => setName(e.target.value)}>
-            {on.map((c) => <option key={c.id} value={c.name}>{c.service || c.name}</option>)}
-          </NativeSelect>
+          <Select aria-label="Container" className="w-40" value={picked?.name ?? ""} disabled={live} onChange={setName}
+          options={on.map((c) => ({ value: c.name, label: c.service || c.name }))} />
         )}
-        <NativeSelect aria-label="Shell" className="w-36" value={shell} disabled={live} onChange={(e) => setShell(e.target.value)}>
-          {SHELLS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-        </NativeSelect>
-        <Input aria-label="User" placeholder="Default user" value={user} disabled={live} autoComplete="off" spellCheck={false} onChange={(e) => setUser(e.target.value)} className="h-8 w-36 rounded-lg text-xs" />
+        <Select aria-label="Shell" className="w-36" value={shell} disabled={live} onChange={setShell} options={SHELLS.map(([value, label]) => ({ value, label }))} />
+        <Input aria-label="User" placeholder="Default user" value={user} disabled={live} autoComplete="off" spellCheck={false} onChange={(e) => setUser(e.target.value)} className="w-36 rounded-lg text-xs" />
         {live ? (
           <Button type="button" size="sm" variant="outline" className="rounded-lg" onClick={() => setWhy("Closed.")}>Close terminal</Button>
         ) : (

@@ -36,7 +36,7 @@ function ThingRow({ t, kind, onRemove }: { t: Thing; kind: ThingKind; onRemove: 
         <p className="truncate text-xs text-muted-foreground" title={`${used} ${t.line}`}>{used && <span className="text-foreground">{used}. </span>}{t.line}</p>
       </div>
       {t.size !== undefined && <span className="num shrink-0 text-xs text-muted-foreground">{formatBytes(t.size)}</span>}
-      <Button variant="ghost" size="icon-sm" className={unused(t) ? "" : "invisible"} aria-label={`Remove ${ONE[kind]} ${t.name}`} onClick={onRemove}>
+      <Button variant="ghost" size="icon" className={unused(t) ? "" : "invisible"} aria-label={`Remove ${ONE[kind]} ${t.name}`} onClick={onRemove}>
         <Icon icon={DeleteIcon} size={14} />
       </Button>
     </li>

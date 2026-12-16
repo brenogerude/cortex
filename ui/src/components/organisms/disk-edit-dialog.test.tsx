@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { pickOption } from "@/lib/pick-option"
 import type { DiskEntry } from "@/lib/types"
 
 const updateDisk = vi.fn()
@@ -80,12 +81,12 @@ describe("DiskEditDialog power policy", () => {
     },
   ]
   it.each([
-    { given: "an unmanaged timeout", when: "180 s is chosen", pick: "180", want: 180 },
+    { given: "an unmanaged timeout", when: "180 s is chosen", pick: "180 s (SMR disks)", want: 180 },
     { given: "an unmanaged timeout", when: "it is left alone", pick: null, want: undefined },
-    { given: "an unmanaged timeout", when: "kernel default is picked again", pick: "0", want: undefined },
+    { given: "an unmanaged timeout", when: "kernel default is picked again", pick: "Not managed (kernel default, 30 s)", want: undefined },
   ])("GIVEN $given: WHEN $when -> THEN the patch carries cmdTimeout $want", async ({ pick, want }) => {
     render(<DiskEditDialog open onOpenChange={() => {}} disk={disk()} />)
-    if (pick !== null) fireEvent.change(screen.getByLabelText("Command timeout"), { target: { value: pick } })
+    if (pick !== null) await pickOption(screen.getByLabelText("Command timeout"), pick)
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(updateDisk).toHaveBeenCalledTimes(1))
     expect(updateDisk.mock.calls[0][1].cmdTimeout).toBe(want)

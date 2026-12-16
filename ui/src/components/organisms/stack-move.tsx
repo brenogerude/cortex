@@ -3,7 +3,6 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { Link } from "react-router-dom"
 
 import { Chip } from "@/components/atoms/chip"
-import { NativeSelect } from "@/components/atoms/native-select"
 import { StateMark } from "@/components/molecules/container-row"
 import { DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
 import { EnvEditor, NoteList } from "@/components/organisms/stack-editor"
@@ -11,6 +10,7 @@ import { useLeave } from "@/components/organisms/stack-sheets"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select } from "@/components/ui/select"
 import { checkMove, findPointers, getFoldersOf, lookMove, sizeMove, startMove } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { FolderIcon, FolderUpIcon, Icon, LoadingIcon, ServerMoveIcon } from "@/lib/icons"
@@ -76,10 +76,10 @@ function FolderPicker({ node, start, onPick }: { node: string; start: string; on
   return (
     <div className="flex flex-col gap-2 rounded-lg bg-muted p-2.5" data-testid="folder-picker">
       <div className="flex flex-wrap items-center gap-1">
-        {at.starts.map((s) => <Button key={s} type="button" size="sm" variant="ghost" className="h-7 rounded-lg px-2 font-mono text-xs" onClick={() => go(s)}>{s}</Button>)}
+        {at.starts.map((s) => <Button key={s} type="button" size="sm" variant="ghost" className="rounded-lg px-2 font-mono text-xs" onClick={() => go(s)}>{s}</Button>)}
       </div>
       <div className="flex items-center gap-1.5">
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Up one folder" disabled={!at.parent} onClick={() => at.parent && go(at.parent)}><Icon icon={FolderUpIcon} size={15} /></Button>
+        <Button type="button" variant="ghost" size="icon" aria-label="Up one folder" disabled={!at.parent} onClick={() => at.parent && go(at.parent)}><Icon icon={FolderUpIcon} size={15} /></Button>
         <p className="min-w-0 flex-1 truncate font-mono text-xs text-foreground" title={at.path}>{at.path}</p>
         <Button type="button" size="sm" variant="outline" className="rounded-lg" onClick={() => onPick(at.path)}>Use this folder</Button>
       </div>
@@ -122,7 +122,7 @@ function MountRow({ m, c, to, canCopy, size, folder, onChange }: { m: MoveMount;
       {c.how === LEAVE && <p className="text-xs text-muted-foreground">It uses the same path on {to.host}, with what is there.</p>}
       {placed && (
         <div className="flex items-center gap-1.5">
-          <Input aria-label={`New path of ${name}`} value={c.path ?? ""} spellCheck={false} autoComplete="off" onChange={(e) => onChange({ ...c, path: e.target.value, replace: undefined })} className="h-8 rounded-lg font-mono text-xs" />
+          <Input aria-label={`New path of ${name}`} value={c.path ?? ""} spellCheck={false} autoComplete="off" onChange={(e) => onChange({ ...c, path: e.target.value, replace: undefined })} className="rounded-lg font-mono text-xs" />
           <Button type="button" size="sm" variant="outline" className="rounded-lg" aria-expanded={browsing} aria-label={`Browse folders for ${name}`} onClick={() => setBrowsing(!browsing)}>Browse</Button>
         </div>
       )}
@@ -205,7 +205,7 @@ function Mounts({ src, list, to, sizes, folders, onChange }: { src: MoveSource; 
           {paths > 1 && (
             <>
               <div className="flex items-center gap-1.5">
-                <Input aria-label="Put every folder in" placeholder={`Put every folder in one of ${to.host}`} value={base} spellCheck={false} onChange={(e) => put(e.target.value)} className="h-8 rounded-lg font-mono text-xs" />
+                <Input aria-label="Put every folder in" placeholder={`Put every folder in one of ${to.host}`} value={base} spellCheck={false} onChange={(e) => put(e.target.value)} className="rounded-lg font-mono text-xs" />
                 <Button type="button" size="sm" variant="outline" className="rounded-lg" aria-expanded={browsing} aria-label="Browse for one folder" onClick={() => setBrowsing(!browsing)}>Browse</Button>
               </div>
               {browsing && (
@@ -271,13 +271,14 @@ function Ports({ src, to, ports, addresses, problems, onChange }: {
                   </label>
                   {p.off ? <span className="text-muted-foreground">Not opened</span> : (
                     <>
-                      <NativeSelect aria-label={`Address for ${name}`} value={at} onChange={(e) => onChange({ ...p, toAddress: e.target.value || undefined, wait: undefined })} className="w-auto max-w-56">
-                        <option value="">Every address</option>
-                        {own.map((a) => <option key={a.address} value={a.address}>{a.address} ({a.interface}{a.vpn ? ", VPN" : ""})</option>)}
-                        <option value="127.0.0.1">127.0.0.1 (only {to})</option>
-                        {at !== "" && at !== "127.0.0.1" && !own.some((a) => a.address === at) && <option value={at}>{at}</option>}
-                      </NativeSelect>
-                      <Input aria-label={`Port for ${name}`} value={p.to} autoComplete="off" onChange={(e) => onChange({ ...p, to: e.target.value.replace(/[^\d-]/g, "").slice(0, 11), wait: undefined })} className="h-8 w-24 rounded-lg num text-xs" />
+                      <Select aria-label={`Address for ${name}`} value={at} onChange={(v) => onChange({ ...p, toAddress: v || undefined, wait: undefined })} className="w-auto max-w-56"
+                        options={[
+                          { value: "", label: "Every address" },
+                          ...own.map((a) => ({ value: a.address, label: `${a.address} (${a.interface}${a.vpn ? ", VPN" : ""})` })),
+                          { value: "127.0.0.1", label: `127.0.0.1 (only ${to})` },
+                          ...(at !== "" && at !== "127.0.0.1" && !own.some((a) => a.address === at) ? [{ value: at, label: at }] : []),
+                        ]} />
+                      <Input aria-label={`Port for ${name}`} value={p.to} autoComplete="off" onChange={(e) => onChange({ ...p, to: e.target.value.replace(/[^\d-]/g, "").slice(0, 11), wait: undefined })} className="w-24 rounded-lg num text-xs" />
                     </>
                   )}
                 </div>
@@ -509,7 +510,7 @@ export function StackMoveSheet({ what, title, from, machines, onStarted, onClose
               <Pick label="When it switches" value={auto} onPick={setAuto} options={[{ value: "wait", label: "Wait for my click" }, { value: "auto", label: "As soon as it is ready" }]} />
               <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 Go back if it is not healthy after
-                <Input aria-label="Seconds to get healthy" inputMode="numeric" value={wait} onChange={(e) => setWait(e.target.value.replace(/\D/g, "").slice(0, 4))} className="h-7 w-20 rounded-lg num text-xs" />
+                <Input aria-label="Seconds to get healthy" inputMode="numeric" value={wait} onChange={(e) => setWait(e.target.value.replace(/\D/g, "").slice(0, 4))} className="w-20 rounded-lg num text-xs" />
                 seconds
               </label>
               {copied.length > 0 && (

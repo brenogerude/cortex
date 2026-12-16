@@ -192,7 +192,7 @@ function EnvRow({ id, e }: { id: string; e: ContainerEnv }) {
       {e.secret && (
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           disabled={busy}
           aria-label={value === null ? `Show ${e.name}` : `Hide ${e.name}`}
           title={value === null ? "Show" : "Hide"}

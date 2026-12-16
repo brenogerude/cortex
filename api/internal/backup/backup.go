@@ -96,11 +96,11 @@ type Deps struct {
 	Tick time.Duration
 	// ProcDir is /proc, read to spot rsync copies Cortex did not start.
 	ProcDir string
-	// Detached says Stream runs commands outside Cortex (see Detached): a
+	// Detached says Stream runs commands outside Cortex (see lib/detach): a
 	// run in progress when Cortex stopped is reattached on start instead of
 	// being recorded as interrupted.
 	Detached bool
-	// Forget drops a finished run's command files (Detached.Forget).
+	// Forget drops a finished run's command files (detach.Runner.Forget).
 	Forget func(runID string)
 }
 

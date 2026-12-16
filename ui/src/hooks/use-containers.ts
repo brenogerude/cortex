@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { getContainers, openContainersStream } from "@/lib/api"
-import type { ContainersData } from "@/lib/types"
+import { USAGE_KEPT } from "@/lib/containers"
+import type { ContainersData, ContainerUsage } from "@/lib/types"
 
 // RETRY_MS is the pause before a stream the server refused is opened again
 // (EventSource reconnects by itself only after a broken connection).
@@ -9,9 +10,11 @@ const RETRY_MS = 5000
 
 // useContainers reads the Containers page and follows its changes on one
 // stream while the page is open. error is the last failed read; what was
-// read before it stays.
+// read before it stays. usage is the last two minutes of what they use: it
+// starts empty and is kept nowhere else.
 export function useContainers() {
   const [data, setData] = useState<ContainersData | null>(null)
+  const [usage, setUsage] = useState<ContainerUsage[]>([])
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
 
@@ -36,6 +39,7 @@ export function useContainers() {
           setData(d)
           setError("")
         },
+        onUsage: (u) => setUsage((was) => [...was.slice(1 - USAGE_KEPT), u]),
         // A stream has no error text: the plain read says what is wrong.
         onError: (refused) => {
           void load()
@@ -54,5 +58,5 @@ export function useContainers() {
     }
   }, [load])
 
-  return { data, error, loading, load }
+  return { data, usage, error, loading, load }
 }

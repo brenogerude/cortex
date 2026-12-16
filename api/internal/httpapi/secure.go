@@ -70,7 +70,9 @@ func secureMiddleware() gin.HandlerFunc {
 			r.Body = http.MaxBytesReader(c.Writer, r.Body, limit)
 		}
 
-		if !join && !safeMethod(r.Method) && !sameOriginRequest(r) {
+		// A WebSocket starts as a GET but is no read: another site's page
+		// could open one with this browser's cookie.
+		if !join && (!safeMethod(r.Method) || r.Header.Get("Upgrade") != "") && !sameOriginRequest(r) {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "cross-site request refused"})
 			return
 		}

@@ -42,8 +42,9 @@ export function installPending(): () => void {
   return () => document.removeEventListener("click", onClick, true)
 }
 
-// these paths change the session, not data: their screens give the feedback.
-const quiet = new Set(["/api/login", "/api/logout"])
+// these paths change the session, or only read what they are sent: their
+// screens give the feedback.
+const quiet = new Set(["/api/login", "/api/logout", "/api/containers/stacks/check", "/api/containers/stacks/tune"])
 
 async function outcome(res: Response): Promise<{ write: boolean; error: string }> {
   let body: { dryRun?: boolean; error?: string } = {}

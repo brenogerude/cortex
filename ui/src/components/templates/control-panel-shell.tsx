@@ -17,6 +17,7 @@ import { useNode } from "@/hooks/use-node"
 import { useTelemetry } from "@/hooks/telemetry-context"
 import { clusterHealth } from "@/lib/cluster-health"
 import { useNodes } from "@/hooks/use-nodes"
+import { useAttention } from "@/hooks/use-attention"
 import { useNodeState } from "@/hooks/use-node-state"
 import { HeaderActionsSlot } from "@/components/molecules/header-actions"
 import { NodeSelector } from "@/components/molecules/node-selector"
@@ -42,7 +43,7 @@ const WIDE = new Set(["topology"])
 // stopped everywhere "disabled": both are greyed out and not clickable, the
 // tooltip says why. A section whose core part still works without its
 // module (Network: the host's own ports) stays clickable, tagged "basic".
-function SectionNav({ node, onNavigate, collapsed = false }: { node: NodeInfo | null; onNavigate?: () => void; collapsed?: boolean }) {
+function SectionNav({ node, onNavigate, collapsed = false, attention }: { node: NodeInfo | null; attention: string[]; onNavigate?: () => void; collapsed?: boolean }) {
   const shown = SECTIONS.filter((s) => sectionPlace(node, s.to) !== "absent")
   const groups = [...new Set(shown.map((s) => s.group))]
   return (
@@ -91,6 +92,11 @@ function SectionNav({ node, onNavigate, collapsed = false }: { node: NodeInfo | 
               <GlyphTile icon={s.icon} hue={s.hue} size="sm" />
               <span className={cn(collapsed && "sr-only")}>{s.label}</span>
               {!collapsed && <NavTag entry={e} />}
+              {s.to === "containers" && attention.length > 0 && (
+                <span title={`Needs a look: ${attention.join(", ")}`} data-testid="nav-attention" className={cn("num rounded-md bg-danger/10 px-1.5 py-0.5 text-2xs font-medium text-danger", collapsed ? "absolute -top-1 -right-1" : "ml-auto")}>
+                  {attention.length}<span className="sr-only"> need a look</span>
+                </span>
+              )}
             </NavLink>
             )
           })}
@@ -274,6 +280,7 @@ export function ControlPanelShell({
   // host, the section's daemon answers while it runs; else the host's own
   // baseline fills in (Network) or the page says the daemon is stopped.
   const { nodes, loaded } = useNodes()
+  const attention = useAttention(nodes)
   const [params, setParams] = useSearchParams()
   const param = params.get(INSTANCE)
   const sectionKey = section?.to ?? ""
@@ -405,7 +412,7 @@ export function ControlPanelShell({
             <Icon icon={collapsed ? SidebarOpenIcon : SidebarCloseIcon} size={16} />
           </Button>
         </div>
-        <SectionNav node={node} collapsed={collapsed} />
+        <SectionNav node={node} attention={attention} collapsed={collapsed} />
         <div className="mt-auto pt-3">
           <MasterStatus node={node} nodes={nodes} collapsed={collapsed} />
         </div>
@@ -449,7 +456,7 @@ export function ControlPanelShell({
             <Icon icon={ArrowLeftIcon} size={16} />
             Dashboard
           </Link>
-          <SectionNav node={node} onNavigate={() => setDrawer(false)} />
+          <SectionNav node={node} attention={attention} onNavigate={() => setDrawer(false)} />
         </SheetContent>
       </Sheet>
     </div>

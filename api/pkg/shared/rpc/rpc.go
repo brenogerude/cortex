@@ -12,6 +12,7 @@
 //	Call    one HTTP API request of a capability the agent serves, run
 //	        through the agent's own handlers: the master's remote driver
 //	Stream  the same for a live (SSE) path, one chunk per flush
+//	Attach  a path both sides talk on (a container's terminal)
 //
 // The master talks to a joined node's core only. A call meant for one of
 // the node's modules carries the module's name in the PartKey metadata; the
@@ -126,6 +127,8 @@ type CallRequest struct {
 	Path        string `json:"path"` // with query string
 	ContentType string `json:"contentType,omitempty"`
 	Body        []byte `json:"body,omitempty"`
+	// From is the address of the browser that asked, for audit logs.
+	From string `json:"from,omitempty"`
 }
 
 type CallReply struct {
@@ -157,6 +160,8 @@ type AgentServer interface {
 	// Stream runs a request whose answer is a live stream, sending what the
 	// handler flushes until it ends or the master hangs up.
 	Stream(*CallRequest, StreamSender) error
+	// Attach runs a request both sides talk on until either hangs up.
+	Attach(AttachStream) error
 }
 
 type streamSender struct{ grpc.ServerStream }
@@ -169,6 +174,51 @@ func streamHandler(srv any, ss grpc.ServerStream) error {
 		return err
 	}
 	return srv.(AgentServer).Stream(in, streamSender{ss})
+}
+
+// AttachFrame is one message of an Attach call. The caller's first one names
+// the path (with its query) and who asks; after it, Data and the terminal's
+// size go as they come. The agent's last one says why it ended.
+type AttachFrame struct {
+	Path string `json:"path,omitempty"`
+	From string `json:"from,omitempty"`
+	Data []byte `json:"data,omitempty"`
+	Cols int    `json:"cols,omitempty"`
+	Rows int    `json:"rows,omitempty"`
+	End  string `json:"end,omitempty"`
+}
+
+// AttachStream is either side of an Attach call.
+type AttachStream interface {
+	Context() context.Context
+	Send(*AttachFrame) error
+	Recv() (*AttachFrame, error)
+}
+
+type attachStream struct{ grpc.Stream }
+
+func (s attachStream) Send(f *AttachFrame) error { return s.Stream.SendMsg(f) }
+
+func (s attachStream) Recv() (*AttachFrame, error) {
+	f := new(AttachFrame)
+	return f, s.Stream.RecvMsg(f)
+}
+
+func attachHandler(srv any, ss grpc.ServerStream) error {
+	return srv.(AgentServer).Attach(attachStream{ss})
+}
+
+type attachKey struct{}
+
+// WithAttach hands an Attach call to the HTTP handler that serves its path.
+func WithAttach(ctx context.Context, s AttachStream) context.Context {
+	return context.WithValue(ctx, attachKey{}, s)
+}
+
+// Attached is the call WithAttach put there; nil: a plain request.
+func Attached(ctx context.Context) AttachStream {
+	s, _ := ctx.Value(attachKey{}).(AttachStream)
+	return s
 }
 
 // codec carries the messages as JSON (content-subtype "json").
@@ -207,7 +257,10 @@ var desc = grpc.ServiceDesc{
 		unary("Status", AgentServer.Status),
 		unary("Call", AgentServer.Call),
 	},
-	Streams:  []grpc.StreamDesc{{StreamName: "Stream", Handler: streamHandler, ServerStreams: true}},
+	Streams: []grpc.StreamDesc{
+		{StreamName: "Stream", Handler: streamHandler, ServerStreams: true},
+		{StreamName: "Attach", Handler: attachHandler, ServerStreams: true, ClientStreams: true},
+	},
 	Metadata: "cortex/agent",
 }
 
@@ -372,7 +425,7 @@ func relayed[T any](rep *T, err error) (any, error) {
 	return rep, nil
 }
 
-func (o serverOpts) stream(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, h grpc.StreamHandler) error {
+func (o serverOpts) stream(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, h grpc.StreamHandler) error {
 	if !o.allowed(ss.Context()) {
 		return status.Error(codes.PermissionDenied, "only the master may call an agent")
 	}
@@ -382,6 +435,9 @@ func (o serverOpts) stream(srv any, ss grpc.ServerStream, _ *grpc.StreamServerIn
 	}
 	if cl == nil {
 		return h(srv, ss)
+	}
+	if info.IsClientStream {
+		return relayAttach(ss, cl)
 	}
 	in := new(CallRequest)
 	if err := ss.RecvMsg(in); err != nil {
@@ -400,6 +456,38 @@ func (o serverOpts) stream(srv any, ss grpc.ServerStream, _ *grpc.StreamServerIn
 			return err
 		}
 		if err := ss.SendMsg(ch); err != nil {
+			return err
+		}
+	}
+}
+
+// relayAttach passes an Attach call on, both ways, until either side ends.
+func relayAttach(ss grpc.ServerStream, cl *Client) error {
+	ctx, cancel := context.WithCancel(ss.Context())
+	defer cancel()
+	up := attachStream{ss}
+	down, err := cl.Attach(ctx)
+	if err != nil {
+		return err
+	}
+	go func() {
+		defer cancel() // the caller hung up: so does this
+		for {
+			f, err := up.Recv()
+			if err != nil || down.Send(f) != nil {
+				return
+			}
+		}
+	}()
+	for {
+		f, err := down.Recv()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		if err := up.Send(f); err != nil {
 			return err
 		}
 	}
@@ -528,4 +616,13 @@ func (c *Client) Stream(ctx context.Context, in *CallRequest) (StreamReceiver, e
 		return nil, err
 	}
 	return streamReceiver{cs}, nil
+}
+
+// Attach opens a call both sides talk on; cancel ctx to hang up.
+func (c *Client) Attach(ctx context.Context) (AttachStream, error) {
+	cs, err := c.cc.NewStream(c.out(ctx), &desc.Streams[1], "/"+service+"/Attach")
+	if err != nil {
+		return nil, err
+	}
+	return attachStream{cs}, nil
 }

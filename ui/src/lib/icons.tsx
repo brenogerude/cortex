@@ -31,6 +31,8 @@ import {
   CircleAlert,
   Copy,
   Check,
+  Upload,
+  SquareTerminal,
   CircleX,
   CircuitBoard,
   Clock,
@@ -124,6 +126,8 @@ export const LinkedNodeIcon = Link2
 export const HeartbeatIcon = HeartPulse
 export const UpdateIcon = Download
 export const DownloadIcon = Download
+export const UploadIcon = Upload
+export const TerminalIcon = SquareTerminal
 export const SymlinkIcon = Link2
 export const CpuIcon = Cpu
 export const DashboardSpeedIcon = Gauge

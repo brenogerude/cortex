@@ -640,13 +640,107 @@ export interface Container {
    * NetworkOf names the container whose network it uses.
    */
   networkOf?: string;
+  /**
+   * Protected: stopping, restarting or removing it needs its name typed.
+   */
+  protected: boolean;
+  /**
+   * Update: its registry has a newer image under the same name.
+   */
+  update?: boolean;
+}
+/**
+ * ContainerAction is the body of a lifecycle request. Confirm is the typed
+ * name, needed for what is protected.
+ */
+export interface ContainerAction {
+  confirm?: string;
+}
+/**
+ * ContainerProtection turns a container's protection on or off.
+ */
+export interface ContainerProtection {
+  on: boolean;
+}
+/**
+ * ContainerUse is what one running container uses now. CPU is in percent of
+ * one core (200 is two cores), as `docker stats` counts it; the rates are
+ * bytes per second.
+ */
+export interface ContainerUse {
+  cpu: number /* float64 */;
+  memory: number /* int64 */;
+  memoryLimit: number /* int64 */; // the server's memory when it has none of its own
+  rx: number /* int64 */;
+  tx: number /* int64 */;
+  read: number /* int64 */;
+  write: number /* int64 */;
+  pids: number /* int */;
+}
+/**
+ * ContainerUsage is one reading of every running container, by id.
+ */
+export interface ContainerUsage {
+  use: { [key: string]: ContainerUse};
+}
+/**
+ * ContainerSize is the disk a container takes: what it wrote over its image
+ * (lost when it is replaced), and that with the image.
+ */
+export interface ContainerSize {
+  written: number /* int64 */;
+  total: number /* int64 */;
+}
+/**
+ * ContainerLogLine is one line a container wrote. Err: on standard error.
+ */
+export interface ContainerLogLine {
+  id: string;
+  at: string;
+  err?: boolean;
+  text: string;
+}
+/**
+ * ContainerLogs is one frame of a live log. Dropped counts lines left out
+ * because they came faster than they could be sent.
+ */
+export interface ContainerLogs {
+  lines: ContainerLogLine[];
+  dropped?: number /* int */;
+}
+/**
+ * ContainerEvent is one entry of the audit log: what was done through
+ * Cortex, to what, from which address. Error is set when it failed.
+ */
+export interface ContainerEvent {
+  at: string;
+  action: string;
+  name?: string; // the container, "" for a whole stack
+  stack?: string; // its stack
+  from: string;
+  error?: string;
+}
+/**
+ * ContainerActivity is the newest entries about one container or stack.
+ */
+export interface ContainerActivity {
+  events: ContainerEvent[];
 }
 /**
  * ContainerStack is one Compose project. Portainer: Portainer deployed it.
+ * Managed: its files are here, and Cortex deploys it. Outside: they are, but
+ * what runs was deployed by another tool since. Job is its last deploy.
  */
 export interface ContainerStack {
   name: string;
   portainer: boolean;
+  managed: boolean;
+  outside?: boolean;
+  /**
+   * Back lists the services whose image from before an update is kept.
+   */
+  back?: string[];
+  job?: StackJob;
 }
 /**
  * ContainersData is the Containers page of one machine, sorted by name.
@@ -655,6 +749,12 @@ export interface ContainersData {
   engine: ContainerEngine;
   stacks: ContainerStack[];
   containers: Container[];
+  /**
+   * UpdatesAt is when the registries were asked last, UpdatesFailed what
+   * they did not answer about.
+   */
+  updatesAt?: string;
+  updatesFailed?: string[];
 }
 /**
  * ContainerEnv is one environment variable. A secret's value is left out:
@@ -685,6 +785,302 @@ export interface ContainerDetail {
  */
 export interface ContainerSecret {
   value: string;
+}
+/**
+ * TerminalMessage is a terminal's text message: its size from the page, or
+ * why it ended from the server. What is typed and printed goes as bytes.
+ */
+export interface TerminalMessage {
+  cols?: number /* int */;
+  rows?: number /* int */;
+  end?: string;
+}
+/**
+ * StackFiles is what a stack is deployed from.
+ */
+export interface StackFiles {
+  compose: string;
+  env: string;
+}
+/**
+ * StackDraft is a stack about to be checked or deployed.
+ */
+export interface StackDraft {
+  name: string;
+  compose: string;
+  env: string;
+  /**
+   * Pull asks the registry for a newer image of every tag first.
+   */
+  pull?: boolean;
+  /**
+   * Confirm is the stack's name, typed when a protected container would be
+   * replaced.
+   */
+  confirm?: string;
+  /**
+   * Replaces is the id of a container in no stack that this one takes over
+   * from. It is kept until the new one runs, and put back if it does not.
+   */
+  replaces?: string;
+  /**
+   * Snapshots lists the subvolumes to snapshot first.
+   */
+  snapshots?: string[];
+}
+/**
+ * StackSubvolume is a btrfs subvolume a stack writes to, through Folders.
+ */
+export interface StackSubvolume {
+  path: string;
+  pool: string;
+  folders: string[];
+}
+/**
+ * StackUpdate asks for newer images of some services. Confirm is the
+ * stack's name, typed when one of them is protected.
+ */
+export interface StackUpdate {
+  services: string[];
+  snapshots?: string[];
+  confirm?: string;
+}
+/**
+ * StackTuning is a Compose file with the ports and limits read from it. Sent
+ * with services, they are written into it first.
+ */
+export interface StackTuning {
+  compose: string;
+  services: ServiceTuning[];
+  /**
+   * Addresses is where this server can be reached.
+   */
+  addresses: ServerAddress[];
+}
+/**
+ * ServiceTuning is one service's limits ("512m", "1.5"; empty: none) and
+ * published ports.
+ */
+export interface ServiceTuning {
+  name: string;
+  memory: string;
+  cpus: string;
+  ports: PortTuning[];
+}
+/**
+ * PortTuning is one published port. Address is the server's address it
+ * listens on, empty for every one. Index is its place in the file.
+ */
+export interface PortTuning {
+  index: number /* int */;
+  address: string;
+  published: string;
+  container: string;
+  proto: string;
+}
+/**
+ * ServerAddress is one address of this server. VPN: on a tunnel.
+ */
+export interface ServerAddress {
+  address: string;
+  interface: string;
+  vpn: boolean;
+}
+/**
+ * StackProposal is the files a stack deployed by another tool could have.
+ * From says where they are from: portainer, files (Path, on this server) or
+ * containers (rebuilt). Here: something of it is on this machine. Owned:
+ * Cortex has this stack's files already.
+ */
+export interface StackProposal {
+  name: string;
+  from: string;
+  path?: string;
+  compose: string;
+  env: string;
+  here: boolean;
+  owned: boolean;
+  notes: StackNote[];
+}
+/**
+ * StackProposals is what a Portainer server holds.
+ */
+export interface StackProposals {
+  stacks: StackProposal[];
+}
+/**
+ * PortainerLogin opens a Portainer server once; nothing of it is kept.
+ */
+export interface PortainerLogin {
+  url: string;
+  token: string;
+  insecure?: boolean; // take its self-made certificate
+}
+/**
+ * StackNote is one thing to know before a deploy. Stop: it cannot be
+ * deployed until that is solved.
+ */
+export interface StackNote {
+  stop?: boolean;
+  service?: string;
+  text: string;
+}
+/**
+ * StackService is one service of a draft and what a deploy does to it:
+ * create, recreate, start, same or remove.
+ */
+export interface StackService {
+  name: string;
+  image?: string;
+  change: string;
+}
+/**
+ * StackCheck is what a deploy of a draft would do. Error, with the line it
+ * is at when known, says why Compose refuses the file.
+ */
+export interface StackCheck {
+  error?: string;
+  line?: number /* int */;
+  notes: StackNote[];
+  services: StackService[];
+  /**
+   * Confirm: a protected container would be replaced.
+   */
+  confirm?: boolean;
+  /**
+   * Subvolumes can be snapshotted before it.
+   */
+  subvolumes?: StackSubvolume[];
+}
+/**
+ * StackJob is one deploy or removal of a stack. State is running, done or
+ * failed.
+ */
+export interface StackJob {
+  id: string;
+  stack: string;
+  action: string; // deploy, update, back, remove, pull (Stack is the image)
+  state: string;
+  from: string;
+  at: string;
+  ended?: string;
+  error?: string;
+}
+/**
+ * StackJobFrame is a job as it is now and what it wrote since the last
+ * frame.
+ */
+export interface StackJobFrame {
+  job: StackJob;
+  lines: string[];
+}
+/**
+ * StackRemoval is what goes with a stack's containers and networks.
+ */
+export interface StackRemoval {
+  confirm?: string;
+  volumes?: boolean; // its named volumes, with their data
+  files?: boolean; // the Compose file, variables and versions kept here
+}
+/**
+ * StackHistory is every version of a stack that was deployed, newest first.
+ */
+export interface StackHistory {
+  versions: StackJob[];
+}
+/**
+ * StackVersion is one of them in full.
+ */
+export interface StackVersion {
+  compose: string;
+  env: string;
+  log: string[];
+}
+/**
+ * ContainerImage is one image. Tags is empty for one a newer took the name
+ * of. UsedBy names the containers made from it, running or not.
+ */
+export interface ContainerImage {
+  id: string;
+  tags: string[];
+  size: number /* int64 */;
+  created: string;
+  usedBy: string[];
+}
+export interface ContainerImages {
+  images: ContainerImage[];
+}
+/**
+ * ImagePull asks for an image by name.
+ */
+export interface ImagePull {
+  image: string;
+}
+/**
+ * ContainerVolume is one volume. Anonymous: Docker named it, for an image
+ * that asked for storage nobody configured.
+ */
+export interface ContainerVolume {
+  name: string;
+  anonymous: boolean;
+  driver: string;
+  path: string;
+  created?: string;
+  stack?: string;
+  usedBy: string[];
+}
+export interface ContainerVolumes {
+  volumes: ContainerVolume[];
+}
+/**
+ * ContainerVolumeSizes is bytes by volume name; one that cannot be measured
+ * is left out.
+ */
+export interface ContainerVolumeSizes {
+  sizes: { [key: string]: number /* int64 */};
+}
+export interface ContainerVolumeDraft {
+  name: string;
+}
+/**
+ * ContainerNetworkInfo is one network. Builtin: Docker's own, always there.
+ * Internal: no way out of it.
+ */
+export interface ContainerNetworkInfo {
+  id: string;
+  name: string;
+  driver: string;
+  subnets?: string[];
+  internal: boolean;
+  builtin: boolean;
+  stack?: string;
+  usedBy: string[];
+}
+export interface ContainerNetworks {
+  networks: ContainerNetworkInfo[];
+}
+export interface ContainerNetworkDraft {
+  name: string;
+  subnet?: string;
+  internal?: boolean;
+}
+/**
+ * ContainerRegistry is a registry Cortex can log in to.
+ */
+export interface ContainerRegistry {
+  host: string;
+  user: string;
+}
+export interface ContainerRegistries {
+  registries: ContainerRegistry[];
+}
+/**
+ * RegistryLogin is tried, then kept 0600 on the machine.
+ */
+export interface RegistryLogin {
+  host: string;
+  user: string;
+  password: string;
 }
 
 //////////

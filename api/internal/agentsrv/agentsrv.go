@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -128,6 +129,7 @@ func (s *Server) Call(ctx context.Context, in *rpc.CallRequest) (*rpc.CallReply,
 	if in.ContentType != "" {
 		req.Header.Set("Content-Type", in.ContentType)
 	}
+	req.RemoteAddr = net.JoinHostPort(in.From, "0")
 	rec := httptest.NewRecorder()
 	s.Handler.ServeHTTP(rec, req)
 	return &rpc.CallReply{Status: rec.Code, ContentType: rec.Header().Get("Content-Type"), Body: rec.Body.Bytes()}, nil
@@ -155,11 +157,45 @@ func (s *Server) Stream(in *rpc.CallRequest, out rpc.StreamSender) error {
 	}
 	ctx := out.Context()
 	req := httptest.NewRequest(in.Method, in.Path, bytes.NewReader(in.Body)).WithContext(ctx)
+	req.RemoteAddr = net.JoinHostPort(in.From, "0")
 	w := &streamWriter{out: out, header: http.Header{}, gone: make(chan bool, 1)}
 	go func() { <-ctx.Done(); w.gone <- true }()
 	s.Handler.ServeHTTP(w, req)
 	w.Flush()
 	return w.err
+}
+
+// Attach runs the request a call both sides talk on names; its handler takes
+// the call from the context (rpc.Attached). A refusal is its last frame.
+func (s *Server) Attach(st rpc.AttachStream) error {
+	s.seen()
+	in, err := st.Recv()
+	if err != nil {
+		return err
+	}
+	if s.Handler == nil {
+		return status.Errorf(codes.Unavailable, "this node takes no forwarded requests")
+	}
+	if !capability.Serves(s.caps(), s.Baseline, pathOnly(in.Path)) {
+		return status.Errorf(codes.PermissionDenied, "this agent does not serve %s", in.Path)
+	}
+	req, err := http.NewRequestWithContext(rpc.WithAttach(st.Context(), st), http.MethodGet, in.Path, nil)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	req.RemoteAddr = net.JoinHostPort(in.From, "0")
+	rec := httptest.NewRecorder()
+	s.Handler.ServeHTTP(rec, req)
+	if rec.Code < http.StatusBadRequest {
+		return nil
+	}
+	var b struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(rec.Body.Bytes(), &b) != nil || b.Error == "" {
+		b.Error = http.StatusText(rec.Code)
+	}
+	return st.Send(&rpc.AttachFrame{End: b.Error})
 }
 
 // streamWriter is an http.ResponseWriter that sends each flush as a chunk.

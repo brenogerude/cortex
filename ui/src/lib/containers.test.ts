@@ -5,7 +5,7 @@ import type { Container } from "./types"
 
 const c = (over: Partial<Container>): Container => ({
   id: over.name ?? "x", name: "x", image: "img:1", state: "running", status: "Up 1 hour", exitCode: 0,
-  ports: [], mounts: [], networks: [], hostNetwork: false, ...over,
+  ports: [], mounts: [], networks: [], hostNetwork: false, protected: false, ...over,
 })
 
 describe("containerState", () => {
@@ -31,7 +31,7 @@ describe("stackState", () => {
     { given: "all stopped", list: [c({ state: "exited" })], want: "Stopped" },
   ])("GIVEN $given: WHEN drawn -> THEN $want", ({ list, want }) => {
     const containers = list.map((x) => ({ ...x, stack: "s" }))
-    const [v] = stackViews({ engine: { state: "running" }, stacks: [{ name: "s", portainer: false }], containers })
+    const [v] = stackViews({ engine: { state: "running" }, stacks: [{ name: "s", portainer: false, managed: false }], containers })
     expect(stackState(v).label).toBe(want)
   })
 })

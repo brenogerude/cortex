@@ -1,15 +1,15 @@
-// internal/backup/detach.go - runs a copy outside Cortex, so restarting or
-// redeploying Cortex never stops a backup.
+// Package detach runs commands outside Cortex, so restarting or redeploying
+// Cortex never stops a backup or a deploy.
 //
 // Each command runs under a key (<run id>-<command index>). Its output goes to
 // <dir>/<key>.log, its process group to <key>.pid, and its exit status, once it
 // ends on its own, to <key>.exit. On a systemd host the command is a transient
-// unit "cortex-backup-<key>" (its own cgroup: stopping Cortex's service does not
+// unit named <Unit><key> (its own cgroup: stopping Cortex's service does not
 // kill it); elsewhere (dev) it is a setsid child. Streaming a key whose log
 // exists attaches to it instead of starting it again: the log is read from the
 // start and followed until the exit file appears, so a Cortex that restarted
-// mid-copy picks the run up where it is.
-package backup
+// mid-run picks it up where it is.
+package detach
 
 import (
 	"bytes"
@@ -28,16 +28,13 @@ import (
 	"cortex/api/lib/sudo"
 )
 
-// UnitPrefix names the systemd units of detached copies.
-const UnitPrefix = "cortex-backup-"
-
 // wrapper runs the command and records its exit status ($0 is the exit file).
 // A command killed by a signal never gets here, so a missing exit file with no
-// process left means the copy was stopped from outside (cancel, reboot).
+// process left means it was stopped from outside (cancel, reboot).
 const wrapper = `c=0; "$@" || c=$?; echo "$c" > "$0.tmp" && mv "$0.tmp" "$0"`
 
 // ErrGone is a command that is no longer running and left no exit status.
-var ErrGone = errors.New("the copy process is gone without an exit status (the server restarted, or it was killed outside Cortex)")
+var ErrGone = errors.New("its process is gone without an exit status (the server restarted, or it was killed outside Cortex)")
 
 // exitStatus is a command's non-zero exit status.
 type exitStatus int
@@ -45,20 +42,22 @@ type exitStatus int
 func (e exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 func (e exitStatus) ExitCode() int { return int(e) }
 
-// Detached runs commands outside Cortex. See the file comment.
-type Detached struct {
+// Runner runs commands outside Cortex. See the file comment.
+type Runner struct {
 	Dir     string   // where logs, pids and exit files live
 	Prefix  []string // sudo -n when Cortex is not root
+	Unit    string   // what the names of its systemd units start with
+	About   string   // what systemd shows before the key
 	Systemd bool     // run as transient systemd units
 	Poll    time.Duration
 }
 
-func (d *Detached) path(key, ext string) string { return filepath.Join(d.Dir, key+ext) }
+func (d *Runner) path(key, ext string) string { return filepath.Join(d.Dir, key+ext) }
 
-// Stream implements StreamFunc: start (or attach to) key and follow its log.
+// Stream starts (or attach to) key and follow its log.
 // Cancelling ctx stops the command (SIGCONT then SIGTERM to its group); a
 // Cortex that just exits leaves it running.
-func (d *Detached) Stream(ctx context.Context, key string, argv []string, line func(string), started func(pgid int)) error {
+func (d *Runner) Stream(ctx context.Context, key string, argv []string, line func(string), started func(pgid int)) error {
 	if err := os.MkdirAll(d.Dir, 0o700); err != nil {
 		return err
 	}
@@ -71,7 +70,7 @@ func (d *Detached) Stream(ctx context.Context, key string, argv []string, line f
 	}
 	pgid := d.pgid(key)
 	if attached && pgid > 0 && !d.finished(key) {
-		// A rest or pause in force when Cortex stopped would hold the copy
+		// A rest or pause in force when Cortex stopped would hold it
 		// forever; the caller stops it again if the user paused it.
 		_ = syscall.Kill(-pgid, syscall.SIGCONT)
 	}
@@ -82,20 +81,20 @@ func (d *Detached) Stream(ctx context.Context, key string, argv []string, line f
 }
 
 // launch starts argv under key.
-func (d *Detached) launch(ctx context.Context, key string, argv []string) error {
+func (d *Runner) launch(ctx context.Context, key string, argv []string) error {
 	logPath, exitPath := d.path(key, ".log"), d.path(key, ".exit")
 	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
 		return err
 	}
 	sh := append([]string{"/bin/sh", "-c", wrapper, exitPath}, argv...)
 	if d.Systemd {
-		unit := UnitPrefix + key
+		unit := d.Unit + key
 		run := append(append([]string{}, d.Prefix...), "systemd-run", "--unit="+unit, "--collect", "--quiet",
-			"--description=Cortex backup copy "+key,
+			"--description="+d.About+" "+key,
 			"--property=StandardOutput=append:"+logPath, "--property=StandardError=append:"+logPath, "--")
 		run = append(run, sh...)
 		if out, err := exec.CommandContext(ctx, run[0], run[1:]...).CombinedOutput(); err != nil {
-			return fmt.Errorf("start %s: %v: %s", unit, err, firstWords(string(out), 300))
+			return fmt.Errorf("start %s: %v: %s", unit, err, strings.TrimSpace(string(out[:min(len(out), 300)])))
 		}
 		// systemd puts a service in its own session: MainPID leads the group.
 		for i := 0; i < 50; i++ {
@@ -126,21 +125,21 @@ func (d *Detached) launch(ctx context.Context, key string, argv []string) error 
 	return os.WriteFile(d.path(key, ".pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
 }
 
-func (d *Detached) cmd(argv ...string) *exec.Cmd {
+func (d *Runner) cmd(argv ...string) *exec.Cmd {
 	full := append(append([]string{}, d.Prefix...), argv...)
 	return exec.Command(full[0], full[1:]...)
 }
 
-func (d *Detached) pgid(key string) int {
+func (d *Runner) pgid(key string) int {
 	b, _ := os.ReadFile(d.path(key, ".pid"))
 	n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 	return n
 }
 
-func (d *Detached) finished(key string) bool { return fileExists(d.path(key, ".exit")) }
+func (d *Runner) finished(key string) bool { return fileExists(d.path(key, ".exit")) }
 
 // exit reads the recorded exit status.
-func (d *Detached) exit(key string) (int, bool) {
+func (d *Runner) exit(key string) (int, bool) {
 	b, err := os.ReadFile(d.path(key, ".exit"))
 	if err != nil {
 		return 0, false
@@ -153,15 +152,15 @@ func (d *Detached) exit(key string) (int, bool) {
 }
 
 // alive reports whether key's command still runs (stopped counts as running).
-func (d *Detached) alive(key string, pgid int) bool {
+func (d *Runner) alive(key string, pgid int) bool {
 	if d.Systemd {
-		return d.cmd("systemctl", "is-active", "--quiet", UnitPrefix+key).Run() == nil
+		return d.cmd("systemctl", "is-active", "--quiet", d.Unit+key).Run() == nil
 	}
 	return pgid > 0 && syscall.Kill(-pgid, 0) == nil
 }
 
 // follow hands over the log line by line until the command ends.
-func (d *Detached) follow(ctx context.Context, key string, pgid int, line func(string)) error {
+func (d *Runner) follow(ctx context.Context, key string, pgid int, line func(string)) error {
 	f, err := os.Open(d.path(key, ".log"))
 	if err != nil {
 		return err
@@ -228,7 +227,7 @@ func (d *Detached) follow(ctx context.Context, key string, pgid int, line func(s
 				_ = syscall.Kill(-pgid, syscall.SIGTERM)
 			}
 			if d.Systemd {
-				_ = d.cmd("systemctl", "stop", "--no-block", UnitPrefix+key).Run()
+				_ = d.cmd("systemctl", "stop", "--no-block", d.Unit+key).Run()
 			}
 		}
 		if !stopAt.IsZero() && time.Since(stopAt) > 30*time.Second && pgid > 0 {
@@ -254,8 +253,11 @@ func (d *Detached) follow(ctx context.Context, key string, pgid int, line func(s
 	}
 }
 
+// Has reports whether key was started and not forgotten.
+func (d *Runner) Has(key string) bool { return fileExists(d.path(key, ".log")) }
+
 // Forget removes the files of a finished run's commands.
-func (d *Detached) Forget(runID string) {
+func (d *Runner) Forget(runID string) {
 	m, _ := filepath.Glob(filepath.Join(d.Dir, runID+"-*"))
 	for _, p := range m {
 		_ = os.Remove(p)

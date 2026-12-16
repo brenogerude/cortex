@@ -78,6 +78,10 @@ func Relay(c *gin.Context, cl *rpc.Client, agent string) {
 		stream(c, cl, agent)
 		return
 	}
+	if strings.EqualFold(c.GetHeader("Upgrade"), "websocket") {
+		attach(c, cl, agent)
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBody+1))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "read body: " + err.Error()})
@@ -90,7 +94,7 @@ func Relay(c *gin.Context, cl *rpc.Client, agent string) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Minute)
 	defer cancel()
 	rep, err := cl.Call(ctx, &rpc.CallRequest{Method: c.Request.Method, Path: stripNode(c.Request.URL),
-		ContentType: c.GetHeader("Content-Type"), Body: body})
+		ContentType: c.GetHeader("Content-Type"), Body: body, From: c.ClientIP()})
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "agent " + agent + ": " + err.Error()})
 		return
@@ -109,7 +113,7 @@ func Relay(c *gin.Context, cl *rpc.Client, agent string) {
 func stream(c *gin.Context, cl *rpc.Client, agent string) {
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
-	rs, err := cl.Stream(ctx, &rpc.CallRequest{Method: c.Request.Method, Path: stripNode(c.Request.URL)})
+	rs, err := cl.Stream(ctx, &rpc.CallRequest{Method: c.Request.Method, Path: stripNode(c.Request.URL), From: c.ClientIP()})
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "agent " + agent + ": " + err.Error()})
 		return

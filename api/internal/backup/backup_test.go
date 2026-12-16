@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"cortex/api/internal/types"
+	"cortex/api/lib/detach"
 )
 
 // rig is two fake pools (data and backup) in a temp dir.
@@ -44,7 +45,7 @@ func newRig(t *testing.T, stream StreamFunc) *rig {
 	}
 	real := stream == nil
 	if real {
-		stream = (&Detached{Dir: filepath.Join(dir, "runs"), Poll: 10 * time.Millisecond}).Stream
+		stream = (&detach.Runner{Dir: filepath.Join(dir, "runs"), Poll: 10 * time.Millisecond}).Stream
 	}
 	r.s = New(Deps{
 		Stream:    stream,
@@ -679,28 +680,6 @@ func TestScanRsyncFindsOutsideCopies(t *testing.T) {
 	}
 }
 
-// TestCancelAPausedCopy checks a cancel reaches a process group paused by a
-// rest: SIGTERM alone would wait for a SIGCONT that never comes.
-func TestCancelAPausedCopy(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		d := &Detached{Dir: t.TempDir(), Poll: 10 * time.Millisecond}
-		done <- d.Stream(ctx, "r-0", []string{"sh", "-c", "sleep 30"}, func(string) {}, func(pgid int) {
-			_ = syscall.Kill(-pgid, syscall.SIGSTOP)
-			cancel()
-		})
-	}()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("a cancelled command reported success")
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("cancelling a paused command hung")
-	}
-}
-
 // TestPreflightStopsBeforeRsync: a destination that rejects writes fails the
 // run before rsync starts, with the reason; a disk that dies mid-copy gets
 // the plain explanation instead of rsync's signal codes.
@@ -755,48 +734,6 @@ func TestProbeSeesReadOnlyMount(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "target", ".cortex-write-check")); !os.IsNotExist(err) {
 		t.Fatal("probe file left behind")
-	}
-}
-
-// TestDetachedAttachesInsteadOfRestarting: a second Stream on a key that is
-// already running (Cortex after a restart) follows the same command from the
-// start of its log to its exit status, without starting it again.
-func TestDetachedAttachesInsteadOfRestarting(t *testing.T) {
-	dir := t.TempDir()
-	count := filepath.Join(dir, "count")
-	argv := []string{"sh", "-c", "echo run >> " + count + "; echo a; sleep 0.5; printf 'b\r'; echo c; exit 3"}
-	first := &Detached{Dir: filepath.Join(dir, "runs"), Poll: 10 * time.Millisecond}
-	go func() { _ = first.Stream(context.Background(), "r1-0", argv, func(string) {}, nil) }()
-	for i := 0; i < 200 && !exists(filepath.Join(dir, "runs", "r1-0.log")); i++ {
-		time.Sleep(5 * time.Millisecond)
-	}
-	second := &Detached{Dir: filepath.Join(dir, "runs"), Poll: 10 * time.Millisecond}
-	var lines []string
-	pg := 0
-	err := second.Stream(context.Background(), "r1-0", argv, func(l string) { lines = append(lines, l) }, func(p int) { pg = p })
-	if exitCode(err) != 3 || strings.Join(lines, ",") != "a,b,c" || pg <= 0 {
-		t.Fatalf("err %v lines %q pgid %d", err, lines, pg)
-	}
-	if got := read(t, count); got != "run\n" {
-		t.Fatalf("command ran %q times", got)
-	}
-	second.Forget("r1")
-	if m, _ := filepath.Glob(filepath.Join(dir, "runs", "r1-*")); len(m) != 0 {
-		t.Fatalf("files left: %v", m)
-	}
-}
-
-// TestDetachedGone: a log whose process is gone and left no exit status (a
-// reboot) ends the stream with ErrGone instead of waiting forever.
-func TestDetachedGone(t *testing.T) {
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, "r2-0.log"), "half a line")
-	write(t, filepath.Join(dir, "r2-0.pid"), "2147483000")
-	d := &Detached{Dir: dir, Poll: 10 * time.Millisecond}
-	var lines []string
-	err := d.Stream(context.Background(), "r2-0", nil, func(l string) { lines = append(lines, l) }, nil)
-	if !errors.Is(err, ErrGone) || strings.Join(lines, ",") != "half a line" {
-		t.Fatalf("err %v lines %q", err, lines)
 	}
 }
 

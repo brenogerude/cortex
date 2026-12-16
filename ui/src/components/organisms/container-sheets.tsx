@@ -1,22 +1,71 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 
 import { Chip } from "@/components/atoms/chip"
 import { StatusBadge } from "@/components/atoms/status-badge"
+import { ToggleSwitch } from "@/components/atoms/toggle-switch"
 import { ContainerRow, StateMark } from "@/components/molecules/container-row"
-import { DetailList, DetailRow, DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
+import { DangerZone, DetailList, DetailRow, DetailSection, DetailSheet } from "@/components/molecules/detail-sheet"
+import { SettingRow } from "@/components/molecules/setting-row"
+import { ControlBar, useControl } from "@/components/organisms/container-controls"
+import { ContainerLog } from "@/components/organisms/container-logs"
+import { ContainerTerminal } from "@/components/organisms/container-terminal"
+import { ActivitySection, SizeRow, UsageSection } from "@/components/organisms/container-usage"
+import { JobView } from "@/components/organisms/stack-editor"
+import { StackAdoptTab } from "@/components/organisms/stack-import"
+import { RemoveStackDialog, StackFilesTab, StackHistoryTab, useLeave } from "@/components/organisms/stack-sheets"
+import { StackUpdates } from "@/components/organisms/stack-update"
 import { Button } from "@/components/ui/button"
-import { getContainer, getContainerSecret } from "@/lib/api"
+import { actContainer, actStack, getContainer, getContainerSecret, protectContainer } from "@/lib/api"
 import { copyText } from "@/lib/clipboard"
 import { containerState, networkLine, portLabel, stackLine, stackState, type StackView } from "@/lib/containers"
 import { relativeTime } from "@/lib/format"
-import { AlertIcon, ContainerIcon, CopyIcon, EyeIcon, EyeOffIcon, Icon, LoadingIcon, StackIcon } from "@/lib/icons"
+import { AlertIcon, CancelCircleIcon, ContainerIcon, CopyIcon, EyeIcon, EyeOffIcon, Icon, LoadingIcon, StackIcon } from "@/lib/icons"
 import { toast } from "@/lib/toast"
-import type { Container, ContainerDetail, ContainerEnv } from "@/lib/types"
+import type { Container, ContainerDetail, ContainerEnv, StackFiles } from "@/lib/types"
+
+// SheetTabs switches what a sheet shows under its head.
+function SheetTabs<K extends string>({ tabs, tab, onTab }: { tabs: Partial<Record<K, string>>; tab: K; onTab: (k: K) => void }) {
+  return (
+    <div className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto" role="tablist">
+      {(Object.entries(tabs) as [K, ReactNode][]).map(([k, label]) => (
+        <Button key={k} role="tab" size="sm" variant={tab === k ? "secondary" : "ghost"} className="rounded-lg" aria-selected={tab === k} onClick={() => onTab(k)}>
+          {label}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+const on = (c: Container) => c.state === "running" || c.state === "restarting" || c.state === "paused"
+
+type StackTab = "services" | "adopt" | "files" | "logs" | "terminal" | "history"
 
 // StackSheet is one Compose stack and its containers. Opening one replaces
 // this sheet (the page swaps them); its Back returns here.
 export function StackSheet({ stack: s, onOpen, onClose }: { stack: StackView; onOpen: (name: string) => void; onClose: () => void }) {
   const st = stackState(s)
+  const [tab, setTab] = useState<StackTab>("services")
+  const [draft, setDraft] = useState<StackFiles | undefined>()
+  const [following, setFollowing] = useState(s.job?.state === "running")
+  const [removing, setRemoving] = useState(false)
+  const { setDirty, setShell, leave, dialog } = useLeave()
+  const running = s.job?.state === "running"
+  const tabs: Partial<Record<StackTab, string>> = {
+    services: "Services",
+    ...(s.managed ? { files: "Compose and .env" } : { adopt: "Bring to Cortex" }),
+    ...(s.containers.length > 0 && { logs: "Logs", terminal: "Terminal" }),
+    ...(s.managed && { history: "History" }),
+  }
+  const pick = (t: StackTab) => leave(() => {
+    setTab(t)
+    setDraft(undefined)
+  })
+  const control = useControl({
+    name: s.name,
+    confirmName: s.containers.some((c) => c.protected) ? s.name : undefined,
+    sharing: [],
+    run: (verb, confirm) => actStack(s.name, verb as "start" | "stop" | "restart", confirm),
+  })
   return (
     <DetailSheet
       wide
@@ -24,15 +73,73 @@ export function StackSheet({ stack: s, onOpen, onClose }: { stack: StackView; on
       subtitle={stackLine(s)}
       mark={<StateMark icon={StackIcon} tone={st.tone} />}
       badge={<StatusBadge tone={st.tone} pulse={st.tone === "ok"}>{st.label}</StatusBadge>}
-      onClose={onClose}
+      onClose={() => leave(onClose)}
       testId="stack-sheet"
     >
-      {s.portainer && <p className="text-xs text-muted-foreground">Portainer deployed this stack and still manages it.</p>}
-      <DetailSection title="Services">
-        <ul className="divide-y divide-line well p-0">
-          {s.containers.map((c) => <ContainerRow key={c.id} c={c} onOpen={() => onOpen(c.name)} />)}
-        </ul>
-      </DetailSection>
+      {s.portainer && <p className="text-xs text-muted-foreground">{s.managed ? "Cortex has its files now. Deploy it once from here, and do not change it in Portainer." : "Portainer deployed this stack and still manages it."}</p>}
+      {s.outside && !s.portainer && <p className="text-xs text-warning">Another tool deployed what runs. Its files here may not match until you deploy them.</p>}
+      {s.job?.state === "failed" && !following && (
+        <p className="rounded-lg bg-danger/10 px-3.5 py-2.5 text-xs break-words text-danger" role="alert">
+          The last {s.job.action === "remove" ? "removal" : s.job.action === "update" ? "update" : "deploy"} failed: {s.job.error}
+        </p>
+      )}
+      {following ? (
+        <>
+          <JobView name={s.name} />
+          {!running && <Button size="sm" variant="outline" className="self-start rounded-lg" onClick={() => setFollowing(false)}>Back to the stack</Button>}
+        </>
+      ) : (
+        <>
+          {s.containers.length > 0 && <ControlBar name={s.name} start={s.containers.some((c) => !on(c))} stop={s.containers.some(on)} busy={control.busy || running} ask={control.ask} />}
+          <SheetTabs tabs={tabs} tab={tab} onTab={pick} />
+          {tab === "logs" && <ContainerLog of={s.containers} name={s.name} />}
+          {tab === "terminal" && <ContainerTerminal of={s.containers} onOpen={setShell} />}
+          {tab === "files" && <StackFilesTab name={s.name} draft={draft} onDirty={setDirty} onDeploying={() => setFollowing(true)} />}
+          {tab === "adopt" && (
+            <StackAdoptTab name={s.name} portainer={s.portainer} onDirty={setDirty} onDeploying={() => setFollowing(true)} onKept={() => setTab("services")} />
+          )}
+          {tab === "history" && (
+            <StackHistoryTab
+              name={s.name}
+              at={`${s.job?.id}${s.job?.state}`}
+              onUse={(f) => {
+                setDraft(f)
+                setTab("files")
+              }}
+            />
+          )}
+          {tab === "services" && (
+            <>
+              <StackUpdates s={s} onStarted={() => setFollowing(true)} />
+              {s.containers.length === 0 && <p className="text-sm text-muted-foreground">Nothing of it runs. Deploy it from its Compose file.</p>}
+              {s.containers.length > 0 && (
+                <ul className="divide-y divide-line well p-0" aria-label="Services">
+                  {s.containers.map((c) => <ContainerRow key={c.id} c={c} onOpen={() => onOpen(c.name)} />)}
+                </ul>
+              )}
+              <UsageSection of={s.containers} />
+              <ActivitySection stack={s.name} at={`${s.job?.state}${s.containers.map((c) => c.state + c.id).join()}`} />
+              <DangerZone testId="stack-danger" actions={[{ label: "Remove stack", aria: `Remove stack ${s.name}`, onClick: () => setRemoving(true), disabled: running }]}>
+                Its volumes and files stay unless you say so.
+              </DangerZone>
+            </>
+          )}
+        </>
+      )}
+      {control.dialog}
+      {dialog}
+      {removing && (
+        <RemoveStackDialog
+          name={s.name}
+          managed={s.managed}
+          guarded={s.containers.some((c) => c.protected)}
+          onClose={() => setRemoving(false)}
+          onStarted={() => {
+            setRemoving(false)
+            setFollowing(true)
+          }}
+        />
+      )}
     </DetailSheet>
   )
 }
@@ -85,7 +192,14 @@ const MOUNT_KIND: Record<string, string> = { bind: "Folder", volume: "Volume", t
 // ContainerSheet is one container's whole record: what runs and since when,
 // its ports, storage, networks and environment, and Docker's own record.
 // onBack returns to the stack it was opened from.
-export function ContainerSheet({ c, onBack, onClose }: { c: Container; onBack?: () => void; onClose: () => void }) {
+export function ContainerSheet({ c, all, onBack, onAdopt, onClose }: {
+  c: Container
+  all: Container[]
+  onBack?: () => void
+  /** Makes a stack of it. */
+  onAdopt: () => void
+  onClose: () => void
+}) {
   const [d, setD] = useState<ContainerDetail | null>(null)
   const [error, setError] = useState("")
   // Read again when it stops, restarts or is replaced while the sheet is open.
@@ -103,6 +217,23 @@ export function ContainerSheet({ c, onBack, onClose }: { c: Container; onBack?: 
     }
   }, [c.id, c.state, c.status])
 
+  const [tab, setTab] = useState<"details" | "logs" | "terminal">("details")
+  const { setShell, leave, dialog } = useLeave()
+  const control = useControl({
+    name: c.name,
+    confirmName: c.protected ? c.name : undefined,
+    sharing: all.filter((o) => o.networkOf === c.name && o.state === "running").map((o) => o.name),
+    run: (verb, confirm) => actContainer(c.id, verb, confirm),
+  })
+  async function protect(v: boolean) {
+    try {
+      await protectContainer(c.id, v)
+      toast.success(v ? `${c.name} is protected` : `${c.name} is no longer protected`)
+    } catch (e) {
+      toast.error(`Could not change the protection of ${c.name}`, e instanceof Error ? e.message : String(e))
+    }
+  }
+
   const st = containerState(c)
   const shared = networkLine(c)
   const ended = c.state === "exited" || c.state === "dead"
@@ -113,9 +244,9 @@ export function ContainerSheet({ c, onBack, onClose }: { c: Container; onBack?: 
       subtitle={c.image}
       mark={<StateMark icon={ContainerIcon} tone={st.tone} />}
       badge={<StatusBadge tone={st.tone} pulse={st.tone === "ok"}>{st.label}</StatusBadge>}
-      onBack={onBack}
+      onBack={onBack && (() => leave(onBack))}
       backLabel={c.stack ? `Back to ${c.stack}` : undefined}
-      onClose={onClose}
+      onClose={() => leave(onClose)}
       testId="container-sheet"
     >
       {c.attention && (
@@ -123,12 +254,20 @@ export function ContainerSheet({ c, onBack, onClose }: { c: Container; onBack?: 
           <Icon icon={AlertIcon} size={14} className="shrink-0" /> {c.attention}
         </p>
       )}
+      <ControlBar name={c.name} start={!on(c)} stop={on(c)} busy={control.busy} ask={control.ask} />
+      <SheetTabs tabs={{ details: "Details", logs: "Logs", terminal: "Terminal" }} tab={tab} onTab={(k) => leave(() => setTab(k))} />
+      {control.dialog}
+      {dialog}
+      {tab === "logs" ? <ContainerLog of={[c]} name={c.name} /> : tab === "terminal" ? <ContainerTerminal of={[c]} onOpen={setShell} /> : (
+      <>
+      <UsageSection of={[c]} />
       <DetailSection title="Container">
         <DetailList>
           <DetailRow k="Status" v={c.status} kind="text" />
           <DetailRow k="Stack" v={c.stack} kind="text" />
           <DetailRow k="Service" v={c.service} kind="text" />
           <DetailRow k="Image" v={c.image} />
+          {c.update && <DetailRow k="Update" v={c.stack ? `A newer one is there: update it in stack ${c.stack}` : "A newer one is there: make it a stack to update it here"} kind="text" />}
           <DetailRow k="Started" v={d?.startedAt && relativeTime(d.startedAt)} kind="text" />
           <DetailRow k="Ended" v={ended && d?.finishedAt ? relativeTime(d.finishedAt) : ""} kind="text" />
           <DetailRow k="Exit code" v={ended ? String(c.exitCode) : ""} kind="num" />
@@ -136,6 +275,7 @@ export function ContainerSheet({ c, onBack, onClose }: { c: Container; onBack?: 
           <DetailRow k="User" v={d?.user} />
           <DetailRow k="Privileged" v={d?.privileged ? "Yes, with full access to the server" : ""} kind="text" />
           <DetailRow k="Command" v={d?.command} />
+          <SizeRow id={c.id} />
           <DetailRow k="Id" v={c.id.slice(0, 12)} />
         </DetailList>
       </DetailSection>
@@ -212,6 +352,33 @@ export function ContainerSheet({ c, onBack, onClose }: { c: Container; onBack?: 
             <pre className="mt-2 max-h-96 overflow-auto well p-3 font-mono text-xs whitespace-pre text-foreground">{d.inspect}</pre>
           </details>
         </>
+      )}
+
+      {!c.stack && (
+        <DetailSection title="Compose">
+          <div className="flex flex-wrap items-center justify-between gap-3 well px-3.5 py-3 text-xs text-muted-foreground">
+            <span className="min-w-0 flex-1">It was started by hand, so there is no file to change or update it from.</span>
+            <Button size="sm" variant="outline" className="rounded-lg" onClick={onAdopt}>Make it a stack</Button>
+          </div>
+        </DetailSection>
+      )}
+      <ActivitySection name={c.name} at={c.id + c.state + c.protected} />
+      <DetailSection title="Protection">
+        <div className="well px-3.5 py-3">
+          <SettingRow label="Ask for its name first" hint="Stopping, restarting or removing it needs its name typed.">
+            <ToggleSwitch checked={c.protected} onChange={(v) => void protect(v)} aria-label={`Protect ${c.name}`} />
+          </SettingRow>
+        </div>
+      </DetailSection>
+      <DangerZone
+        testId="container-danger"
+        actions={on(c)
+          ? [{ label: "Kill", aria: `Kill ${c.name}`, icon: CancelCircleIcon, onClick: () => control.ask("kill"), disabled: control.busy }]
+          : [{ label: "Remove container", aria: `Remove ${c.name}`, onClick: () => control.ask("remove"), disabled: control.busy }]}
+      >
+        {on(c) ? "Kill ends it at once, for when it does not stop. It can be removed once it is stopped." : "Its volumes, folders and image stay."}
+      </DangerZone>
+      </>
       )}
     </DetailSheet>
   )

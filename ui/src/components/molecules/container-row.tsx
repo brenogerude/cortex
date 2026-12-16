@@ -1,12 +1,15 @@
 import type { ReactNode } from "react"
 
+import { AreaGraph } from "@/components/atoms/area-graph"
 import { Chip } from "@/components/atoms/chip"
 import { GlyphTile } from "@/components/atoms/glyph-tile"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import type { Tone } from "@/components/atoms/status-dot"
 import { Button } from "@/components/ui/button"
-import { containerState, portLabel, stackLine, stackState, type StackView } from "@/lib/containers"
-import { ChevronRightIcon, ContainerIcon, Icon, StackIcon, type IconGlyph } from "@/lib/icons"
+import { useSeries } from "@/hooks/use-usage"
+import { containerState, cpuText, portLabel, stackLine, stackState, type StackView } from "@/lib/containers"
+import { formatBytes } from "@/lib/format"
+import { ChevronRightIcon, ContainerIcon, Icon, LockIcon, StackIcon, type IconGlyph } from "@/lib/icons"
 import type { Container, ContainerPort } from "@/lib/types"
 
 const HUE = { ok: "blue", warn: "purple", bad: "orange", idle: "ink", live: "blue" } as const
@@ -33,12 +36,29 @@ function PortChips({ ports }: { ports: ContainerPort[] }) {
   )
 }
 
-function Row({ mark, name, chips, line, bad, ports, state, label, onOpen, testId }: {
+// UseSpark is what a row uses now, with its last two minutes of CPU. Hidden
+// where there is no room, and while it does not run.
+function UseSpark({ ids }: { ids: string[] }) {
+  const s = useSeries(ids)
+  if (!s.now) return null
+  return (
+    <span className="hidden shrink-0 items-center gap-2 sm:flex" data-testid="row-usage" title="CPU, in percent of one core, and memory">
+      <span className="w-14">{s.cpu.length > 1 && <AreaGraph data={s.cpu} max={5} rows={1} />}</span>
+      <span className="w-16 text-right text-2xs leading-tight num text-muted-foreground">
+        <span className="block text-foreground">{cpuText(s.now.cpu)}</span>
+        {formatBytes(s.now.memory)}
+      </span>
+    </span>
+  )
+}
+
+function Row({ mark, name, chips, line, bad, ids, ports, state, label, onOpen, testId }: {
   mark: ReactNode
   name: string
   chips?: ReactNode
   line: string
   bad?: boolean
+  ids: string[]
   ports: ContainerPort[]
   state: { tone: Tone; label: string }
   label: string
@@ -55,6 +75,7 @@ function Row({ mark, name, chips, line, bad, ports, state, label, onOpen, testId
         </div>
         <p className={bad ? "truncate text-xs text-danger" : "truncate text-xs text-muted-foreground"} title={line}>{line}</p>
       </div>
+      <UseSpark ids={ids} />
       <PortChips ports={ports} />
       <StatusBadge tone={state.tone} pulse={state.tone === "ok"} className="shrink-0" compact>{state.label}</StatusBadge>
       <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={label}>
@@ -74,9 +95,16 @@ export function ContainerRow({ c, showStack, onOpen }: { c: Container; showStack
       testId="container-row"
       mark={<StateMark icon={ContainerIcon} tone={st.tone} size="md" />}
       name={c.name}
-      chips={showStack && c.stack ? <Chip icon={StackIcon} title={`Stack ${c.stack}`}>{c.stack}</Chip> : undefined}
+      chips={
+        <>
+          {showStack && c.stack && <Chip icon={StackIcon} title={`Stack ${c.stack}`}>{c.stack}</Chip>}
+          {c.update && <Chip title="Its registry has a newer image">Update</Chip>}
+          {c.protected && <span title="Protected" className="shrink-0 text-muted-foreground"><Icon icon={LockIcon} size={12} /></span>}
+        </>
+      }
       line={c.attention || `${c.image}, ${c.status}`}
       bad={Boolean(c.attention)}
+      ids={[c.id]}
       ports={c.ports}
       state={st}
       label={`Show details of ${c.name}`}
@@ -94,8 +122,14 @@ export function StackRow({ s, onOpen }: { s: StackView; onOpen: () => void }) {
       testId="stack-row"
       mark={<StateMark icon={StackIcon} tone={st.tone} size="md" />}
       name={s.name}
-      chips={s.portainer ? <Chip title="Deployed by Portainer">Portainer</Chip> : undefined}
+      chips={
+        <>
+          {s.portainer && <Chip title="Deployed by Portainer">Portainer</Chip>}
+          {s.containers.some((c) => c.update) && <Chip title="A registry has a newer image for it">Update</Chip>}
+        </>
+      }
       line={stackLine(s)}
+      ids={s.containers.map((c) => c.id)}
       ports={s.containers.flatMap((c) => c.ports)}
       state={st}
       label={`Show details of stack ${s.name}`}

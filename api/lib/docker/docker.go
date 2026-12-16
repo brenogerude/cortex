@@ -61,9 +61,9 @@ type Client struct {
 // New is a client dialing with dial.
 func New(dial Dial) *Client {
 	return &Client{hc: &http.Client{Transport: &http.Transport{
-		DialContext:     func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
-		MaxIdleConns:    2,
-		IdleConnTimeout: 30 * time.Second,
+		DialContext:         func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     30 * time.Second,
 	}}}
 }
 
@@ -129,8 +129,10 @@ type Container struct {
 	ID         string            `json:"Id"`
 	Names      []string          `json:"Names"`
 	Image      string            `json:"Image"`
+	ImageID    string            `json:"ImageID"`
 	State      string            `json:"State"`
 	Status     string            `json:"Status"`
+	Created    int64             `json:"Created"` // Unix seconds
 	Ports      []Port            `json:"Ports"`
 	Labels     map[string]string `json:"Labels"`
 	Mounts     []Mount           `json:"Mounts"`
@@ -156,11 +158,18 @@ func (c *Client) Inspect(ctx context.Context, id string) (json.RawMessage, error
 	return out, err
 }
 
+// Image is the engine's full record of one image.
+func (c *Client) Image(ctx context.Context, ref string) (json.RawMessage, error) {
+	var out json.RawMessage
+	err := c.versioned(ctx, "/images/"+ref+"/json", nil, &out)
+	return out, err
+}
+
 // Watch calls changed for every event of a container or a network until ctx
 // ends or the engine hangs up (then it returns the error).
 func (c *Client) Watch(ctx context.Context, changed func()) error {
 	q := url.Values{"filters": {`{"type":["container","network"]}`}}
-	res, err := c.open(ctx, "/events", q)
+	res, err := c.open(ctx, http.MethodGet, "/events", q)
 	if err != nil {
 		return err
 	}
@@ -207,16 +216,17 @@ func (c *Client) prefix(ctx context.Context) (string, error) {
 	return "/v" + v.API, nil
 }
 
-func (c *Client) open(ctx context.Context, path string, q url.Values) (*http.Response, error) {
+// open sends one request and hands back its open answer.
+func (c *Client) open(ctx context.Context, method, path string, q url.Values) (*http.Response, error) {
 	p, err := c.prefix(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return c.do(ctx, p+path, q)
+	return c.do(ctx, method, p+path, q)
 }
 
 func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
-	res, err := c.do(ctx, path, q)
+	res, err := c.do(ctx, http.MethodGet, path, q)
 	if err != nil {
 		return err
 	}
@@ -227,18 +237,24 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 	return nil
 }
 
-// do sends one GET and turns the engine's refusals into errors.
-func (c *Client) do(ctx context.Context, path string, q url.Values) (*http.Response, error) {
+// do sends one request and turns the engine's refusals into errors. 304 is
+// its "already so" (starting what runs), an answer like any other.
+func (c *Client) do(ctx context.Context, method, path string, q url.Values) (*http.Response, error) {
 	u := url.URL{Scheme: "http", Host: "docker", Path: path, RawQuery: q.Encode()}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
 	if err != nil {
 		return nil, err
 	}
+	return c.send(req)
+}
+
+func (c *Client) send(req *http.Request) (*http.Response, error) {
+	ctx, method, path := req.Context(), req.Method, req.URL.Path
 	res, err := c.hc.Do(req)
 	if err != nil {
 		return nil, dialError(ctx, err)
 	}
-	if res.StatusCode == http.StatusOK {
+	if res.StatusCode < 300 || res.StatusCode == http.StatusNotModified {
 		return res, nil
 	}
 	defer res.Body.Close()
@@ -251,6 +267,9 @@ func (c *Client) do(ctx context.Context, path string, q url.Values) (*http.Respo
 	}
 	if res.StatusCode == http.StatusNotFound {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, b.Message)
+	}
+	if method != http.MethodGet {
+		return nil, errors.New(b.Message) // the engine's own sentence, for the user
 	}
 	return nil, fmt.Errorf("docker %s: %s", path, b.Message)
 }

@@ -26,6 +26,20 @@ func (f fake) Status(context.Context, *rpc.StatusRequest) (*rpc.StatusReply, err
 func (f fake) Call(_ context.Context, in *rpc.CallRequest) (*rpc.CallReply, error) {
 	return &rpc.CallReply{Status: 200, Body: []byte(f.name + " " + in.Method + " " + in.Path)}, nil
 }
+
+// Attach says back what it is told, with its own name.
+func (f fake) Attach(s rpc.AttachStream) error {
+	for {
+		in, err := s.Recv()
+		if err != nil {
+			return err
+		}
+		if err := s.Send(&rpc.AttachFrame{Data: []byte(f.name + ":" + string(in.Data))}); err != nil {
+			return err
+		}
+	}
+}
+
 func (f fake) Stream(in *rpc.CallRequest, s rpc.StreamSender) error {
 	for _, d := range []string{f.name, in.Path} {
 		if err := s.Send(&rpc.StreamChunk{Status: 200, Data: []byte(d)}); err != nil {
@@ -195,4 +209,26 @@ func nodeOf(h *rpc.HelloReply) string {
 		return ""
 	}
 	return h.Node
+}
+
+func TestRelayAttach(t *testing.T) {
+	r := newRig(t)
+	cl := r.dial(t, rpc.MasterName, r.core, "opi5", "opi5-storage")
+	ctx, cancel := context.WithCancel(t.Context())
+	st, err := cl.Attach(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, say := range []string{"one", "two"} {
+		if err := st.Send(&rpc.AttachFrame{Data: []byte(say)}); err != nil {
+			t.Fatal(err)
+		}
+		if f, err := st.Recv(); err != nil || string(f.Data) != "opi5-storage:"+say {
+			t.Fatalf("heard %v, %v", f, err)
+		}
+	}
+	cancel()
+	if _, err := st.Recv(); err == nil {
+		t.Error("the call goes on after the caller hung up")
+	}
 }

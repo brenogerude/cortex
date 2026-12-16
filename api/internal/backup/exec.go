@@ -8,7 +8,7 @@ import (
 )
 
 // StreamFunc runs argv under key (or attaches to the command already running
-// under it, see Detached), hands over each output line, and reports the
+// under it, see lib/detach), hands over each output line, and reports the
 // process group once known. Cancelling ctx stops the command.
 type StreamFunc func(ctx context.Context, key string, argv []string, line func(string), started func(pgid int)) error
 

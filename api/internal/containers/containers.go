@@ -1,6 +1,6 @@
 // internal/containers/containers.go - the Containers page: what runs in
-// Docker on this machine, grouped by Compose project. This package only
-// reads; lib/docker talks to the engine.
+// Docker on this machine, grouped by Compose project. lib/docker talks to
+// the engine; control.go changes containers.
 //
 // Reading must never start Docker: where systemd socket-activates it
 // (docker.socket), opening the socket starts a Docker that was stopped on
@@ -32,6 +32,8 @@ const (
 	labelProject = "com.docker.compose.project"
 	labelService = "com.docker.compose.service"
 	labelDir     = "com.docker.compose.project.working_dir"
+	labelDepends = "com.docker.compose.depends_on"
+	labelHash    = "com.docker.compose.config-hash"
 )
 
 // portainerDir is where Portainer keeps the Compose files it deploys.
@@ -47,6 +49,14 @@ type Deps struct {
 	// Grant gives this user access to the socket; it returns why it cannot.
 	// nil: not attempted.
 	Grant func(ctx context.Context) error
+	// Dir is where settings, stacks and the audit log are kept.
+	Dir string
+	// Exec runs a command to its end.
+	Exec func(ctx context.Context, argv []string) (stdout, stderr string, err error)
+	// Runner runs deploys outside Cortex, so a restart does not stop them.
+	Runner Runner
+	// Host is what a deploy is checked against.
+	Host Host
 }
 
 // Service reads the engine.
@@ -58,6 +68,16 @@ type Service struct {
 	last    types.ContainersData // what the readers got last
 	have    bool                 // last holds an answer of the running watch
 	stop    context.CancelFunc
+	wake    func() // reads the page again now; nil when nobody watches
+
+	users   map[chan types.ContainerUsage]bool // who follows the usage
+	stopUse context.CancelFunc
+	sizes   map[string]sized
+	files   sync.Mutex          // settings.json and audit.log
+	jobs    map[string]*job     // the last one of each stack, by name
+	crashes map[string]*crashes // by container id
+	found   *found              // what the registries have; nil until read
+	asking  sync.Mutex          // held while the registries are asked
 }
 
 // UnitStopped reads `systemctl show docker.service` (LoadState and
@@ -73,7 +93,7 @@ func UnitStopped(show string) bool {
 }
 
 func New(d Deps) *Service {
-	return &Service{d: d, readers: map[chan types.ContainersData]bool{}}
+	return &Service{d: d, readers: map[chan types.ContainersData]bool{}, users: map[chan types.ContainerUsage]bool{}, sizes: map[string]sized{}, jobs: map[string]*job{}}
 }
 
 // engine reads whether Docker answers; nil error only when it runs.
@@ -117,21 +137,44 @@ func (s *Service) Data(ctx context.Context) types.ContainersData {
 	for _, c := range list {
 		names[c.ID] = name(c)
 	}
-	stacks := map[string]bool{}
+	stacks := s.kept()
+	marked := s.settings().Protected
+	update, back := s.newer(ctx, list)
+	out.UpdatesAt, out.UpdatesFailed = s.newest().At, s.newest().Failed
 	for _, c := range list {
 		v := view(c, names)
+		v.Protected = protected(marked, v)
 		v.Attention = s.attention(ctx, v)
+		v.Image, v.Update = s.imageName(ctx, c), update[c.ID]
 		if v.Stack != "" {
-			stacks[v.Stack] = stacks[v.Stack] || strings.HasPrefix(c.Labels[labelDir]+"/", portainerDir)
+			st := stacks[v.Stack]
+			other := c.Labels[labelDir] != s.stackDir(v.Stack) && !deployedSince(st.Job, c.Created)
+			st.Portainer = st.Portainer || other && strings.HasPrefix(c.Labels[labelDir]+"/", portainerDir)
+			st.Outside = st.Outside || st.Managed && other
+			stacks[v.Stack] = st
 		}
 		out.Containers = append(out.Containers, v)
 	}
-	for n, p := range stacks {
-		out.Stacks = append(out.Stacks, types.ContainerStack{Name: n, Portainer: p})
+	for n, st := range stacks {
+		st.Name, st.Back = n, back[n]
+		if st.Job == nil {
+			st.Job = s.jobOf(n)
+		}
+		out.Stacks = append(out.Stacks, st)
 	}
 	sort.Slice(out.Stacks, func(i, j int) bool { return out.Stacks[i].Name < out.Stacks[j].Name })
 	sort.Slice(out.Containers, func(i, j int) bool { return out.Containers[i].Name < out.Containers[j].Name })
 	return out
+}
+
+// deployedSince: Cortex deployed the stack after this container was made, and
+// Compose found nothing to change in it. Its labels still name the old tool.
+func deployedSince(j *types.StackJob, created int64) bool {
+	if j == nil || !deploys(j.Action) || j.State != "done" {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, j.At)
+	return err == nil && created > 0 && created < at.Unix()
 }
 
 func name(c docker.Container) string {
@@ -239,6 +282,8 @@ func (s *Service) attention(ctx context.Context, c types.Container) string {
 		return "Keeps restarting, last exit code " + strconv.Itoa(c.ExitCode)
 	case c.State == "dead":
 		return "Docker could not remove it completely"
+	case c.State == "running" && s.looping(c) != "":
+		return s.looping(c)
 	case c.State == "running" && c.Health == "unhealthy":
 		return "Runs, but its health check fails"
 	case c.State == "created":
@@ -269,8 +314,13 @@ type record struct {
 		OOMKilled             bool
 		StartedAt, FinishedAt string
 		Error                 string // why its last start failed
+		Running               bool
+		ExitCode              int
 	}
-	Config struct {
+	RestartCount int
+	Config       struct {
+		Image      string
+		Tty        bool
 		Env        []string
 		User       string
 		Cmd        []string
@@ -295,6 +345,13 @@ func (s *Service) record(ctx context.Context, id string) (record, json.RawMessag
 	}
 	var r record
 	return r, raw, json.Unmarshal(raw, &r)
+}
+
+// runs reads whether a container runs, and has a terminal, from its record.
+func runs(raw json.RawMessage) (running, tty bool) {
+	var r record
+	_ = json.Unmarshal(raw, &r)
+	return r.State.Running, r.Config.Tty
 }
 
 // readable is an error when Docker cannot be read without starting it.
@@ -337,9 +394,9 @@ func (s *Service) Secret(ctx context.Context, id, variable string) (types.Contai
 const (
 	// settle groups a burst of events (a stack starting) into one read.
 	settle = 300 * time.Millisecond
-	// reread refreshes the sentences that age ("Up 3 minutes"), and notices
+	// refresh rereads the sentences that age ("Up 3 minutes"), and notices
 	// an engine that came back.
-	reread = 20 * time.Second
+	refresh = 20 * time.Second
 	// rewatch is the pause before following the events again.
 	rewatch = 5 * time.Second
 	// readTimeout bounds one read of the engine.
@@ -383,8 +440,11 @@ func (s *Service) watch(ctx context.Context) {
 		default:
 		}
 	}
+	s.mu.Lock()
+	s.wake = wake
+	s.mu.Unlock()
 	watching := make(chan struct{}, 1) // holds a token while events are followed
-	t := time.NewTicker(reread)
+	t := time.NewTicker(refresh)
 	defer t.Stop()
 	for {
 		rctx, cancel := context.WithTimeout(ctx, readTimeout)
@@ -427,6 +487,16 @@ func (s *Service) watch(ctx context.Context) {
 			default:
 			}
 		}
+	}
+}
+
+// reread has the page read again: for a change Docker sends no event for.
+func (s *Service) reread() {
+	s.mu.Lock()
+	wake := s.wake
+	s.mu.Unlock()
+	if wake != nil {
+		wake()
 	}
 }
 

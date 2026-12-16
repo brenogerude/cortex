@@ -94,6 +94,8 @@ func TestSecureRequests(t *testing.T) {
 		{given: "a 9 MiB body", when: "it is posted to the API", then: "413",
 			method: http.MethodPost, path: "/api/x",
 			header: map[string]string{"Content-Type": "application/json"}, body: bytes.Repeat([]byte("a"), 9<<20), want: http.StatusRequestEntityTooLarge},
+		{given: "another site with this browser's cookie", when: "it opens a WebSocket", then: "403",
+			method: http.MethodGet, path: "/api/ping", header: map[string]string{"Upgrade": "websocket", "Origin": "https://evil.example"}, want: http.StatusForbidden},
 		{given: "curl on a joining machine", when: "it claims without Origin", then: "200",
 			method: http.MethodPost, path: "/api/join/tok/claim",
 			header: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, body: []byte(`a=b`), want: http.StatusOK},

@@ -479,7 +479,36 @@ func (m *Manager) Middleware() gin.HandlerFunc {
 			return
 		}
 		c.Set("user", user)
+		c.Set(aliveKey, m.alive(c))
 		c.Next()
+	}
+}
+
+const aliveKey = "sessionAlive"
+
+// Alive tells, whenever it is asked, whether the session a request came with
+// still stands: what outlives its request (a terminal) ends with it.
+func Alive(c *gin.Context) func() bool {
+	if v, ok := c.Get(aliveKey); ok {
+		return v.(func() bool)
+	}
+	return func() bool { return true } // no session gate here (SKIP_AUTH)
+}
+
+func (m *Manager) alive(c *gin.Context) func() bool {
+	m.mu.Lock()
+	_, k, _ := m.currentLocked(c)
+	m.mu.Unlock()
+	return func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.refreshLocked()
+		// A renewed session goes on under its next token.
+		for m.sess[k].Next != "" {
+			k = m.sess[k].Next
+		}
+		s, ok := m.sess[k]
+		return ok && m.now().Before(s.Expires)
 	}
 }
 

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 
 import { Figure, FigureStrip } from "@/components/atoms/figure"
@@ -9,12 +9,16 @@ import { HeaderActions } from "@/components/molecules/header-actions"
 import { Pager } from "@/components/molecules/pager"
 import { SectionHead } from "@/components/molecules/section-head"
 import { ContainerSheet, StackSheet } from "@/components/organisms/container-sheets"
+import { ThingsTab, UpdatesBar } from "@/components/organisms/container-things"
+import { AdoptContainerSheet, PortainerSheet } from "@/components/organisms/stack-import"
+import { NewStackSheet } from "@/components/organisms/stack-sheets"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useContainers } from "@/hooks/use-containers"
+import { UsageContext } from "@/hooks/use-usage"
 import { CONTAINER_FILTERS, filterContainers, stackViews, type ContainerFilter, type StackView } from "@/lib/containers"
 import { paginate } from "@/lib/health"
-import { AlertIcon, ContainerIcon, Icon, LoadingIcon, RefreshIcon, StackIcon } from "@/lib/icons"
+import { AlertIcon, ContainerIcon, DownloadIcon, Icon, LoadingIcon, PlusIcon, RefreshIcon, StackIcon } from "@/lib/icons"
 import type { Container, ContainerEngine, ContainersData } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -24,6 +28,9 @@ const PAGE_SIZE = 10
 const TABS = [
   { key: "stacks", label: "Stacks" },
   { key: "containers", label: "Containers" },
+  { key: "images", label: "Images" },
+  { key: "volumes", label: "Volumes" },
+  { key: "networks", label: "Networks" },
 ] as const
 type TabKey = (typeof TABS)[number]["key"]
 
@@ -167,21 +174,30 @@ function StacksTab({ data, stacks, onStack, onContainer }: {
         <Block title="Standalone containers" sub="Not part of a stack" icon={ContainerIcon} hue="ink" rows={alone} testId="standalone"
           row={(c) => <ContainerRow key={c.id} c={c} onOpen={() => onContainer(c.name)} />} />
       )}
-      {data.containers.length === 0 && <Panel className="text-sm text-muted-foreground">No container on this machine.</Panel>}
+      {data.containers.length === 0 && stacks.length === 0 && <Panel className="text-sm text-muted-foreground">No container on this machine.</Panel>}
     </>
   )
 }
 
 // ContainersPage shows what runs in Docker on the picked machine, live: its
-// stacks and its containers, each with its full record in a side sheet. It
-// only reads. ?tab= keeps the open tab. A sheet is held by name, not id, so
+// stacks and its containers, each with its full record and its controls in a
+// side sheet. ?tab= keeps the open tab. A sheet is held by name, not id, so
 // it stays open when Compose replaces the container.
 export function ContainersPage() {
-  const { data, error, loading, load } = useContainers()
+  const { data, usage, error, loading, load } = useContainers()
   const [params, setParams] = useSearchParams()
-  const tab: TabKey = params.get("tab") === "containers" ? "containers" : "stacks"
+  const tab: TabKey = TABS.find((t) => t.key === params.get("tab"))?.key ?? "stacks"
+  // On a phone the open tab may be beside the screen.
+  const tabs = useRef<HTMLDivElement>(null)
+  const shown = data?.engine.state === "running"
+  useEffect(() => {
+    tabs.current?.querySelector(`[data-tab=${tab}]`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+  }, [tab, shown])
   const [stack, setStack] = useState("")
   const [container, setContainer] = useState("")
+  const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [adopting, setAdopting] = useState<Container | null>(null)
 
   const pickTab = (key: TabKey) =>
     setParams((p) => {
@@ -198,11 +214,16 @@ export function ContainersPage() {
   const stacks = data ? stackViews(data) : []
   const openStack = stacks.find((s) => s.name === stack)
   const openContainer = data?.containers.find((c) => c.name === container)
-  const count: Record<TabKey, number> = { stacks: stacks.length, containers: data?.containers.length ?? 0 }
+  const count: Partial<Record<TabKey, number>> = { stacks: stacks.length, containers: data?.containers.length ?? 0 }
 
   return (
+    <UsageContext value={usage}>
     <div className="flex flex-col gap-4">
       <HeaderActions>
+        {data?.engine.state === "running" && (stacks.some((s) => s.portainer) || data.containers.some((c) => c.image.includes("portainer/portainer"))) && (
+          <ActionButton icon={DownloadIcon} label="Import from Portainer" aria-label="Import from Portainer" onClick={() => setImporting(true)} />
+        )}
+        {data?.engine.state === "running" && <ActionButton icon={PlusIcon} label="New stack" aria-label="New stack" onClick={() => setAdding(true)} />}
         <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh containers" onClick={load} disabled={loading} spin={loading} />
       </HeaderActions>
       {error && data && (
@@ -221,15 +242,16 @@ export function ContainersPage() {
       ) : (
         <>
           {data.engine.error && <p className="text-sm text-danger" role="alert">Docker did not list its containers: {data.engine.error}</p>}
-          <div className="flex gap-1" role="tablist" aria-label="Containers views">
+          <div ref={tabs} className="no-scrollbar flex gap-1 overflow-x-auto" role="tablist" aria-label="Containers views">
             {TABS.map((t) => (
               <Button
                 key={t.key}
                 role="tab"
                 size="sm"
                 variant={tab === t.key ? "secondary" : "ghost"}
-                className={cn("rounded-lg", tab !== t.key && "text-muted-foreground")}
+                className={cn("shrink-0 rounded-lg", tab !== t.key && "text-muted-foreground")}
                 aria-selected={tab === t.key}
+                data-tab={t.key}
                 onClick={() => pickTab(t.key)}
               >
                 {t.label} <span className="num text-2xs text-muted-foreground">{count[t.key]}</span>
@@ -238,16 +260,42 @@ export function ContainersPage() {
           </div>
           {tab === "stacks" ? (
             <StacksTab data={data} stacks={stacks} onStack={setStack} onContainer={setContainer} />
-          ) : (
+          ) : tab === "containers" ? (
             <ContainersTab list={data.containers} onOpen={setContainer} />
+          ) : (
+            <>
+              {tab === "images" && <UpdatesBar data={data} />}
+              <ThingsTab key={tab} kind={tab} at={data.containers.map((c) => c.id).join()} />
+            </>
           )}
         </>
       )}
-      {openContainer ? (
-        <ContainerSheet key={openContainer.name} c={openContainer} onBack={openStack && (() => setContainer(""))} onClose={close} />
+      {adding ? (
+        <NewStackSheet
+          onClose={() => setAdding(false)}
+          onOpen={(name) => {
+            setAdding(false)
+            setStack(name)
+          }}
+        />
+      ) : importing ? (
+        <PortainerSheet all={data?.containers ?? []} onClose={() => setImporting(false)} />
+      ) : adopting ? (
+        <AdoptContainerSheet
+          c={adopting}
+          onClose={() => setAdopting(null)}
+          onOpen={(name) => {
+            setAdopting(null)
+            close()
+            setStack(name)
+          }}
+        />
+      ) : openContainer ? (
+        <ContainerSheet key={openContainer.name} c={openContainer} all={data?.containers ?? []} onBack={openStack && (() => setContainer(""))} onAdopt={() => setAdopting(openContainer)} onClose={close} />
       ) : (
-        openStack && <StackSheet stack={openStack} onOpen={setContainer} onClose={close} />
+        openStack && <StackSheet key={openStack.name} stack={openStack} onOpen={setContainer} onClose={close} />
       )}
     </div>
+    </UsageContext>
   )
 }

@@ -31,7 +31,7 @@ the header picks which machine you are looking at.
 | Disks | bays and disks: SMART, temperature, spindown and power policy, SATA link speed cap, command timeout, locate, USB bridge mode (UAS or usb-storage), bay power, kernel storage events |
 | File Services | Samba global settings and the smbd/nmbd daemons |
 | Shared Folders | SMB shares: path, access, users, custom parameters, with the dangerous ones refused |
-| Containers | Docker containers and Compose stacks, live and read-only for now: state and what needs a look, published ports, storage, networks, environment (secrets hidden until asked for) and Docker's own record |
+| Containers | Docker containers and Compose stacks, live: state and what needs a look, CPU, memory, network and disk; start, stop, restart, kill and remove; logs of a container or a whole stack; a terminal. Stacks from a `compose.yaml` and `.env`, checked before the deploy, with history; import from Portainer. Images, volumes, networks and private registries. Newer images with a way back, btrfs snapshots before a deploy, port reach and limits, and a notice when a container keeps crashing |
 | Services | systemd services: start, stop, restart, enable, disable, create and delete; essential units are protected |
 | Scheduler | cron jobs from user crontabs and /etc/crontab, plus systemd timers |
 | Backup | rsync jobs between pools on a schedule, paced so the disks and the USB bus stay usable; runs survive a Cortex restart; browse and restore |
@@ -115,8 +115,8 @@ browser --HTTPS--> cortex-core (master) --gRPC, mutual TLS--> cortex-core (node)
   - `cortex-networkd`: router, DHCP/DNS, NAT, VPN policy, firewall, routes and
     auto-heal.
   - `cortex-storaged`: bays, pools, snapshots, scrub, mounts, SMB and backups.
-  - `cortex-containersd`: Docker containers and Compose stacks, read over
-    Docker's own socket.
+  - `cortex-containersd`: Docker containers and Compose stacks, over Docker's
+    own socket and the official `docker compose`.
 - **Routing:** `api/internal/capability` decides which part of which machine
   serves each `/api` path. The master forwards node requests over gRPC; a core
   reaches the daemons of its own machine over unix sockets

@@ -4,6 +4,7 @@
 package base
 
 import (
+	"bytes"
 	"context"
 	"cortex/api/internal/pools"
 	"cortex/api/lib/btrfs"
@@ -13,6 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -46,8 +49,10 @@ import (
 	"cortex/api/internal/worker"
 	"cortex/api/lib/config"
 	"cortex/api/lib/cron"
+	"cortex/api/lib/detach"
 	"cortex/api/lib/docker"
 	"cortex/api/lib/env"
+	"cortex/api/lib/host"
 	"cortex/api/lib/privfs"
 	"cortex/api/pkg/shared/node"
 )
@@ -68,9 +73,7 @@ func newCluster(root, storage string, caps *capability.Registry, onSave, onChang
 	if os.Geteuid() != 0 {
 		prefix = []string{"sudo", "-n"}
 	}
-	_, errRun := exec.LookPath("systemd-run")
-	_, errSd := os.Stat("/run/systemd/system")
-	prov := &cluster.Exec{Binary: exe, Dir: filepath.Join(storage, "agents"), Prefix: prefix, Systemd: errRun == nil && errSd == nil}
+	prov := &cluster.Exec{Binary: exe, Dir: filepath.Join(storage, "agents"), Prefix: prefix, Systemd: hasSystemd()}
 	return cluster.New(cluster.Deps{Dir: storage, Root: root, Caps: caps, Provision: prov, OnSave: onSave, OnChange: onChange,
 		NodeBinary: nodeBinary(filepath.Dir(exe)), Unit: hostUnit(prefix), Rename: (&hostctl.Renamer{}).Set, RefreshSpecs: machineSpecs.Refresh, Power: pw})
 }
@@ -204,13 +207,21 @@ func newStorageCapability(st *store.Store, ps *persist.Store, cfg config.Config,
 // the socket yet, that adds the user to its group and ends this process:
 // groups are read at start only, so systemd (Restart=on-failure) brings it
 // back with the new one.
-func newContainersCapability(mock bool) (httpapi.Option, func()) {
+func newContainersCapability(mock bool, dir string) (httpapi.Option, func()) {
 	if mock {
-		return httpapi.WithContainers(containers.New(containers.DemoDeps())), func() {}
+		return httpapi.WithContainers(containers.New(containers.DemoDeps(dir))), func() {}
+	}
+	var prefix []string
+	if os.Geteuid() != 0 {
+		prefix = []string{"sudo", "-n"}
 	}
 	access := docker.HostAccess(docker.Socket, btrfs.Run)
 	sv := containers.New(containers.Deps{
 		Client: docker.New(docker.Unix(docker.Socket)),
+		Dir:    dir,
+		Exec:   execOutput,
+		Runner: &detach.Runner{Dir: filepath.Join(dir, "runs"), Prefix: prefix, Unit: "cortex-stack-", About: "Cortex stack", Systemd: hasSystemd()},
+		Host:   containers.Host{Listening: host.Listening, Mounts: mountPoints, Addresses: ownAddresses, Links: ownLinks, Subvolume: subvolumeOf},
 		Installed: func() bool {
 			_, err := exec.LookPath("docker")
 			return err == nil
@@ -228,6 +239,9 @@ func newContainersCapability(mock bool) (httpapi.Option, func()) {
 		},
 	})
 	return httpapi.WithContainers(sv), func() {
+		sv.Resume()
+		go sv.RunUpdates(context.Background())
+		go sv.RunCrashes(context.Background())
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
@@ -235,6 +249,105 @@ func newContainersCapability(mock bool) (httpapi.Option, func()) {
 				log.Printf("containers: Docker is %s %s", e.State, e.Error)
 			}
 		}()
+	}
+}
+
+// hasSystemd reports whether systemd runs this machine.
+func hasSystemd() bool {
+	_, errRun := exec.LookPath("systemd-run")
+	_, errSd := os.Stat("/run/systemd/system")
+	return errRun == nil && errSd == nil
+}
+
+// execOutput runs argv and keeps its two outputs apart.
+func execOutput(ctx context.Context, argv []string) (string, string, error) {
+	var out, errOut bytes.Buffer
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err := cmd.Run()
+	return out.String(), errOut.String(), err
+}
+
+// mountPoints lists what is mounted and what /etc/fstab mounts.
+func mountPoints() (mounted, fstab []string) {
+	read := func(path string) []string {
+		b, _ := os.ReadFile(path)
+		var out []string
+		for _, l := range strings.Split(string(b), "\n") {
+			if f := strings.Fields(l); len(f) > 1 && !strings.HasPrefix(f[0], "#") {
+				out = append(out, strings.ReplaceAll(f[1], `\040`, " "))
+			}
+		}
+		return out
+	}
+	return read("/proc/self/mounts"), read("/etc/fstab")
+}
+
+// ownAddresses lists this machine's addresses.
+func ownAddresses() []netip.Addr {
+	list, _ := net.InterfaceAddrs()
+	var out []netip.Addr
+	for _, a := range list {
+		if p, err := netip.ParsePrefix(a.String()); err == nil {
+			out = append(out, p.Addr().Unmap())
+		}
+	}
+	return out
+}
+
+// ownLinks lists the IPv4 addresses other machines reach this one at: not
+// Docker's own bridges, which only containers see.
+func ownLinks() []types.ServerAddress {
+	list, _ := net.Interfaces()
+	var out []types.ServerAddress
+	for _, i := range list {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || i.Name == "docker0" || strings.HasPrefix(i.Name, "br-") || strings.HasPrefix(i.Name, "veth") {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			p, err := netip.ParsePrefix(a.String())
+			if err != nil || !p.Addr().Is4() || p.Addr().IsLinkLocalUnicast() {
+				continue
+			}
+			vpn := i.Flags&net.FlagPointToPoint != 0 || strings.HasPrefix(i.Name, "wg") || strings.HasPrefix(i.Name, "tailscale")
+			out = append(out, types.ServerAddress{Address: p.Addr().String(), Interface: i.Name, VPN: vpn})
+		}
+	}
+	return out
+}
+
+// subvolumeOf finds the btrfs subvolume a folder is in, on a pool (the
+// system disk is left alone).
+func subvolumeOf(path string) (containers.Subvolume, bool) {
+	b, _ := os.ReadFile("/proc/self/mounts")
+	return findSubvolume(string(b), path, btrfs.IsSubvolume)
+}
+
+// findSubvolume reads the mount table for the filesystem path is on, then
+// climbs from path to the first subvolume.
+func findSubvolume(mounts, path string, is func(string) (bool, error)) (containers.Subvolume, bool) {
+	at, kind := "", ""
+	for _, l := range strings.Split(mounts, "\n") {
+		f := strings.Fields(l)
+		if len(f) < 3 {
+			continue
+		}
+		m := strings.ReplaceAll(f[1], `\040`, " ")
+		if (path == m || m == "/" || strings.HasPrefix(path, m+"/")) && len(m) >= len(at) {
+			at, kind = m, f[2]
+		}
+	}
+	if kind != "btrfs" || at == "/" {
+		return containers.Subvolume{}, false
+	}
+	for p := path; ; p = filepath.Dir(p) {
+		if ok, err := is(p); err == nil && ok {
+			return containers.Subvolume{Path: p, Mount: at}, true
+		}
+		if p == at || p == "/" {
+			return containers.Subvolume{}, false
+		}
 	}
 }
 
@@ -630,10 +743,8 @@ func newBackup(storage string, onSave func()) *backup.Service {
 	}
 	// Copies run outside Cortex (a systemd unit each on the server), so a
 	// restart or deploy never stops a backup; Cortex reattaches on start.
-	_, errRun := exec.LookPath("systemd-run")
-	_, errSd := os.Stat("/run/systemd/system")
-	det := &backup.Detached{Dir: filepath.Join(storage, "backups", "runs"), Prefix: prefix,
-		Systemd: errRun == nil && errSd == nil && !env.Bool("SYSTEM_MOCK")}
+	det := &detach.Runner{Dir: filepath.Join(storage, "backups", "runs"), Prefix: prefix, Unit: "cortex-backup-", About: "Cortex backup copy",
+		Systemd: hasSystemd() && !env.Bool("SYSTEM_MOCK")}
 	d.Stream, d.Detached, d.Forget = det.Stream, true, det.Forget
 	return backup.New(d)
 }

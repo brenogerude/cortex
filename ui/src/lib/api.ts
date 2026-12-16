@@ -11,7 +11,9 @@ import type {
   DiskPowerRequest, DiskPowerResult, PowerRequest,
   StorageResult, Leftovers, LeftoverCompare, SnapshotBrowse, ScrubSchedule, ScrubSchedules, MountCandidates, MountRequest,
   SnapshotPolicies, SnapshotPolicy, SnapshotPathInfo, PoolSubvolumes, PoolDevices, PoolDeviceRequest, PoolBalance, BalanceRequest,
-  ContainersData, ContainerDetail, ContainerSecret,
+  ContainersData, ContainerDetail, ContainerSecret, ContainerUsage, ContainerSize, ContainerActivity, ContainerLogs,
+  TerminalMessage, StackCheck, StackDraft, StackFiles, StackHistory, StackJob, StackJobFrame, StackRemoval, StackVersion, StackProposal, StackProposals, PortainerLogin,
+  ServiceTuning, StackTuning, StackUpdate, ContainerImages, ContainerNetworkDraft, ContainerNetworks, ContainerRegistries, ContainerVolumes, ContainerVolumeSizes, RegistryLogin,
   HealthFrame, HealthThresholds, KillResult,
   ServicesData, ServiceDetail, ServiceSpec, ServiceAction,
   SchedulerData, CronJobRequest,
@@ -61,7 +63,7 @@ async function fetch(input: string, init?: RequestInit): Promise<Response> {
 
 // streamUrl names the node in the query (an EventSource cannot set headers).
 function streamUrl(path: string): string {
-  return targetNode ? `${path}?node=${encodeURIComponent(targetNode)}` : path
+  return targetNode ? `${path}${path.includes("?") ? "&" : "?"}node=${encodeURIComponent(targetNode)}` : path
 }
 async function json<T>(res: Response, label: string): Promise<T> {
   if (!res.ok) throw new Error(`${label}: ${res.status}`)
@@ -785,7 +787,7 @@ export async function browseFolder(path: string): Promise<BrowseData> {
   return (await res.json()) as BrowseData
 }
 
-// --- Containers (read-only) ---
+// --- Containers ---
 async function containersCall<T>(path: string, label: string): Promise<T> {
   const res = await fetch(path)
   if (!res.ok) throw await errorOf(res, label)
@@ -794,22 +796,217 @@ async function containersCall<T>(path: string, label: string): Promise<T> {
 export async function getContainers(): Promise<ContainersData> {
   return containersCall("/api/containers", "containers")
 }
+// getContainersOf reads one machine's, whatever the selector shows.
+export async function getContainersOf(node: string): Promise<ContainersData> {
+  const res = await globalThis.fetch("/api/containers", { headers: { "X-Cortex-Node": node } })
+  return json<ContainersData>(res, `containers of ${node}`)
+}
 export async function getContainer(id: string): Promise<ContainerDetail> {
   return containersCall(`/api/containers/${id}`, "container")
 }
 export async function getContainerSecret(id: string, name: string): Promise<ContainerSecret> {
   return containersCall(`/api/containers/${id}/env/${encodeURIComponent(name)}`, name)
 }
+export async function getContainerSize(id: string): Promise<ContainerSize> {
+  return containersCall(`/api/containers/${id}/size`, "size")
+}
+export async function getContainerActivity(of: { name?: string; stack?: string }): Promise<ContainerActivity> {
+  return containersCall(`/api/containers/activity?${new URLSearchParams(of)}`, "activity")
+}
+// A lifecycle verb on one container or a whole stack. confirm is the typed
+// name, for what is protected.
+export type ContainerVerb = "start" | "stop" | "restart" | "kill" | "remove"
+async function containersDo(method: string, path: string, label: string, body: unknown): Promise<void> {
+  const res = await send(method, path, body)
+  if (!res.ok) throw await errorOf(res, label)
+}
+export async function actContainer(id: string, verb: ContainerVerb, confirm?: string): Promise<void> {
+  if (verb === "remove") return containersDo("DELETE", `/api/containers/${id}`, verb, { confirm })
+  return containersDo("POST", `/api/containers/${id}/${verb}`, verb, { confirm })
+}
+export async function actStack(name: string, verb: "start" | "stop" | "restart", confirm?: string): Promise<void> {
+  return containersDo("POST", `/api/containers/stacks/${encodeURIComponent(name)}/${verb}`, verb, { confirm })
+}
+export async function protectContainer(id: string, on: boolean): Promise<void> {
+  return containersDo("PUT", `/api/containers/${id}/protected`, "protection", { on })
+}
+const stackPath = (name: string) => `/api/containers/stacks/${encodeURIComponent(name)}`
+async function stackPost<T>(path: string, label: string, body: unknown): Promise<T> {
+  const res = await send("POST", path, body)
+  if (!res.ok) throw await errorOf(res, label)
+  return (await res.json()) as T
+}
+export async function checkStack(d: StackDraft): Promise<StackCheck> {
+  return stackPost("/api/containers/stacks/check", "check", d)
+}
+export async function deployStack(d: StackDraft): Promise<StackJob> {
+  return stackPost(`${stackPath(d.name)}/deploy`, "deploy", d)
+}
+// tuneStack reads the ports and limits of a Compose file, after writing
+// the given ones into it.
+export async function tuneStack(compose: string, services: ServiceTuning[] = []): Promise<StackTuning> {
+  return stackPost("/api/containers/stacks/tune", "ports and limits", { compose, services })
+}
+export async function checkUpdates(): Promise<void> {
+  return containersDo("POST", "/api/containers/updates", "updates", {})
+}
+export async function updateStack(name: string, u: StackUpdate): Promise<StackJob> {
+  return stackPost(`${stackPath(name)}/update`, "update", u)
+}
+export async function goBackStack(name: string, confirm?: string): Promise<StackJob> {
+  return stackPost(`${stackPath(name)}/back`, "back", { confirm })
+}
+// readPortainer reads a Portainer server's stacks. The token is sent once
+// and not kept.
+export async function readPortainer(l: PortainerLogin): Promise<StackProposals> {
+  return stackPost("/api/containers/portainer", "stacks", l)
+}
+export async function proposeStack(name: string): Promise<StackProposal> {
+  return containersCall(`${stackPath(name)}/proposal`, "files")
+}
+export async function proposeContainer(id: string): Promise<StackProposal> {
+  return containersCall(`/api/containers/${id}/proposal`, "files")
+}
+// adoptStack keeps a stack's files in Cortex. Nothing is deployed.
+export async function adoptStack(d: StackDraft): Promise<void> {
+  await stackPost(`${stackPath(d.name)}/adopt`, "files", d)
+}
+export async function removeStack(name: string, o: StackRemoval): Promise<StackJob> {
+  return stackPost(`${stackPath(name)}/remove`, "remove", o)
+}
+export async function getStackFiles(name: string): Promise<StackFiles> {
+  return containersCall(`${stackPath(name)}/files`, "files")
+}
+export async function getStackHistory(name: string): Promise<StackHistory> {
+  return containersCall(`${stackPath(name)}/history`, "history")
+}
+export async function getStackVersion(name: string, id: string): Promise<StackVersion> {
+  return containersCall(`${stackPath(name)}/history/${id}`, "version")
+}
+export async function getImages(): Promise<ContainerImages> {
+  return containersCall("/api/containers/images", "images")
+}
+export async function getVolumes(): Promise<ContainerVolumes> {
+  return containersCall("/api/containers/volumes", "volumes")
+}
+export async function getVolumeSizes(): Promise<ContainerVolumeSizes> {
+  return containersCall("/api/containers/volumes/sizes", "sizes")
+}
+export async function getNetworks(): Promise<ContainerNetworks> {
+  return containersCall("/api/containers/networks", "networks")
+}
+// removeThing deletes an image or network by id, a volume by name; confirm
+// is the word a volume asks for.
+export async function removeThing(kind: "images" | "volumes" | "networks", id: string, confirm?: string): Promise<void> {
+  return containersDo("DELETE", `/api/containers/${kind}/${encodeURIComponent(id)}`, "remove", { confirm })
+}
+export async function createVolume(name: string): Promise<void> {
+  return containersDo("POST", "/api/containers/volumes", "volume", { name })
+}
+export async function createNetwork(d: ContainerNetworkDraft): Promise<void> {
+  return containersDo("POST", "/api/containers/networks", "network", d)
+}
+export async function pullImage(image: string): Promise<StackJob> {
+  return stackPost("/api/containers/images/pull", "pull", { image })
+}
+export async function getRegistries(): Promise<ContainerRegistries> {
+  return containersCall("/api/containers/registries", "registries")
+}
+export async function addRegistry(l: RegistryLogin): Promise<void> {
+  return containersDo("POST", "/api/containers/registries", "registry", l)
+}
+export async function removeRegistry(host: string): Promise<void> {
+  return containersDo("DELETE", `/api/containers/registries/${encodeURIComponent(host)}`, "registry", {})
+}
+// openPullJob follows the download of an image.
+export function openPullJob(image: string, h: JobHandlers): () => void {
+  return openJob(`/api/containers/images/pull/stream?image=${encodeURIComponent(image)}`, h)
+}
+type JobHandlers = { onOpen: () => void; onFrame: (f: StackJobFrame) => void }
+// openStackJob follows a stack's deploy or removal. Every (re)connection
+// starts over from its first line; it closes itself when the job ends.
+export function openStackJob(name: string, h: JobHandlers): () => void {
+  return openJob(`${stackPath(name)}/job/stream`, h)
+}
+function openJob(path: string, h: JobHandlers): () => void {
+  const es = new EventSource(streamUrl(path))
+  es.onopen = h.onOpen
+  es.addEventListener("job", (e) => {
+    let f: StackJobFrame
+    try {
+      f = JSON.parse((e as MessageEvent).data) as StackJobFrame
+    } catch {
+      return // a malformed frame is skipped
+    }
+    h.onFrame(f)
+    if (f.job.state !== "running") es.close()
+  })
+  return () => es.close()
+}
+// TerminalLink is an open terminal: what is typed, and its size.
+export interface TerminalLink {
+  type: (text: string) => void
+  resize: (cols: number, rows: number) => void
+  close: () => void
+}
+// openTerminal starts a shell in container id. onEnd says why it ended, once.
+export function openTerminal(id: string, o: { shell: string; user: string; cols: number; rows: number }, h: { onData: (b: Uint8Array) => void; onEnd: (why: string) => void }): TerminalLink {
+  const url = new URL(streamUrl(`/api/containers/${id}/terminal`), location.href)
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:"
+  for (const [k, v] of Object.entries(o)) if (v) url.searchParams.set(k, String(v))
+  const ws = new WebSocket(url)
+  ws.binaryType = "arraybuffer"
+  const bytes = new TextEncoder()
+  let why = "The connection was lost."
+  ws.onmessage = (e: MessageEvent<string | ArrayBuffer>) => {
+    if (typeof e.data !== "string") return h.onData(new Uint8Array(e.data))
+    why = (JSON.parse(e.data) as TerminalMessage).end ?? why
+  }
+  ws.onclose = () => h.onEnd(why)
+  const send = (v: string | Uint8Array<ArrayBuffer>) => ws.readyState === WebSocket.OPEN && ws.send(v)
+  return {
+    type: (text) => void send(bytes.encode(text)),
+    resize: (cols, rows) => void send(JSON.stringify({ cols, rows } satisfies TerminalMessage)),
+    close: () => {
+      ws.onclose = null
+      ws.close()
+    },
+  }
+}
+// openContainerLogs follows what containers write: the last tail lines of
+// each, then what comes. onOpen runs at each (re)connection, which starts
+// over from those last lines.
+export function openContainerLogs(ids: string[], tail: number, h: { onOpen: () => void; onLogs: (l: ContainerLogs) => void; onError: (refused: boolean) => void }): () => void {
+  const url = streamUrl("/api/containers/logs/stream")
+  const es = new EventSource(`${url}${url.includes("?") ? "&" : "?"}ids=${ids.join(",")}&tail=${tail}`)
+  es.onopen = h.onOpen
+  es.addEventListener("logs", (e) => {
+    try {
+      h.onLogs(JSON.parse((e as MessageEvent).data) as ContainerLogs)
+    } catch {
+      // a malformed frame is skipped
+    }
+  })
+  es.onerror = () => h.onError(es.readyState === EventSource.CLOSED)
+  return () => es.close()
+}
 // openContainersStream follows the Containers page: the whole page at once,
-// then again on every change. refused: the server answered with an error, so
+// then again on every change, and what runs uses every two seconds. refused: the server answered with an error, so
 // EventSource gave up; otherwise it reconnects on its own.
-export function openContainersStream(h: { onData: (d: ContainersData) => void; onError: (refused: boolean) => void }): () => void {
+export function openContainersStream(h: { onData: (d: ContainersData) => void; onUsage: (u: ContainerUsage) => void; onError: (refused: boolean) => void }): () => void {
   const es = new EventSource(streamUrl("/api/containers/stream"))
   es.addEventListener("containers", (e) => {
     try {
       h.onData(JSON.parse((e as MessageEvent).data) as ContainersData)
     } catch {
       // a malformed frame is skipped; the next one replaces it
+    }
+  })
+  es.addEventListener("usage", (e) => {
+    try {
+      h.onUsage(JSON.parse((e as MessageEvent).data) as ContainerUsage)
+    } catch {
+      // as above
     }
   })
   es.onerror = () => h.onError(es.readyState === EventSource.CLOSED)

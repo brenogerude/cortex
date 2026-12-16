@@ -259,7 +259,7 @@ func run(b Binary, setupPath string, d daemonFlags) {
 		syncs.Add(modules.Storage, "snapshot-policies", sv.PoliciesSync())
 	}
 	if b.Cap == node.Containers {
-		o, start := newContainersCapability(mock)
+		o, start := newContainersCapability(mock, filepath.Join(cfg.StorageDir(), "containers"))
 		opts = append(opts, o)
 		starts = append(starts, start)
 	}

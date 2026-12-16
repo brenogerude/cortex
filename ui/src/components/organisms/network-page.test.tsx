@@ -5,6 +5,7 @@ import type { GatewayData, NetLink } from "@/lib/types"
 
 const getGateway = vi.fn()
 const setLan = vi.fn()
+const getDnsServers = vi.fn()
 const setVpn = vi.fn()
 const setVpnPolicies = vi.fn()
 const confirmGateway = vi.fn()
@@ -31,6 +32,7 @@ vi.mock("@/lib/api", () => ({
   setMdns: (...a: unknown[]) => setMdns(...a),
   getGateway: () => getGateway(),
   setLan: (...a: unknown[]) => setLan(...a),
+  getDnsServers: () => getDnsServers(),
   setVpn: (...a: unknown[]) => setVpn(...a),
   setVpnPolicies: (...a: unknown[]) => setVpnPolicies(...a),
   confirmGateway: () => confirmGateway(),
@@ -205,6 +207,55 @@ describe("NetworkPage", () => {
     await waitFor(() => expect(setLan).toHaveBeenCalled())
     expect(setLan.mock.calls[0][0]).toMatchObject({ iface: "enx020000000006", wan: "end1", dhcpServer: "dnsmasq", localDns: true,
       address: "10.42.0.1/24", dhcp: true, dns: ["8.8.8.8", "8.8.4.4"], isolated: false })
+  })
+
+  const servers = [
+    { name: "adguard", container: true, address: "172.18.0.53", problem: "" },
+    { name: "pihole", container: true, address: "172.18.0.54", problem: "does not answer DNS" },
+    { name: "systemd-resolved", container: false, address: "127.0.0.53", problem: "" },
+  ]
+  const lanWith = (over: Partial<NonNullable<GatewayData["lan"]>>): GatewayData => ({ ...withLan, lan: { ...withLan.lan!, ...over } })
+  async function lanDialog(d: GatewayData) {
+    getGateway.mockResolvedValue(d)
+    getDnsServers.mockResolvedValue(servers)
+    setLan.mockResolvedValue(d)
+    render(<NetworkPage />)
+    fireEvent.click(within(await screen.findByTestId("lan-panel")).getByText("Change"))
+    await screen.findByText("Apply")
+  }
+  async function pickDns(name: RegExp) {
+    fireEvent.click(screen.getByLabelText("Choose a DNS server"))
+    fireEvent.click(await screen.findByRole("button", { name }))
+  }
+  async function applied() {
+    fireEvent.click(screen.getByText("Apply"))
+    await waitFor(() => expect(setLan).toHaveBeenCalled())
+    return setLan.mock.calls[0][0]
+  }
+
+  it.each([
+    { when: "its container is picked", pick: /^adguard/, want: { dns: [], dnsContainer: "adguard", dnsBackup: ["192.168.1.100"] } },
+    { when: "a service of the host is picked", pick: /^systemd-resolved/, want: { dns: ["127.0.0.53"], dnsContainer: "", dnsBackup: [] } },
+    { when: "a public server is picked", pick: /^Cloudflare/, want: { dns: ["1.1.1.1"], dnsContainer: "", dnsBackup: [] } },
+  ])("GIVEN a LAN with a typed DNS: WHEN $when -> THEN that is what is saved", async ({ pick, want }) => {
+    await lanDialog(withLan)
+    await pickDns(pick)
+    expect(await applied()).toMatchObject(want)
+  })
+
+  it("GIVEN a container that does not answer: WHEN the list opens -> THEN it says why and cannot be picked", async () => {
+    await lanDialog(withLan)
+    fireEvent.click(screen.getByLabelText("Choose a DNS server"))
+    const b = await screen.findByRole("button", { name: /^pihole/ })
+    expect(b.textContent).toContain("Cannot be used: does not answer DNS")
+    expect((b as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("GIVEN the LAN asks a container: WHEN the router stops answering DNS -> THEN the devices get the backup", async () => {
+    await lanDialog(lanWith({ dns: ["172.18.0.53"], dnsContainer: "adguard", dnsBackup: ["9.9.9.9"] }))
+    expect(screen.getByTestId("dns-container").textContent).toBe("adguard")
+    fireEvent.click(screen.getByLabelText("Answer DNS on the router"))
+    expect(await applied()).toMatchObject({ localDns: false, dns: ["9.9.9.9"], dnsContainer: "", dnsBackup: [] })
   })
 
   it("GIVEN a refused LAN: WHEN applied -> THEN the server message stays in the dialog", async () => {

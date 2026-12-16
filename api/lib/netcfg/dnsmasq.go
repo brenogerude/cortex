@@ -17,6 +17,13 @@ const DnsmasqUnitName = "cortex-dnsmasq.service"
 // DnsmasqPidFile is where Cortex's dnsmasq writes its pid (Type=forking).
 const DnsmasqPidFile = "/run/cortex-dnsmasq.pid"
 
+// LoopZone holds names only Cortex's dnsmasq answers, all with LoopAnswer (an
+// address reserved for documentation). A DNS server that knows them asks
+// this router, so it cannot be the one this router asks.
+const LoopZone = "loop-check.cortex.internal"
+
+var LoopAnswer = netip.MustParseAddr("192.0.2.53")
+
 // RenderSysctlForward keeps IPv4 forwarding on across reboots while the LAN
 // shares the internet (Docker turns it on too, so it is never turned off).
 func RenderSysctlForward() string { return Marker + "\nnet.ipv4.ip_forward=1\n" }
@@ -60,6 +67,7 @@ func RenderDnsmasq(d Dnsmasq) string {
 		w("local=/lan/")
 		w("expand-hosts")
 		w("cache-size=1000")
+		w("address=/%s/%s", LoopZone, LoopAnswer)
 	} else {
 		w("port=0")
 	}

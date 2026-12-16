@@ -1669,6 +1669,31 @@ export interface LanConfig {
    * (12 h).
    */
   leaseMinutes?: number /* int */;
+  /**
+   * DNSContainer names the container the router asks instead of fixed
+   * servers: DNS then holds what is asked right now, its address or, while
+   * it does not answer (DNSOnBackup), the DNSBackup servers. Cortex writes
+   * DNS and DNSOnBackup.
+   */
+  dnsContainer?: string;
+  dnsBackup?: string[];
+  dnsOnBackup?: boolean;
+}
+/**
+ * DnsServers are the DNS servers found on this machine.
+ */
+export interface DnsServers {
+  servers: DnsServer[];
+}
+/**
+ * DnsServer is one of them: a container, or a program on the host. Problem
+ * says why it cannot be the LAN's upstream ("" = it answers).
+ */
+export interface DnsServer {
+  name: string;
+  container: boolean;
+  address: string;
+  problem: string;
 }
 /**
  * VpnPolicy sends one LAN client through the tunnel. Address is an IPv4 on

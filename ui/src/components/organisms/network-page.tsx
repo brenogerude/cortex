@@ -31,7 +31,7 @@ import {
   cleanClients, confirmGateway, dhcpAction, forgetClient, GatewayError, getGateway, revertGateway, setMdns, setVpn, setVpnPolicies, switchUsbNic,
 } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
-import { inSubnet, mdnsUrl, secondsLeft } from "@/lib/gateway"
+import { dnsPath, inSubnet, mdnsUrl, secondsLeft } from "@/lib/gateway"
 import { paginate } from "@/lib/health"
 import { Icon, AlertIcon, FileTextIcon, InfoIcon, LoadingIcon, NetworkIcon, PlusIcon, RefreshIcon, ShieldIcon } from "@/lib/icons"
 import { pendingNote } from "@/lib/lease"
@@ -320,7 +320,7 @@ export function NetworkPage() {
               <DetailRow k="Router" v={data.lan.address} />
               <DetailRow k="DHCP" kind="text" v={data.lan.dhcp ? `${data.lan.poolSize} addresses from host ${data.lan.poolOffset} (${dhcpLabel(data.lan.dhcpServer)})` : "off"} />
               {(data.lan.dhcp || data.lan.localDns) && (
-                <DetailRow k="DNS" v={data.lan.localDns ? `${data.lan.address.split("/")[0]} -> ${data.lan.dns.join(", ")}` : data.lan.dns.join(", ")} />
+                <DetailRow k="DNS" v={dnsPath(data.lan)} />
               )}
               <DetailRow k="NAT" kind="text" v={data.lan.isolated ? "off (isolated)" : `out of ${data.lan.wan || data.wanIface}${vpnOn ? " and the VPN" : ""}`} />
             </DetailList>

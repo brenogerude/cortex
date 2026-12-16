@@ -12,6 +12,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,6 +43,7 @@ type FakeHost struct {
 	Fwd     string              // file standing in for /proc/sys/net/ipv4/ip_forward
 	Flushed map[string]bool     // ports whose address was flushed by hand
 	Gluetun bool                // the container runs
+	DNS     FakeDNS             // the AdGuard container
 	leases  map[string]string   // port -> DHCP client address
 	leaseAt map[string]time.Duration
 	boot    time.Time
@@ -65,6 +68,34 @@ type FakeHost struct {
 	Traffic  map[int][2]uint64
 }
 
+// FakeDNS is the AdGuard container: whether it runs, its address, whether it
+// is Mute (answers nothing) and whether it asks this router (Loops).
+type FakeDNS struct {
+	Running, Mute, Loops bool
+	IP                   string
+}
+
+// SetDNS changes the AdGuard container.
+func (f *FakeHost) SetDNS(d FakeDNS) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.DNS = d
+}
+
+// LookupDNS implements Deps.LookupDNS: AdGuard knows no name but, when it
+// loops, the router's own.
+func (f *FakeHost) LookupDNS(_ context.Context, server, name string) ([]netip.Addr, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.DNS.Running || f.DNS.Mute || server != f.DNS.IP {
+		return nil, &net.DNSError{Err: "i/o timeout", Name: name, Server: server, IsTimeout: true}
+	}
+	if f.DNS.Loops && strings.HasSuffix(name, netcfg.LoopZone) {
+		return []netip.Addr{netcfg.LoopAnswer}, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: name, Server: server, IsNotFound: true}
+}
+
 // NewFakeHost seeds the USB sysfs mirror under usbDir, links the adapter's
 // interface to it under sysNet (/sys/class/net) and reads Cortex's files
 // from netDir. withNIC starts with the adapter already switched.
@@ -86,7 +117,7 @@ func NewFakeHost(netDir, usbDir, sysNet string, withNIC bool) *FakeHost {
 		_ = os.Symlink(filepath.Join(dev, "2-1:1.0"), filepath.Join(nic, "device"))
 	}
 	f := &FakeHost{netDir: netDir, usbDir: usbDir, Fail: map[string]error{}, chains: map[string][]string{},
-		routes: map[string]string{}, units: map[string]bool{}, enabled: map[string]bool{}, Journal: map[string]string{}, Flushed: map[string]bool{}, Gluetun: true,
+		routes: map[string]string{}, units: map[string]bool{}, enabled: map[string]bool{}, Journal: map[string]string{}, Flushed: map[string]bool{}, Gluetun: true, DNS: FakeDNS{Running: true, IP: "172.18.0.53"},
 		leases: map[string]string{}, leaseAt: map[string]time.Duration{}, boot: time.Now().Add(-time.Hour),
 		made: map[string]bool{}, Hits: map[string]int64{}, static: map[string]string{}}
 	// Ubuntu-like default: netplan's systemd-networkd runs.
@@ -457,6 +488,14 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 		}
 		delete(f.static, argv[3])
 		return "", nil
+	case strings.HasPrefix(cmd, "docker ps --filter expose=53/udp "):
+		if !f.DNS.Running {
+			return "", nil
+		}
+		return "adguard", nil
+	case cmd == "docker inspect --type container --format {{json .}} adguard":
+		return fmt.Sprintf(`{"State":{"Running":%v},"NetworkSettings":{"Networks":{"dns":{"IPAddress":%q}},`+
+			`"Ports":{"53/udp":[{"HostIp":"192.168.1.100","HostPort":"53"}]}}}`, f.DNS.Running, f.DNS.IP), nil
 	case strings.HasPrefix(cmd, "docker ps "):
 		if !f.Gluetun {
 			return "nginx\tnginx:stable-alpine", nil

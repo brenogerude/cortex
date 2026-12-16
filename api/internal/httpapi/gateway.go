@@ -23,6 +23,7 @@ import (
 type GatewayService interface {
 	Get(ctx context.Context, mgmt string) (types.GatewayData, error)
 	SetLan(ctx context.Context, lan *types.LanConfig, mgmt string) (types.GatewayData, error)
+	DnsServers(ctx context.Context) types.DnsServers
 	SetVpn(ctx context.Context, r types.VpnRequest, mgmt string) (types.GatewayData, error)
 	SetPolicies(ctx context.Context, ps []types.VpnPolicy, mgmt string) (types.GatewayData, error)
 	SetReservations(ctx context.Context, rs []types.DhcpReservation, mgmt string) (types.GatewayData, error)
@@ -92,6 +93,9 @@ func registerGateway(api *gin.RouterGroup, h *handlers) {
 			v, err := g.SetFirewall(c.Request.Context(), f, localIP(c))
 			respondFirewall(c, v, err)
 		}
+	})
+	api.GET("/gateway/dns", func(c *gin.Context) {
+		c.JSON(http.StatusOK, g.DnsServers(c.Request.Context()))
 	})
 	api.PUT("/gateway/lan", func(c *gin.Context) {
 		var r types.LanRequest

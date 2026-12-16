@@ -705,7 +705,7 @@ func newGateway(storage string, hostOnly bool, yield func() bool, onSave func())
 			_ = os.MkdirAll(netDir, 0o755)
 			_ = os.WriteFile(host.Fwd, []byte("1\n"), 0o644)
 		}
-		return gateway.New(gateway.Deps{Run: host.Run, NetDir: netDir, SysNet: sysNet, SysUSB: usbDir, StateFile: state,
+		return gateway.New(gateway.Deps{Run: host.Run, LookupDNS: host.LookupDNS, NetDir: netDir, SysNet: sysNet, SysUSB: usbDir, StateFile: state,
 			DnsmasqConf: filepath.Join(netDir, "cortex-dnsmasq.conf"), DnsmasqUnit: filepath.Join(netDir, "cortex-dnsmasq.service"),
 			LeaseFile: filepath.Join(netDir, "cortex-dnsmasq.leases"), HasDnsmasq: func() bool { return true },
 			AvahiConf: gateway.SeedAvahiConf(netDir), HasAvahi: func() bool { return true },

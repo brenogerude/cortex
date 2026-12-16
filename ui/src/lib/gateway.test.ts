@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import type { NetBus } from "./types"
+import type { LanConfig, NetBus } from "./types"
 
-import { busLabel, busSlowerText, cidrOverlaps, formatSpeed, inSubnet, secondsLeft, suggestLanAddress } from "./gateway"
+import { busLabel, busSlowerText, cidrOverlaps, dnsPath, formatSpeed, inSubnet, secondsLeft, suggestLanAddress } from "./gateway"
 
 const bus = (b: Partial<NetBus>): NetBus => ({ bus: "", standard: "", speed: "", max: "", driver: "", slot: "", slower: false, ...b })
+
+const lanOf = (l: Partial<LanConfig>) => ({ address: "10.42.0.1/24", localDns: true, dns: ["172.18.0.53"], ...l }) as LanConfig
 
 describe("gateway helpers", () => {
   const cases = [
@@ -34,6 +36,12 @@ describe("gateway helpers", () => {
       run: () => busSlowerText(bus({ bus: "USB", standard: "USB 2.0 High Speed", slower: true })).includes("USB 3 port"), want: true },
     { given: "a x4 card in a x1 slot", when: "explained", then: "both links are named",
       run: () => busSlowerText(bus({ bus: "PCIe", standard: "PCIe 3.0 x1", max: "PCIe 3.0 x4 (8.0 GT/s)", slower: true })), want: "The card supports PCIe 3.0 x4 (8.0 GT/s) but runs at PCIe 3.0 x1. Move it to a faster slot to get its full bandwidth." },
+    { given: "devices that ask the servers themselves", when: "the DNS is read", then: "only the servers show",
+      run: () => dnsPath(lanOf({ localDns: false })), want: "172.18.0.53" },
+    { given: "a container as the DNS", when: "the DNS is read", then: "its name and address show",
+      run: () => dnsPath(lanOf({ dnsContainer: "adguard" })), want: "10.42.0.1 -> adguard (172.18.0.53)" },
+    { given: "a container that is down", when: "the DNS is read", then: "the backup shows",
+      run: () => dnsPath(lanOf({ dnsContainer: "adguard", dns: ["8.8.8.8"], dnsOnBackup: true })), want: "10.42.0.1 -> 8.8.8.8 (backup of adguard)" },
     { given: "a link at full speed", when: "explained", then: "nothing is said",
       run: () => busSlowerText(bus({ bus: "PCIe", standard: "PCIe 3.0 x1" })), want: "" },
   ]

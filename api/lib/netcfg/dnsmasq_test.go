@@ -22,7 +22,7 @@ func TestRenderDnsmasq(t *testing.T) {
 	}{
 		{"local DNS on", "dnsmasq answers on the router address only and forwards to AdGuard",
 			Dnsmasq{LAN: lan, LocalDNS: true, Upstream: lan.DNS, LeaseFile: "/var/lib/misc/x.leases"},
-			[]string{"interface=enx1\nbind-dynamic", "listen-address=10.42.0.1", "no-resolv", "server=192.168.1.100",
+			[]string{"interface=enx1\nbind-dynamic", "listen-address=10.42.0.1", "no-resolv", "server=192.168.1.100", "address=/loop-check.cortex.internal/192.0.2.53",
 				"dhcp-range=10.42.0.100,10.42.0.149,255.255.255.0,12h", "dhcp-option=option:router,10.42.0.1",
 				"dhcp-option=option:dns-server,10.42.0.1", "dhcp-leasefile=/var/lib/misc/x.leases",
 				"dhcp-host=02:00:00:00:00:07,10.42.0.20,pixel-8", "dhcp-host=02:00:00:00:00:0a,10.42.0.21\n"},

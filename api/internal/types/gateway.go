@@ -141,6 +141,27 @@ type LanConfig struct {
 	// it, so a new fixed address reaches a device within that half. 0: 720
 	// (12 h).
 	LeaseMinutes int `json:"leaseMinutes,omitempty"`
+	// DNSContainer names the container the router asks instead of fixed
+	// servers: DNS then holds what is asked right now, its address or, while
+	// it does not answer (DNSOnBackup), the DNSBackup servers. Cortex writes
+	// DNS and DNSOnBackup.
+	DNSContainer string   `json:"dnsContainer,omitempty"`
+	DNSBackup    []string `json:"dnsBackup,omitempty"`
+	DNSOnBackup  bool     `json:"dnsOnBackup,omitempty"`
+}
+
+// DnsServers are the DNS servers found on this machine.
+type DnsServers struct {
+	Servers []DnsServer `json:"servers"`
+}
+
+// DnsServer is one of them: a container, or a program on the host. Problem
+// says why it cannot be the LAN's upstream ("" = it answers).
+type DnsServer struct {
+	Name      string `json:"name"`
+	Container bool   `json:"container"`
+	Address   string `json:"address"`
+	Problem   string `json:"problem"`
 }
 
 // VpnPolicy sends one LAN client through the tunnel. Address is an IPv4 on

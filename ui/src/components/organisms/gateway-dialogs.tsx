@@ -1,6 +1,7 @@
 import { useState } from "react"
 
 import { ToggleSwitch } from "@/components/atoms/toggle-switch"
+import { DnsField } from "@/components/molecules/dns-field"
 import { SettingRow } from "@/components/molecules/setting-row"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,6 +20,8 @@ import { leaseChoices } from "@/lib/lease"
 import type { DhcpReservation, GatewayData, LanConfig } from "@/lib/types"
 
 const field = "w-56 rounded-lg"
+
+const addresses = (s: string) => s.split(/[\s,]+/).filter(Boolean)
 
 // LanDialog sets up (or changes, or turns off) the LAN gateway: which port,
 // the router address and the DHCP server (fixed addresses are set per device
@@ -57,16 +60,31 @@ export function LanDialog({
         reservations: [],
       },
   )
-  const [dns, setDns] = useState(() => lan.dns.join(", "))
+  const [container, setContainer] = useState(lan.dnsContainer ?? "")
+  const [backup, setBackup] = useState(() => (lan.dnsContainer ? lan.dnsBackup ?? [] : suggestedDns).join(", "))
+  const [dns, setDns] = useState(() => (lan.dnsContainer ? lan.dnsBackup?.length ? lan.dnsBackup : suggestedDns : lan.dns).join(", "))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const set = <K extends keyof LanConfig>(k: K, v: LanConfig[K]) => setL((p) => ({ ...p, [k]: v }))
+
+  // A container is asked by the router, never by the devices themselves.
+  function answerDns(on: boolean) {
+    set("localDns", on)
+    if (!on) setContainer("")
+  }
+
+  function choose(name: string) {
+    if (name && !container && dns.trim()) setBackup(dns)
+    setContainer(name)
+  }
 
   async function save(next: LanConfig | null) {
     setSaving(true)
     setError("")
     try {
-      const body = next && { ...next, dns: dns.split(/[\s,]+/).filter(Boolean) }
+      const body = next && {
+        ...next, dns: container ? [] : addresses(dns), dnsContainer: container, dnsBackup: container ? addresses(backup) : [],
+      }
       onSaved(await setLan(body))
       toast.success(body ? "LAN settings saved" : "LAN settings reset")
       onOpenChange(false)
@@ -116,7 +134,7 @@ export function LanDialog({
           <fieldset className="flex flex-col gap-3 border-t border-line pt-3">
             <legend className="micro">DHCP server</legend>
             <SettingRow label="Server" hint={data.dnsmasq ? "dnsmasq also answers DNS and names devices; built-in is systemd-networkd's." : "Install dnsmasq on the Dependencies page to use it."} htmlFor="lan-engine">
-              <select id="lan-engine" value={lan.dhcpServer} onChange={(e) => setL((p) => ({ ...p, dhcpServer: e.target.value, localDns: e.target.value === "dnsmasq" && p.localDns }))}
+              <select id="lan-engine" value={lan.dhcpServer} onChange={(e) => { set("dhcpServer", e.target.value); if (e.target.value !== "dnsmasq") answerDns(false) }}
                 className="h-9 w-56 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
                 <option value="dnsmasq" disabled={!data.dnsmasq}>dnsmasq{data.dnsmasq ? "" : " (not installed)"}</option>
                 <option value="networkd">Built-in (systemd-networkd)</option>
@@ -127,7 +145,7 @@ export function LanDialog({
             </SettingRow>
             {lan.dhcpServer === "dnsmasq" && (
               <SettingRow label="Answer DNS on the router" hint="Clients ask Cortex, which forwards to the servers below and resolves device names under .lan." htmlFor="lan-localdns">
-                <ToggleSwitch id="lan-localdns" checked={lan.localDns} onChange={(v) => set("localDns", v)} />
+                <ToggleSwitch id="lan-localdns" checked={lan.localDns} onChange={answerDns} />
               </SettingRow>
             )}
             {lan.dhcp && (
@@ -147,10 +165,18 @@ export function LanDialog({
                     {leaseChoices(lan.leaseMinutes).map(([m, label]) => <option key={m} value={m}>{label}</option>)}
                   </select>
                 </SettingRow>
-                <SettingRow label={lan.localDns ? "Upstream DNS" : "DNS servers"} hint={`Up to 3, never the router address itself. The WAN uses ${wanDns.join(", ") || data.defaultGateway || "none"}.`} htmlFor="lan-dns">
-                  <Input id="lan-dns" value={dns} onChange={(e) => setDns(e.target.value)} className={`${field} font-mono text-xs`} />
-                </SettingRow>
               </>
+            )}
+            {(lan.dhcp || lan.localDns) && (
+              <SettingRow label={lan.localDns ? "Upstream DNS" : "DNS servers"} htmlFor="lan-dns"
+                hint={container ? "Cortex follows this container's address by itself." : `Up to 3, never the router address itself. The WAN uses ${wanDns.join(", ") || data.defaultGateway || "none"}.`}>
+                <DnsField id="lan-dns" value={dns} container={container} containers={lan.localDns} onValue={setDns} onContainer={choose} />
+              </SettingRow>
+            )}
+            {container && (
+              <SettingRow label="Backup DNS" hint={`Asked only while ${container} does not answer, within about a minute. It filters nothing. Empty: no DNS until ${container} is back.`} htmlFor="lan-dns-backup">
+                <Input id="lan-dns-backup" value={backup} onChange={(e) => setBackup(e.target.value)} className={`${field} font-mono text-xs`} />
+              </SettingRow>
             )}
           </fieldset>
 

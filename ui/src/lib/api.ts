@@ -20,6 +20,7 @@ import type {
   SchedulerData, CronJobRequest,
   BackupData, BackupJobRequest, BackupLogLine, BackupRun, BrowseData, RestoreRequest,
   DepsData, DepsDismissRequest, DepsInstallRequest, DepsUninstallRequest,
+  DnsServer, DnsServers,
   FirewallConfig, FirewallData, GatewayData, IfaceConfig, LanConfig, MdnsRequest, VpnRequest, VpnPolicy,
 } from "./types"
 
@@ -1033,6 +1034,13 @@ async function gatewayCall(method: string, path: string, body?: unknown): Promis
 }
 export async function getGateway(): Promise<GatewayData> {
   return gatewayCall("GET", "/api/gateway")
+}
+// getDnsServers lists what answers DNS on the router's machine.
+export async function getDnsServers(): Promise<DnsServer[]> {
+  const res = await send("GET", "/api/gateway/dns")
+  const b = (await res.json().catch(() => ({}))) as Partial<DnsServers> & { error?: string }
+  if (!res.ok || !b.servers) throw new Error(b.error ?? `DNS servers: ${res.status}`)
+  return b.servers
 }
 export async function setLan(lan: LanConfig | null): Promise<GatewayData> {
   return gatewayCall("PUT", "/api/gateway/lan", { lan })

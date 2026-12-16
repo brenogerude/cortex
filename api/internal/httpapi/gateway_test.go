@@ -27,7 +27,7 @@ func newGatewayServer(t *testing.T) *httptest.Server {
 		t.Fatal(err)
 	}
 	host := gateway.NewFakeHost(filepath.Join(dir, "net"), filepath.Join(dir, "usb"), filepath.Join(dir, "sys"), true)
-	g := gateway.New(gateway.Deps{Run: host.Run, NetDir: filepath.Join(dir, "net"), SysUSB: filepath.Join(dir, "usb"),
+	g := gateway.New(gateway.Deps{Run: host.Run, LookupDNS: host.LookupDNS, NetDir: filepath.Join(dir, "net"), SysUSB: filepath.Join(dir, "usb"),
 		StateFile: filepath.Join(dir, "gateway.json"), SysctlConf: filepath.Join(dir, "90-cortex-forward.conf"),
 		ForwardProc: filepath.Join(dir, "ip_forward"), DnsmasqConf: filepath.Join(dir, "dnsmasq.conf"),
 		DnsmasqUnit: filepath.Join(dir, "dnsmasq.service"), AvahiConf: filepath.Join(dir, "avahi.conf"), HostsFile: filepath.Join(dir, "hosts"),
@@ -47,6 +47,7 @@ func TestGatewayRoutes(t *testing.T) {
 	}{
 		{"the fake NAS", "GET /gateway", "the page lists end1 as the WAN", [][3]string{{"GET", "/api/gateway", ""}}, 200, `"wanIface":"end1"`},
 		{"the fake NAS", "the WAN is offered as the LAN", "400 with the reason", [][3]string{{"PUT", "/api/gateway/lan", `{"lan":{"iface":"end1","address":"10.42.0.1/24"}}`}}, 400, "default route"},
+		{"the fake NAS", "the DNS servers are asked for", "AdGuard is one", [][3]string{{"GET", "/api/gateway/dns", ""}}, 200, `"name":"adguard","container":true,"address":"172.18.0.53","problem":""`},
 		{"the fake NAS", "a body is not JSON", "400", [][3]string{{"PUT", "/api/gateway/lan", `nope`}}, 400, "invalid body"},
 		{"the fake NAS", "the USB NIC becomes the LAN", "200 with a pending change", [][3]string{{"PUT", "/api/gateway/lan", lanBody}}, 200, `"pending":{"summary":"LAN 10.42.0.1/24 on`},
 		{"a pending change", "a second change comes", "409", [][3]string{{"PUT", "/api/gateway/lan", lanBody}, {"PUT", "/api/gateway/lan", lanBody}}, 409, "waiting for confirmation"},

@@ -1,6 +1,6 @@
 // Pure helpers for the Network page. The server validates everything again;
 // these only pick sensible defaults and words.
-import type { GatewayData, MdnsInfo, NetBus, NetLink } from "./types"
+import type { GatewayData, LanConfig, MdnsInfo, NetBus, NetLink } from "./types"
 
 // ipv4ToInt / overlaps work on "a.b.c.d/n" strings.
 function ipv4ToInt(ip: string): number | null {
@@ -50,6 +50,15 @@ export const KIND_LABEL: Record<string, string> = {
 }
 
 export const ROLE_LABEL: Record<string, string> = { wan: "WAN", lan: "LAN", vpn: "VPN" }
+
+// dnsPath reads where the LAN's names are looked up: "10.42.0.1 -> adguard
+// (172.18.0.53)", or the servers the devices ask themselves.
+export function dnsPath(l: LanConfig): string {
+  const dns = l.dns.join(", ")
+  if (!l.localDns) return dns
+  const to = !l.dnsContainer ? dns : l.dnsOnBackup ? `${dns} (backup of ${l.dnsContainer})` : `${l.dnsContainer} (${dns})`
+  return `${l.address.split("/")[0]} -> ${to}`
+}
 
 // lanCandidates are the interfaces the server would accept as the LAN.
 export function lanCandidates(d: GatewayData): NetLink[] {

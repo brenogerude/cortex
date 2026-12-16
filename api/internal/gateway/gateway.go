@@ -68,7 +68,9 @@ func invalid(f string, a ...any) error { return InvalidError{Msg: fmt.Sprintf(f,
 
 // Deps is everything the service touches on the host.
 type Deps struct {
-	Run       func(ctx context.Context, argv []string) (string, error)
+	Run func(ctx context.Context, argv []string) (string, error)
+	// LookupDNS asks one server for a name (dns.go).
+	LookupDNS func(ctx context.Context, server, name string) ([]netip.Addr, error)
 	ReadFile  func(path string) ([]byte, error)
 	WriteFile func(path string, data []byte, perm os.FileMode) error // atomic replace
 	Remove    func(path string) error
@@ -174,6 +176,7 @@ type Service struct {
 	// Last automatic restart of Cortex's dnsmasq and of avahi (backoff).
 	dnsmasqTry time.Time
 	mdnsTry    time.Time
+	dnsWhy     string            // why the LAN's DNS container is no use, "" when it is fine
 	heal       []types.HealEvent // recent auto-heal repairs, newest first
 	// The last reading of the traffic counters (acct.go), when it was taken
 	// and the rates it gave.
@@ -201,6 +204,9 @@ func (s *Service) Stamp() modules.Stamp {
 // New fills unset deps with the real host primitives and loads the stored
 // config.
 func New(d Deps) *Service {
+	if d.LookupDNS == nil {
+		d.LookupDNS = lookupDNS
+	}
 	if d.ReadFile == nil {
 		d.ReadFile = os.ReadFile
 	}
@@ -635,6 +641,11 @@ func (s *Service) dataLocked(ctx context.Context, mgmt string) (types.GatewayDat
 			if d == router {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("The LAN's DNS server is the router itself (%s), so LAN clients cannot look up names. Change it in the LAN gateway to your WAN's DNS.", router))
 			}
+		}
+	}
+	if out.Lan != nil {
+		if w := s.dnsWarning(*out.Lan); w != "" {
+			out.Warnings = append(out.Warnings, w)
 		}
 	}
 	if out.Vpn.Configured && out.Vpn.Enabled && !out.Vpn.LinkUp && out.Vpn.Backend == "wireguard" {
@@ -1206,6 +1217,7 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 	}
 	s.ensureMdns(ctx)
 	s.Heal(ctx)
+	s.FollowDNS(ctx)
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -1218,6 +1230,7 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 			}
 			s.ensureMdns(ctx)
 			s.Heal(ctx)
+			s.FollowDNS(ctx)
 		}
 	}
 }
@@ -1229,7 +1242,15 @@ func (s *Service) SetLan(ctx context.Context, lan *types.LanConfig, mgmt string)
 	if s.d.HostOnly {
 		return types.GatewayData{}, ErrRouterOnly
 	}
+	var dnsErr error
+	if lan != nil {
+		l, err := s.withContainerDNS(ctx, *lan)
+		lan, dnsErr = &l, err
+	}
 	return s.change(ctx, mgmt, func(c *stored, v hostView) (string, error) {
+		if dnsErr != nil {
+			return "", dnsErr
+		}
 		if lan == nil {
 			if c.Lan == nil {
 				return "", invalid("the LAN gateway is already off")
@@ -1826,6 +1847,31 @@ func toNetcfg(c types.LanConfig) (netcfg.LAN, error) {
 	return l, nil
 }
 
+// dnsList checks and cleans a list of DNS servers of the LAN at router.
+func dnsList(in []string, router netip.Addr) ([]string, error) {
+	out := []string{}
+	for _, d := range in {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			continue
+		}
+		a, err := netip.ParseAddr(d)
+		if err != nil || !a.Is4() {
+			return in, invalid("DNS server %q is not an IPv4 address", d)
+		}
+		if a == router {
+			// dnsmasq would forward to itself ("ignoring nameserver - local
+			// interface"), and networkd's server answers no DNS at all.
+			return in, invalid("the DNS server cannot be the router address %s itself; use your WAN's DNS (its router) or a public resolver", d)
+		}
+		out = append(out, a.String())
+	}
+	if len(out) > 3 {
+		return in, invalid("at most 3 DNS servers")
+	}
+	return out, nil
+}
+
 // normalizeLan validates a LAN request against the live interfaces and fills
 // the pool defaults.
 //
@@ -1934,32 +1980,22 @@ func normalizeLan(in types.LanConfig, v hostView, mgmt, netDir string, vpn *stor
 			return in, invalid("the DHCP lease time must be %d minutes to %d days", MinLeaseMinutes, MaxLeaseMinutes/1440)
 		}
 	}
-	dns := []string{}
-	for _, d := range in.DNS {
-		d = strings.TrimSpace(d)
-		if d == "" {
-			continue
-		}
-		a, err := netip.ParseAddr(d)
-		if err != nil || !a.Is4() {
-			return in, invalid("DNS server %q is not an IPv4 address", d)
-		}
-		dns = append(dns, a.String())
+	if in.DNS, err = dnsList(in.DNS, pfx.Addr()); err != nil {
+		return in, err
 	}
-	for _, d := range dns {
-		if d == pfx.Addr().String() {
-			// dnsmasq would forward to itself ("ignoring nameserver - local
-			// interface"), and networkd's server answers no DNS at all.
-			return in, invalid("the DNS server cannot be the router address %s itself; use your WAN's DNS (its router) or a public resolver", d)
-		}
-	}
-	if (in.Dhcp || in.LocalDNS) && len(dns) == 0 {
+	if (in.Dhcp || in.LocalDNS) && len(in.DNS) == 0 {
 		return in, invalid("give at least one DNS server")
 	}
-	if len(dns) > 3 {
-		return in, invalid("at most 3 DNS servers")
+	if in.DNSContainer == "" {
+		in.DNSBackup, in.DNSOnBackup = nil, false
+	} else {
+		if !in.LocalDNS {
+			return in, invalid("a container can be the DNS only while the router answers DNS")
+		}
+		if in.DNSBackup, err = dnsList(in.DNSBackup, pfx.Addr()); err != nil {
+			return in, err
+		}
 	}
-	in.DNS = dns
 	seenMAC, seenIP := map[string]bool{}, map[string]bool{}
 	res := []types.DhcpReservation{}
 	for _, r := range in.Reservations {

@@ -27,6 +27,7 @@ type rig struct {
 	state string
 	etc   string // where the dnsmasq files go
 	avahi bool   // avahi-daemon is installed
+	udp   string // stands in for /proc/net/udp
 }
 
 func newRig(t *testing.T, withNIC bool) *rig { return newRigWith(t, withNIC, false) }
@@ -39,7 +40,7 @@ func newRigWith(t *testing.T, withNIC, dnsmasq bool) *rig {
 	r.host = NewFakeHost(r.dir, filepath.Join(dir, "usb"), filepath.Join(dir, "sys"), withNIC)
 	r.host.Fwd = filepath.Join(dir, "ip_forward")
 	_ = os.WriteFile(r.host.Fwd, []byte("1\n"), 0o644)
-	r.s = New(Deps{Run: r.host.Run, NetDir: r.dir, SysNet: filepath.Join(dir, "sys"), Devfreq: filepath.Join(dir, "devfreq"), SysUSB: filepath.Join(dir, "usb"), StateFile: r.state,
+	r.s = New(Deps{Run: r.host.Run, LookupDNS: r.host.LookupDNS, ReadFile: r.read, NetDir: r.dir, SysNet: filepath.Join(dir, "sys"), Devfreq: filepath.Join(dir, "devfreq"), SysUSB: filepath.Join(dir, "usb"), StateFile: r.state,
 		DnsmasqConf: filepath.Join(dir, "cortex-dnsmasq.conf"), DnsmasqUnit: filepath.Join(dir, "cortex-dnsmasq.service"),
 		LeaseFile: filepath.Join(dir, "leases"), HasDnsmasq: func() bool { return dnsmasq },
 		SysctlConf: filepath.Join(dir, "90-cortex-forward.conf"), ForwardProc: r.host.Fwd, HostsFile: r.hosts(dir),
@@ -52,6 +53,13 @@ func newRigWith(t *testing.T, withNIC, dnsmasq bool) *rig {
 		},
 		Now: func() time.Time { return time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC) }})
 	return r
+}
+
+func (r *rig) read(p string) ([]byte, error) {
+	if p == "/proc/net/udp" {
+		return []byte(r.udp), nil
+	}
+	return os.ReadFile(p)
 }
 
 // hosts seeds a hosts file that already names the fake's host.

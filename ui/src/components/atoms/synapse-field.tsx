@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 
 import { useReducedMotion } from "@/hooks/use-reduced-motion"
+import { useDark } from "@/lib/theme"
 import { buildField, edges, falloff, fire, type Node, seeded, type Signal, step } from "@/lib/synapse"
 
 // Tuning. Alphas sit below the plan's ceiling: on the near-white canvas the
@@ -32,6 +33,7 @@ function brandColor(): string {
 export function SynapseField() {
   const ref = useRef<HTMLCanvasElement>(null)
   const reduced = useReducedMotion()
+  const dark = useDark() // the brand color is read when the field starts
 
   useEffect(() => {
     const canvas = ref.current
@@ -234,7 +236,7 @@ export function SynapseField() {
       window.removeEventListener("pointermove", onMove)
       document.removeEventListener("visibilitychange", onVisibility)
     }
-  }, [reduced])
+  }, [reduced, dark])
 
   return <canvas ref={ref} aria-hidden="true" className="pointer-events-none absolute inset-0 size-full" />
 }

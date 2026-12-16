@@ -135,7 +135,7 @@ export function CommandPalette({ items, placeholder = "Search..." }: { items: Pa
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-foreground/25 pt-[12vh] backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-scrim pt-[12vh] backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) setOpen(false)
       }}

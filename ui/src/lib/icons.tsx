@@ -10,6 +10,8 @@ import {
   Maximize2,
   BadgeCheck,
   Monitor,
+  Moon,
+  Sun,
   Smartphone,
   ListFilter,
   X,
@@ -163,6 +165,8 @@ export const LockIcon = Lock
 export const UserIcon = User
 export const CertificateIcon = BadgeCheck
 export const MonitorIcon = Monitor
+export const MoonIcon = Moon
+export const SunIcon = Sun
 export const PhoneIcon = Smartphone
 export const EyeIcon = Eye
 export const EyeOffIcon = EyeOff

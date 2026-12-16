@@ -1,10 +1,14 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { indentWithTab } from "@codemirror/commands"
 import { yaml } from "@codemirror/lang-yaml"
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language"
 import { lintGutter, setDiagnostics } from "@codemirror/lint"
-import { EditorState } from "@codemirror/state"
+import { Compartment, EditorState } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
+import { tags } from "@lezer/highlight"
 import { basicSetup } from "codemirror"
+
+import { useDark } from "@/lib/theme"
 
 const theme = EditorView.theme({
   "&": { height: "100%", fontSize: "12px", backgroundColor: "transparent" },
@@ -13,6 +17,14 @@ const theme = EditorView.theme({
   ".cm-gutters": { backgroundColor: "transparent", border: "none", color: "var(--muted-foreground)" },
   ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "color-mix(in oklab, var(--muted) 60%, transparent)" },
 })
+
+// The colors of the text come from index.css, so they follow the theme.
+const colors = HighlightStyle.define([
+  { tag: [tags.propertyName, tags.definition(tags.propertyName), tags.keyword, tags.typeName], color: "var(--brand-ink)" },
+  { tag: [tags.string, tags.special(tags.string)], color: "var(--success)" },
+  { tag: [tags.number, tags.bool, tags.null, tags.labelName], color: "var(--violet)" },
+  { tag: [tags.comment, tags.meta, tags.punctuation], color: "var(--muted-foreground)" },
+])
 
 // CodeEditor edits one text file. It is loaded only when an editor opens
 // (lazy), since it is larger than the rest of a page. problem marks a line.
@@ -26,6 +38,8 @@ export default function CodeEditor({ value, onChange, label, lang, problem }: {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const changed = useRef(onChange)
+  const [mode] = useState(() => new Compartment())
+  const dark = useDark()
   useEffect(() => {
     changed.current = onChange
   }, [onChange])
@@ -36,7 +50,7 @@ export default function CodeEditor({ value, onChange, label, lang, problem }: {
       parent: host.current,
       state: EditorState.create({
         extensions: [
-          basicSetup, keymap.of([indentWithTab]), lintGutter(), theme, EditorView.lineWrapping,
+          basicSetup, keymap.of([indentWithTab]), lintGutter(), theme, syntaxHighlighting(colors), mode.of([]), EditorView.lineWrapping,
           EditorView.contentAttributes.of({ "aria-label": label }),
           ...(lang === "yaml" ? [yaml()] : []),
           EditorView.updateListener.of((u) => u.docChanged && changed.current(u.state.doc.toString())),
@@ -45,7 +59,12 @@ export default function CodeEditor({ value, onChange, label, lang, problem }: {
     })
     view.current = v
     return () => v.destroy()
-  }, [label, lang])
+  }, [label, lang, mode])
+
+  // The editor's own parts (cursor, selection, search) have two sets of colors.
+  useEffect(() => {
+    view.current?.dispatch({ effects: mode.reconfigure(EditorView.darkTheme.of(dark)) })
+  }, [dark, mode, label, lang])
 
   // A value from outside (another version, an uploaded file) replaces the
   // text; what was just typed is already there.

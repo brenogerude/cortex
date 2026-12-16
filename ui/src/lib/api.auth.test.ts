@@ -123,7 +123,7 @@ describe("logout", () => {
     // Node's own (file-less) localStorage shadows jsdom's here; stub both.
     const local = new Map([["k", "v"]])
     const session = new Map([["k", "v"]])
-    vi.stubGlobal("localStorage", { clear: () => local.clear() })
+    vi.stubGlobal("localStorage", { clear: () => local.clear(), getItem: () => null })
     vi.stubGlobal("sessionStorage", { clear: () => session.clear() })
     await logout(all)
     expect(calls).toEqual([{ url, method: "POST" }])

@@ -4,6 +4,9 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
+/* lib/theme.ts puts "dark" on <html>: the choice, not the system's alone. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
@@ -12,6 +15,7 @@
     --color-input: var(--input);
     --color-border: var(--border);
     --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);
@@ -76,6 +80,7 @@
 
     /* canvas + white cards; ink is #18191b, secondary text is ink at 69% */
     --background: #fcfcfc;
+    --edge: #f4f5f7; /* behind the page: overscroll */
     --card: #ffffff;
     --card-foreground: #18191b;
     --popover: #ffffff;
@@ -92,6 +97,7 @@
     --accent: #18191b09;
     --accent-foreground: #18191b;
     --destructive: #ea2630;
+    --destructive-foreground: #ffffff;
     --input: #18191b1d;
     --ring: #0190ff;
 
@@ -106,6 +112,8 @@
     --brand: #0190ff;
     --brand-dim: #83e9ff;
     --brand-soft: #edfbfe;
+    --brand-ink: #076cc4; /* the brand as small text */
+    --violet: #7f22fe;
     --success: #00a746;
     --warning: #d77a00;
     --danger: #ea2630;
@@ -149,6 +157,69 @@
     /* bar graphs: resting and active bar (the newest uses the tile tokens) */
     --bar-rest: #d5d6d8;
     --bar-hot: #8d8f94;
+
+    /* behind a dialog or a sheet */
+    --scrim: #0000001a;
+    /* terminals and live logs are dark in both themes, as the colors
+       programs print expect */
+    --terminal: #15181d;
+}
+
+/* Dark: the same identity turned over. Light comes from above, so a surface
+   gets lighter the closer it is: canvas, card, well, popover. Hairlines are
+   white by alpha, and lift is a hairline plus a darker drop. Status hues are
+   one step brighter to stay readable on the dark card; the gradients of
+   tiles and meters keep theirs. */
+.dark {
+    --background: #121316;
+    --edge: #0e0f11;
+    --card: #1a1b1f;
+    --card-foreground: #eceef1;
+    --popover: #222429;
+    --popover-foreground: #eceef1;
+    --foreground: #eceef1;
+    --muted-foreground: #eceef1a6;
+
+    --primary: #eceef1;
+    --primary-foreground: #18191b;
+    --secondary: #2a2c32;
+    --secondary-foreground: #eceef1;
+    --muted: #2a2c32;
+    --accent: #ffffff0f;
+    --accent-foreground: #eceef1;
+    --destructive: #ff6b70;
+    --destructive-foreground: #18191b;
+    --input: #ffffff2b;
+    --ring: #3da9ff;
+
+    --line: #ffffff14;
+    --card-line: #ffffff1f;
+
+    --panel-2: #202226;
+
+    --brand: #2b9dff;
+    --brand-dim: #5cc6f5;
+    --brand-soft: #12293c;
+    --brand-ink: #6cbcff;
+    --violet: #b794ff;
+    --success: #2fc46b;
+    --warning: #f0a030;
+    --danger: #ff6b70;
+    --attention: #ff62ad;
+    --attention-soft: #35192a;
+    --attention-ring: #6b2a4c;
+
+    --shadow: 0 0 0 1px #ffffff14, 0 1px 2px #00000040, 0 8px 16px -8px #00000059;
+    --shadow-drop: 0 1px 2px #00000040, 0 8px 16px -8px #00000059;
+    --shadow-hi: 0 0 0 1px #ffffff1f, 0 8px 16px -8px #00000080, 0 24px 40px -16px #000000a6;
+
+    --tile-ink-a: #83868e;
+    --tile-ink-b: #4b4e55;
+
+    --bar-rest: #3d4047;
+    --bar-hot: #878b94;
+
+    --scrim: #0000008c;
 }
 
 /* A finger needs more room than a pointer; every control grows together. */
@@ -169,6 +240,8 @@
     --color-card-line: var(--card-line);
     --color-attention: var(--attention);
     --color-attention-soft: var(--attention-soft);
+    --color-scrim: var(--scrim);
+    --color-terminal: var(--terminal);
     --shadow-lift: var(--shadow);
     --shadow-lift-hi: var(--shadow-hi);
     --shadow-lift-drop: var(--shadow-drop);
@@ -188,11 +261,14 @@
      floor keeps 2xs at 11px, captions at 13px and body at 14px or more. */
   html {
     @apply font-sans antialiased;
-    background: #f4f5f7;
+    background: var(--edge);
     color-scheme: light;
     font-size: clamp(1rem, 0.9rem + 0.1vw, 1.125rem);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    }
+  html.dark {
+    color-scheme: dark;
     }
   /* Long unbroken strings (paths, device ids, error text) wrap instead of
      pushing the page sideways on narrow screens. */
@@ -242,7 +318,7 @@
   }
 }
 
-/* surface: the opaque white floating surface used by cards, sheets, dialogs,
+/* surface: the opaque floating surface used by cards, sheets, dialogs,
    the header and the nav. The hairline is a real border, not a 1px shadow
    ring: a border always paints at least one device pixel, while a shadow
    ring fades out under browser zoom and along squircle corners.

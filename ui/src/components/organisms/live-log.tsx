@@ -44,7 +44,7 @@ export function LiveLog({ lines, live, onClear }: { lines: BackupLogLine[]; live
           if (!atBottom && follow) setFollow(false)
           if (atBottom && !follow) setFollow(true)
         }}
-        className="h-72 overflow-auto rounded-lg bg-foreground p-3 font-mono text-2xs leading-relaxed">
+        className="h-72 overflow-auto rounded-lg bg-terminal p-3 font-mono text-2xs leading-relaxed">
         {shown.length === 0 && <p className="text-zinc-500">{filter ? "No line matches the filter." : "Waiting for output..."}</p>}
         {shown.map((l) => (
           <div key={l.seq} className={cn("break-all whitespace-pre-wrap", lineTone(l.text))}>{l.text}</div>

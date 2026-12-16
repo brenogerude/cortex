@@ -17,7 +17,7 @@ import type { DisksData, FilesystemsData } from "@/lib/types"
 const POLL_MS = 5000
 
 const COLOR: Record<LineKind, string> = {
-  ok: "var(--success)", vpn: "var(--color-violet-600)", rpc: "var(--brand)", sock: "var(--brand)", usb: "var(--muted-foreground)",
+  ok: "var(--success)", vpn: "var(--violet)", rpc: "var(--brand)", sock: "var(--brand)", usb: "var(--muted-foreground)",
   manage: "var(--foreground)", idle: "var(--muted-foreground)", blocked: "var(--danger)", down: "var(--danger)",
 }
 const STYLE: Record<LineKind, { w: number; o: number; dash?: string; cap?: "round" }> = {
@@ -476,7 +476,7 @@ const CSS = `
 .tp-head > div { min-width: 0; }
 .tp-tile { width: 30px; height: 30px; border-radius: 9px; display: inline-grid; place-items: center; font-weight: 600; font-size: 12px; flex: none; }
 .tp-tile svg { width: 17px; height: 17px; }
-.tp-h-purple { background: color-mix(in oklab, var(--color-violet-600) 12%, var(--card)); color: var(--color-violet-600); }
+.tp-h-purple { background: color-mix(in oklab, var(--violet) 12%, var(--card)); color: var(--violet); }
 .tp-h-blue { background: color-mix(in oklab, var(--brand) 12%, var(--card)); color: var(--brand); }
 .tp-h-green { background: color-mix(in oklab, var(--success) 12%, var(--card)); color: var(--success); }
 .tp-h-ink { background: var(--muted); color: var(--foreground); }
@@ -484,7 +484,7 @@ const CSS = `
 .tp-meta { font: 11px var(--font-mono); color: var(--muted-foreground); }
 .tp-chip { font-size: 10.5px; font-weight: 500; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--card-line); color: var(--muted-foreground); white-space: nowrap; margin-left: auto; }
 .tp-chip.ok, .tp-chip.vpn, .tp-chip.bad { border-color: color-mix(in oklab, currentColor 30%, transparent); background: color-mix(in oklab, currentColor 5%, transparent); }
-.tp-chip.ok { color: var(--success); } .tp-chip.vpn { color: var(--color-violet-600); } .tp-chip.bad { color: var(--danger); }
+.tp-chip.ok { color: var(--success); } .tp-chip.vpn { color: var(--violet); } .tp-chip.bad { color: var(--danger); }
 .tp-chip.ok::before, .tp-chip.vpn::before, .tp-chip.bad::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; }
 .tp-kind { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); font-weight: 600; margin-bottom: 8px; }
 .tp-machine { padding: 14px; border-width: 1.5px; border-color: color-mix(in oklab, var(--foreground) 17%, transparent); }
@@ -503,8 +503,8 @@ const CSS = `
 .tp-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin-top: 8px; font-size: 12px; }
 .tp-facts span:nth-child(odd) { color: var(--muted-foreground); }
 .tp-facts span:nth-child(even) { font: 11.5px var(--font-mono); text-align: right; overflow-wrap: anywhere; }
-.tp-tunnel { border-color: color-mix(in oklab, var(--color-violet-600) 33%, transparent);
-  background: linear-gradient(180deg, color-mix(in oklab, var(--color-violet-600) 4%, var(--card)), var(--card) 60%); }
+.tp-tunnel { border-color: color-mix(in oklab, var(--violet) 33%, transparent);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--violet) 4%, var(--card)), var(--card) 60%); }
 .tp-periph { border-color: color-mix(in oklab, var(--muted-foreground) 40%, transparent); }
 .tp-slots { display: grid; gap: 6px; margin-top: 10px; }
 .tp-slot { border: 1px solid var(--card-line); border-radius: 8px; padding: 6px; font-size: 11px; text-align: center; background: var(--card); }
@@ -520,18 +520,18 @@ const CSS = `
 .tp-dev b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tp-dev .tp-meta { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; }
 .tp-dev .rate { color: var(--success); }
-.tp-dev.vpn { border-color: color-mix(in oklab, var(--color-violet-600) 27%, transparent); } .tp-dev.vpn .rate { color: var(--color-violet-600); }
+.tp-dev.vpn { border-color: color-mix(in oklab, var(--violet) 27%, transparent); } .tp-dev.vpn .rate { color: var(--violet); }
 .tp-dev.idle { background: var(--muted); color: var(--muted-foreground); } .tp-dev.idle .rate { color: var(--muted-foreground); }
 .tp-dev.blocked { border-color: color-mix(in oklab, var(--danger) 45%, transparent); } .tp-dev.blocked .rate { color: var(--danger); }
 .tp-exit { display: inline-block; margin-top: 4px; font-size: 10px; font-weight: 500; padding: 0 6px; border-radius: 999px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .tp-exit::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 4px; vertical-align: 1px; }
 .tp-exit.wan { color: var(--success); background: color-mix(in oklab, var(--success) 6%, transparent); }
-.tp-exit.vpn { color: var(--color-violet-600); background: color-mix(in oklab, var(--color-violet-600) 7%, transparent); }
+.tp-exit.vpn { color: var(--violet); background: color-mix(in oklab, var(--violet) 7%, transparent); }
 .tp-pill { position: absolute; background: var(--card); border: 1px solid var(--card-line); z-index: 3; border-radius: 999px; padding: 2px 9px;
   font: 10px var(--font-mono); white-space: nowrap; box-shadow: 0 1px 2px #0000000d; display: flex; gap: 6px; align-items: center; }
 .tp-pill svg { width: 11px; height: 11px; flex: none; }
 .tp-pill.ok { border-color: color-mix(in oklab, var(--success) 33%, transparent); }
-.tp-pill.vpn { border-color: color-mix(in oklab, var(--color-violet-600) 33%, transparent); color: var(--color-violet-600); }
+.tp-pill.vpn { border-color: color-mix(in oklab, var(--violet) 33%, transparent); color: var(--violet); }
 .tp-pill.rpc, .tp-pill.sock { border-color: color-mix(in oklab, var(--brand) 27%, transparent); color: var(--brand); }
 .tp-pill.usb { border-color: color-mix(in oklab, var(--muted-foreground) 40%, transparent); color: var(--muted-foreground); }
 .tp-pill.manage { color: var(--muted-foreground); }

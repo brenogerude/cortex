@@ -32,7 +32,7 @@ export function ToggleSwitch({
       <span
         className={cn(
           "inline-block size-5 rounded-full bg-background shadow-lift transition-transform group-hover/switch:shadow-lift-drop",
-          checked ? "translate-x-5" : "translate-x-0.5",
+          checked ? "translate-x-5" : "translate-x-0.5 dark:bg-foreground/70",
         )}
       />
     </button>

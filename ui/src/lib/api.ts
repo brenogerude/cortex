@@ -1,4 +1,5 @@
 import { track } from "@/lib/pending"
+import { storeTheme } from "./theme"
 import type {
   AccountChange, AccountsData, NewAccount, NewGroup, SSHAccess,
   JoinRequest,
@@ -161,6 +162,7 @@ export async function logout(all = false): Promise<void> {
     try {
       localStorage.clear()
       sessionStorage.clear()
+      storeTheme() // a preference of this browser, not of who signed in
     } catch {
       // storage can be blocked (private mode); nothing to clear then
     }

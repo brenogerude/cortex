@@ -24,6 +24,9 @@ themselves.
 Every page works on the master and on any joined node; the node selector in
 the header picks which machine you are looking at.
 
+The colors are light, dark, or as the system is; each browser keeps its own
+choice, made in the header.
+
 | Page | What it does |
 | --- | --- |
 | System Health | live CPU, memory, temperature, network and disk I/O; process list with kill; health thresholds; restart and shutdown |

@@ -24,7 +24,8 @@ export default defineConfig(({ mode }) => {
     // happy-dom over jsdom on purpose: component tests need a DOM, and this is
     // roughly a tenth the dependency weight. `__SKIP_AUTH__` is defined above,
     // so tests see it too.
-    test: { environment: "happy-dom", globals: true },
+    // A stylesheet is emptied in tests; index.css is kept, for its colors.
+    test: { environment: "happy-dom", globals: true, css: { include: [/index\.css/] } },
     server: {
       // Declared, not incidental: the port is half of a fixed pair with the API
       // proxy target. strictPort makes a busy 5173 a loud failure instead of a

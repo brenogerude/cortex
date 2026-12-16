@@ -112,7 +112,7 @@ export function DangerZone({ children, actions, testId }: { children: ReactNode;
         {actions.map((a) => (
           <Button
             key={a.aria}
-            className="w-full rounded-lg bg-destructive text-white hover:bg-destructive/90"
+            className="w-full rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90"
             aria-label={a.aria}
             title={a.title}
             disabled={a.disabled}

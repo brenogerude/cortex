@@ -276,6 +276,19 @@ func TestSelfCert(t *testing.T) {
 	if third.CertPin() == pin {
 		t.Fatal("self-made certificate not renewed for a new address")
 	}
+	// An address that went away (Docker's, once left out) keeps it.
+	if fourth := newServer(t, dir); fourth.CertPin() != third.CertPin() {
+		t.Fatal("self-made certificate renewed though it covers every address")
+	}
+}
+
+func TestDockerLink(t *testing.T) {
+	for name, want := range map[string]bool{"docker0": true, "br-0a1b2c3d4e5f": true, "veth12ab34c": true,
+		"eno1": false, "enx020000000006": false, "br-lan": false, "br0": false, "tailscale0": false} {
+		if dockerLink.MatchString(name) != want {
+			t.Errorf("GIVEN the interface %s: WHEN the certificate is made -> THEN left out = %v", name, want)
+		}
+	}
 }
 
 func TestApplyPersists(t *testing.T) {

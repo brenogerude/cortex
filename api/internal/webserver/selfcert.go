@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -30,24 +31,39 @@ const (
 var (
 	hostnameFn   = os.Hostname
 	interfaceIPs = func() ([]net.IP, error) {
-		addrs, err := net.InterfaceAddrs()
+		list, err := net.Interfaces()
 		if err != nil {
 			return nil, err
 		}
 		var ips []net.IP
-		for _, a := range addrs {
-			if n, ok := a.(*net.IPNet); ok {
-				ips = append(ips, n.IP)
+		for _, i := range list {
+			if dockerLink.MatchString(i.Name) {
+				continue
+			}
+			addrs, err := i.Addrs()
+			if err != nil {
+				continue // it went away meanwhile
+			}
+			for _, a := range addrs {
+				if n, ok := a.(*net.IPNet); ok {
+					ips = append(ips, n.IP)
+				}
 			}
 		}
 		return ips, nil
 	}
 )
 
+// dockerLink matches the bridges Docker makes and the containers' ends on
+// them. Only containers reach this server there, and every new Docker network
+// adds one: named in the certificate, each would replace it, and browsers
+// would warn again.
+var dockerLink = regexp.MustCompile(`^(docker0|br-[0-9a-f]{12}|veth.*)$`)
+
 // wantSANs are the names and addresses the self-made certificate covers:
 // localhost, the hostname and its .local name, both loopbacks and every
-// other interface address (link-local ones excluded: a browser cannot use
-// them without a zone).
+// other interface address (Docker's own excluded, see dockerLink, and
+// link-local ones: a browser cannot use them without a zone).
 func wantSANs() (dns []string, ips []net.IP) {
 	dns = []string{"localhost"}
 	if h, err := hostnameFn(); err == nil && h != "" {

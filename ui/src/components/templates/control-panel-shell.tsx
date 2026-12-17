@@ -460,7 +460,10 @@ export function ControlPanelShell({
             <Icon icon={ArrowLeftIcon} size={16} />
             Dashboard
           </Link>
-          <SectionNav node={node} attention={attention} onNavigate={() => setDrawer(false)} />
+          {/* The list is longer than a phone: it scrolls on its own, to the edges. */}
+          <div className="-mx-4 -mb-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4" data-testid="drawer-sections">
+            <SectionNav node={node} attention={attention} onNavigate={() => setDrawer(false)} />
+          </div>
         </SheetContent>
       </Sheet>
     </div>

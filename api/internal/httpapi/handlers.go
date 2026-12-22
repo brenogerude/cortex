@@ -36,6 +36,7 @@ type handlers struct {
 	scheduler    SchedulerService
 	accounts     AccountsService
 	updates      UpdatesService
+	kernel       KernelService
 	gateway      GatewayService
 	deps         DepsService
 	backup       BackupService

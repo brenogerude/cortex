@@ -111,6 +111,7 @@ export const SECTION_SCOPE: Record<string, string> = {
   services: "core",
   scheduler: "core",
   updates: "core",
+  kernel: "core",
   dependencies: "core",
   users: "core",
   containers: "containers",

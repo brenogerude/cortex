@@ -38,6 +38,7 @@ import (
 	"cortex/api/internal/hostfile"
 	hostctl "cortex/api/internal/hostname"
 	"cortex/api/internal/httpapi"
+	"cortex/api/internal/kernel"
 	"cortex/api/internal/kernlog"
 	"cortex/api/internal/modules"
 	"cortex/api/internal/persist"
@@ -727,6 +728,24 @@ func newUpdates(storage string) *updates.Service {
 	s := updates.New(d)
 	s.Resume()
 	go s.Watch(context.Background())
+	return s
+}
+
+// newKernel builds the Kernel page and puts its settings back where they are
+// missing. SYSTEM_MOCK=1 (dev only) gives it a made-up machine under
+// <storage>/mock-kernel.
+func newKernel(storage string) *kernel.Service {
+	d := kernel.Deps{Storage: storage}
+	if env.Bool("SYSTEM_MOCK") {
+		f, err := kernel.NewFakeMachine(filepath.Join(storage, "mock-kernel"), false)
+		if err != nil {
+			log.Fatalf("kernel: %v", err)
+		}
+		f.Delay = 2 * time.Second
+		d = f.Deps(storage)
+	}
+	s := kernel.New(d)
+	s.Resume()
 	return s
 }
 

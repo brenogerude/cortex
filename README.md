@@ -32,6 +32,7 @@ choice, made in the header.
 | System Health | live CPU, memory, temperature, network and disk I/O; process list with kill; health thresholds; restart and shutdown |
 | Users and Groups | the Linux accounts: create, disable and remove; password set or locked; administrator, with or without a sudo password; who enters over SSH and how, and their public keys; who signs in to Cortex; groups and members |
 | Updates | the packages of a machine with a newer version: take all, only security, only what interrupts nothing, or chosen ones; hold a package; the services left running an old version, restarted one by one without restarting the machine; when the machine itself needs a restart; the daily automatic updates of Debian and Ubuntu (what, when, with or without a restart); past updates |
+| Kernel | options of drivers and flags of the kernel command line, kept across restarts and kernel updates, each with what the running kernel uses now; on a machine that starts with GRUB new flags get one trial start, and a power cycle brings back the flags before; the settings made elsewhere; restart |
 | Dependencies | the apt packages Cortex relies on: install, uninstall, live output |
 | Disks | bays and disks: SMART, temperature, spindown and power policy, SATA link speed cap, command timeout, locate, USB bridge mode (UAS or usb-storage), bay power, kernel storage events |
 | Storage Pools | btrfs pools (create, add disks, convert profile, mount, lock, delete), snapshots, scrub and its schedule, mounts (mount, remount, unmount, fstab) |

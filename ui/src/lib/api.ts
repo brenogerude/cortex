@@ -25,6 +25,8 @@ import type {
   DepsData, DepsDismissRequest, DepsInstallRequest, DepsUninstallRequest,
   DnsServer, DnsServers,
   AutoSettings, UpdatesData, UpdatesHold, UpdatesPreview, UpdatesRequest,
+  KernelCatalog,
+  KernelData, KernelDriver, KernelFlagRequest, KernelOptionRequest, KernelTrialRequest,
   FirewallConfig, FirewallData, GatewayData, IfaceConfig, LanConfig, MdnsRequest, PoliciesRequest, VpnRequest,
 } from "./types"
 
@@ -1255,6 +1257,38 @@ export async function previewUpdates(names: string[]): Promise<UpdatesPreview> {
 // --- Security (this instance's web server and sessions) ---
 // Served by the core the browser talks to, never forwarded to another node.
 export type SecurityMode = "auto" | "custom" | "proxy"
+// --- Kernel (driver options and boot flags of one machine) ---
+// KernelError carries the page's fresh state when the server sent it along.
+export class KernelError extends Error {
+  data?: KernelData
+  constructor(message: string, data?: KernelData) {
+    super(message)
+    this.data = data
+  }
+}
+async function kernelCall(method: string, path: string, body?: unknown): Promise<KernelData> {
+  const res = await send(method, `/api/kernel${path}`, body)
+  const b = (await res.json().catch(() => ({}))) as { kernel?: KernelData; error?: string }
+  if (!res.ok || !b.kernel) throw new KernelError(b.error ?? `${method} /api/kernel${path}: ${res.status}`, b.kernel)
+  return b.kernel
+}
+export const getKernel = () => kernelCall("GET", "")
+export const setKernelOption = (r: KernelOptionRequest) => kernelCall("PUT", "/option", r)
+export const setKernelFlag = (flag: string, remove: boolean) => kernelCall("PUT", "/flag", { flag, remove } satisfies KernelFlagRequest)
+export const endKernelTrial = (keep: boolean) => kernelCall("POST", "/trial", { keep } satisfies KernelTrialRequest)
+export async function getKernelCatalog(): Promise<KernelCatalog> {
+  const res = await send("GET", "/api/kernel/catalog")
+  const b = (await res.json().catch(() => ({}))) as { catalog?: KernelCatalog; error?: string }
+  if (!res.ok || !b.catalog) throw new Error(b.error ?? `GET /api/kernel/catalog: ${res.status}`)
+  return b.catalog
+}
+export async function getKernelDriver(name: string): Promise<KernelDriver> {
+  const res = await send("GET", `/api/kernel/drivers/${encodeURIComponent(name)}`)
+  const b = (await res.json().catch(() => ({}))) as { driver?: KernelDriver; error?: string }
+  if (!res.ok || !b.driver) throw new Error(b.error ?? `GET /api/kernel/drivers/${name}: ${res.status}`)
+  return b.driver
+}
+
 export type SecuritySettings = { mode: SecurityMode; trustedProxies: string[] }
 export type SecurityCert = {
   subject: string

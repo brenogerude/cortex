@@ -99,7 +99,7 @@ func baselineOf(path string) string {
 }
 
 var corePrefixes = []string{"/api/state", "/api/refresh",
-	"/api/services", "/api/scheduler", "/api/accounts", "/api/deps", "/api/updates", "/api/processes", "/api/health"}
+	"/api/services", "/api/scheduler", "/api/accounts", "/api/deps", "/api/updates", "/api/kernel", "/api/processes", "/api/health"}
 
 func under(path, prefix string) bool { return path == prefix || strings.HasPrefix(path, prefix+"/") }
 

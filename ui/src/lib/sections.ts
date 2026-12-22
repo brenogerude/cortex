@@ -2,6 +2,7 @@ import type { TileHue } from "@/components/atoms/glyph-tile"
 import {
   BackupIcon,
   ContainerIcon,
+  CpuIcon,
   DashboardSpeedIcon,
   DatabaseIcon,
   FolderSharedIcon,
@@ -39,6 +40,7 @@ export const SECTIONS: Section[] = [
   { to: "system-health", label: "System Health", icon: DashboardSpeedIcon, hue: "purple", group: "System", keywords: ["CPU", "Memory", "RAM", "GPU", "Temperature", "Load", "Uptime", "Accelerator", "Monitoring"] },
   { to: "users", label: "Users and Groups", icon: UsersIcon, hue: "pink", group: "System", keywords: ["User", "Group", "Account", "Password", "sudo", "Admin", "root", "SSH", "SSH key", "authorized_keys", "Login", "Permissions"] },
   { to: "updates", label: "Updates", icon: UpdateIcon, hue: "blue", group: "System", keywords: ["Update", "Upgrade", "apt", "Package", "Security update", "Automatic", "unattended-upgrades", "Kernel", "Restart", "Reboot"] },
+  { to: "kernel", label: "Kernel", icon: CpuIcon, hue: "orange", group: "System", keywords: ["Kernel", "Boot", "Flag", "cmdline", "GRUB", "Driver", "Module", "modprobe", "Parameter", "Restart", "Reboot"] },
   { to: "dependencies", label: "Dependencies", icon: PackageIcon, hue: "ink", group: "System", keywords: ["Package", "Module", "Install", "apt"] },
   { to: "disks", label: "Disks", icon: HardDriveIcon, hue: "ink", group: "Files", keywords: ["SMART", "Drive", "HDD", "SSD", "NVMe", "Partition", "Format", "Wipe"] },
   { to: "storage", label: "Storage Pools", icon: DatabaseIcon, hue: "blue", group: "Files", keywords: ["Btrfs", "Pool", "RAID", "Volume", "Filesystem", "Snapshot", "Capacity", "Storage"] },

@@ -59,9 +59,11 @@ api/                 module cortex/api (this)
     and a container with the word "broken" in one of its files does not stay up;
   - the Linux accounts, sudo, sshd and Samba (`accounts.FakeHost`);
   - the packages to update and the automatic updates (`updates.FakeApt`);
+  - the driver options and boot flags (`kernel.FakeMachine`), files under
+    `<storage>/mock-kernel`;
   - pools mounted under `<storage>/mock-mnt`.
 
-  The Users and Groups, Updates, Background Services, Scheduled Tasks, Connections,
+  The Users and Groups, Updates, Kernel, Background Services, Scheduled Tasks, Connections,
   Dependencies and Storage Pools pages then work off a server. Never set either
   flag on a real server.
 
@@ -69,6 +71,8 @@ api/                 module cortex/api (this)
 real tools in a throwaway Debian container (Docker needed).
 `api/internal/updates/real_test.sh [image]` does the same for the Updates
 service, with systemd, on an old Debian or Ubuntu image: it updates it.
+`api/internal/kernel/real_test.sh` does it for the Kernel service on a throwaway
+disk, then starts a virtual machine from it four times (about three minutes).
 
 To use a real engine from the tests (skipped otherwise; they change only the
 `cortex-test-*` containers they make):

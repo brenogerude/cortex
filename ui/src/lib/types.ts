@@ -2393,6 +2393,126 @@ export interface KernelLog {
 }
 
 //////////
+// source: kernel_page.go
+/*
+internal/types/kernel_page.go - the Kernel page: the driver options and boot
+flags of one machine, kept across restarts.
+*/
+
+/**
+ * KernelOption is one option of a driver, as chosen here. Live is what the
+ * running driver uses ("" when it does not say). State is active, restart
+ * (another value until the machine restarts), unloaded (its driver is not in
+ * use) or hidden (the driver does not show the value it uses).
+ */
+export interface KernelOption {
+  driver: string;
+  name: string;
+  value: string;
+  live?: string;
+  state: string;
+}
+/**
+ * KernelFlag is one flag of the kernel command line. State is active, restart
+ * (kept, not in force yet), trial (waiting for its one trial start), trying
+ * (in force for this start only), failed (the machine started without it) or
+ * leaving (goes away with the restart).
+ */
+export interface KernelFlag {
+  flag: string;
+  state: string;
+}
+/**
+ * KernelTrial is a change of flags that gets a single start: waiting for it,
+ * running now, failed (the machine came back without it) or expired (it ran,
+ * nobody kept it, and the machine restarted).
+ */
+export interface KernelTrial {
+  state: string;
+}
+/**
+ * KernelElsewhere is a setting made outside this page.
+ */
+export interface KernelElsewhere {
+  text: string;
+  where: string;
+}
+/**
+ * KernelData is the page. Boot is the boot loader Cortex can write (grub,
+ * extlinux, or "" for none); Trials says whether new flags get a trial start.
+ * While Applying, the rest is as it was before; Error is why the last change
+ * was undone.
+ */
+export interface KernelData {
+  kernel: string;
+  boot: string;
+  trials: boolean;
+  options: KernelOption[];
+  flags: KernelFlag[];
+  trial?: KernelTrial;
+  elsewhere: KernelElsewhere[];
+  restart: boolean;
+  router: boolean; // the network goes through this machine
+  applying: boolean;
+  error?: string;
+}
+/**
+ * KernelDriverUse is a driver of this machine that takes options, with the
+ * hardware it runs (none for one that runs no device).
+ */
+export interface KernelDriverUse {
+  name: string;
+  description: string;
+  devices: string[];
+}
+/**
+ * KernelCatalog is what the machine says can be set: the drivers in use, the
+ * names of all its kernel has, and the options of its built-in parts, as flags.
+ */
+export interface KernelCatalog {
+  inUse: KernelDriverUse[];
+  drivers: string[];
+  flags: KernelParam[];
+}
+/**
+ * KernelParam is an option a driver takes.
+ */
+export interface KernelParam {
+  name: string;
+  type: string;
+  description: string;
+  live?: string;
+}
+/**
+ * KernelDriver is a driver of this machine's kernel. Builtin ones take their
+ * options as boot flags; Storage ones may be what the system starts from.
+ */
+export interface KernelDriver {
+  name: string;
+  description: string;
+  builtin: boolean;
+  loaded: boolean;
+  storage: boolean;
+  params: KernelParam[];
+}
+export interface KernelOptionRequest {
+  driver: string;
+  name: string;
+  value: string;
+  remove: boolean;
+}
+export interface KernelFlagRequest {
+  flag: string;
+  remove: boolean;
+}
+/**
+ * KernelTrialRequest keeps the flags being tried, or drops the change.
+ */
+export interface KernelTrialRequest {
+  keep: boolean;
+}
+
+//////////
 // source: managed.go
 /*
 internal/types/managed.go

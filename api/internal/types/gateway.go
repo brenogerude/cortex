@@ -332,6 +332,13 @@ type ForgetClientRequest struct {
 	IP string `json:"ip"`
 }
 
+// RenameClientRequest is PUT /api/gateway/clients/name: the name a LAN device
+// is listed under, by its MAC. An empty one goes back to the device's own.
+type RenameClientRequest struct {
+	MAC  string `json:"mac"`
+	Name string `json:"name"`
+}
+
 // UsbSwitchRequest is POST /api/gateway/usb-switch.
 type UsbSwitchRequest struct {
 	Device string `json:"device"`

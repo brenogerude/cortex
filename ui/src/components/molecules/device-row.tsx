@@ -4,7 +4,7 @@ import { StatusBadge } from "@/components/atoms/status-badge"
 import { DangerZone, DetailList, DetailRow, DetailSection, DetailSheet, type DangerAction } from "@/components/molecules/detail-sheet"
 import { Button } from "@/components/ui/button"
 import { Select } from "@/components/ui/select"
-import { CancelCircleIcon, ChevronRightIcon, Icon, LockIcon, NetworkIcon, ShieldIcon } from "@/lib/icons"
+import { CancelCircleIcon, ChevronRightIcon, EditIcon, Icon, LockIcon, NetworkIcon, ShieldIcon } from "@/lib/icons"
 import type { VpnInfo, VpnPolicy } from "@/lib/types"
 
 // ClientRow is one LAN device: a seen client, one with a route of its own, or
@@ -81,11 +81,12 @@ export function DeviceRow({
 }
 
 // DeviceSheet is one device's record: its address and how it got it, its
-// route, the fixed-IP action and, in the danger zone, removal from the list
+// route, its name, the fixed-IP action and, in the danger zone, removal from the list
 // and of its own route. Each button closes the sheet; the page confirms.
 export function DeviceSheet({
   r,
   locked,
+  onRename,
   onFix,
   onForget,
   onRemoveRule,
@@ -93,6 +94,7 @@ export function DeviceSheet({
 }: {
   r: ClientRow
   locked: boolean
+  onRename: () => void
   onFix: () => void
   onForget: () => void
   onRemoveRule: () => void
@@ -119,6 +121,9 @@ export function DeviceSheet({
     >
       {r.mac && (
         <div className="flex flex-wrap gap-2" data-testid="device-actions">
+          <Button variant="outline" size="sm" className="rounded-lg" disabled={locked} onClick={then(onRename)} aria-label={`Rename ${label}`}>
+            <Icon icon={EditIcon} size={14} /> Rename
+          </Button>
           <Button variant="outline" size="sm" className="rounded-lg" disabled={locked} onClick={then(onFix)}
             aria-label={r.reserved ? `Change the fixed IP of ${label}` : `Give ${label} a fixed IP`}>
             <Icon icon={LockIcon} size={14} /> {r.reserved ? "Change fixed IP" : "Give a fixed IP"}

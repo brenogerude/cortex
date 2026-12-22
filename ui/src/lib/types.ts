@@ -2184,6 +2184,14 @@ export interface ForgetClientRequest {
   ip: string;
 }
 /**
+ * RenameClientRequest is PUT /api/gateway/clients/name: the name a LAN device
+ * is listed under, by its MAC. An empty one goes back to the device's own.
+ */
+export interface RenameClientRequest {
+  mac: string;
+  name: string;
+}
+/**
  * UsbSwitchRequest is POST /api/gateway/usb-switch.
  */
 export interface UsbSwitchRequest {

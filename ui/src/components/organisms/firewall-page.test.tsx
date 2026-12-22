@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { FirewallData, GatewayData } from "@/lib/types"
 
-const api = vi.hoisted(() => ({ getFirewall: vi.fn(), setFirewall: vi.fn(), getGateway: vi.fn(), confirmGateway: vi.fn(), revertGateway: vi.fn() }))
+const api = vi.hoisted(() => ({ getFirewall: vi.fn(), setFirewall: vi.fn(), getGateway: vi.fn() }))
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), ...api }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -33,7 +33,7 @@ describe("FirewallPage", () => {
       expect(screen.getByTestId("route-row").textContent).toContain("Active")
     } },
     { given: "blocked traffic", when: "loaded", then: "the count is shown", data: fw({ dropped: 9 }), check: () => expect(screen.getByTestId("dropped").textContent).toContain("9") },
-    { given: "a pending change", when: "loaded", then: "the keep banner shows", data: fw({ pending: { summary: "firewall: 1 rules", deadline: new Date(Date.now() + 60000).toISOString() } }),
+    { given: "a pending change", when: "loaded", then: "the banner says it is being applied", data: fw({ pending: { summary: "firewall: 1 rules", deadline: new Date(Date.now() + 60000).toISOString() } }),
       check: () => expect(screen.getByTestId("pending-banner").textContent).toContain("firewall: 1 rules") },
   ]
   it.each(testCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ data, check }) => {

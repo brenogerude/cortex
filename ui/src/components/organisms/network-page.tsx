@@ -4,7 +4,7 @@ import { Figure, FigureStrip } from "@/components/atoms/figure"
 import { Panel } from "@/components/atoms/panel"
 import { StatusBadge } from "@/components/atoms/status-badge"
 import { AddDeviceDialog } from "@/components/organisms/add-device-dialog"
-import { FixedIpDialog, LanDialog, type FixedDevice } from "@/components/organisms/gateway-dialogs"
+import { FixedIpDialog, LanDialog, RenameDialog, type FixedDevice } from "@/components/organisms/gateway-dialogs"
 import { IfaceDialog, InterfaceCard, MdnsPanel } from "@/components/organisms/interface-cards"
 import { DetailList, DetailRow } from "@/components/molecules/detail-sheet"
 import { DeviceRow, DeviceSheet, deviceLabel, type ClientRow } from "@/components/molecules/device-row"
@@ -15,6 +15,8 @@ import { SectionHead } from "@/components/molecules/section-head"
 import { SettingRow } from "@/components/molecules/setting-row"
 import { AutoHealPanel, LanHealth } from "@/components/organisms/lan-health"
 import { NetworkPanel } from "@/components/organisms/network-panel"
+import { NetworkPending } from "@/components/molecules/network-pending"
+import { useNetworkChange } from "@/hooks/use-network-change"
 import { VpnPanel, type Confirmation } from "@/components/organisms/vpn-panel"
 import { Button } from "@/components/ui/button"
 import {
@@ -29,7 +31,7 @@ import { Select } from "@/components/ui/select"
 import { useModuleChange } from "@/hooks/modules-context"
 import { useTelemetry } from "@/hooks/telemetry-context"
 import {
-  cleanClients, confirmGateway, dhcpAction, forgetClient, GatewayError, getGateway, revertGateway, setMdns, setVpnPolicies, switchUsbNic,
+  cleanClients, dhcpAction, forgetClient, GatewayError, getGateway, setMdns, setVpnPolicies, switchUsbNic,
 } from "@/lib/api"
 import { dnsPath, exitOf, mdnsUrl, routeChoices, secondsLeft } from "@/lib/gateway"
 import { paginate } from "@/lib/health"
@@ -98,8 +100,8 @@ const DEVICE_PAGE = 10
 // NetworkPage is the Control Panel network section: the .local name, every
 // port with its live state (editable as DHCP or static, with lease renew and
 // release), the LAN gateway (DHCP + NAT), the VPNs, and which way the LAN
-// and each of its devices go out. Every setting applies at once and reverts by itself unless
-// kept, so a bad setting cannot strand the server.
+// and each of its devices go out. Every setting applies at once and stays, unless this page
+// loses the server by it: then the server takes it back (lib/keep-network).
 export function NetworkPage() {
   const [data, setData] = useState<GatewayData | null>(null)
   const [error, setError] = useState("")
@@ -111,6 +113,7 @@ export function NetworkPage() {
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState(false)
   const [fixing, setFixing] = useState<FixedDevice | null>(null)
+  const [naming, setNaming] = useState<(FixedDevice & { fixed: boolean }) | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [page, setPage] = useState(0)
   const [detail, setDetail] = useState("")
@@ -139,6 +142,7 @@ export function NetworkPage() {
   }, [load])
 
   const pending = data?.pending
+  const lost = useNetworkChange(load)
   const left = pending ? secondsLeft(pending.deadline, now) : 0
   useEffect(() => {
     if (!pending) return
@@ -233,21 +237,7 @@ export function NetworkPage() {
         <ActionButton icon={RefreshIcon} label="Refresh" aria-label="Refresh network" onClick={load} disabled={loading} spin={loading} />
       </HeaderActions>
 
-      {pending && (
-        <Panel className="flex flex-wrap items-center gap-3 border border-warning/25 bg-warning/5" data-testid="pending-banner" role="status">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-foreground">Applied: {pending.summary}</p>
-            <p className="text-xs text-muted-foreground">
-              Reverting in <span className="num">{left}</span>s unless you keep it. If something stopped working, just wait.
-              {byName && <> If this page lost the server, open <a href={byName} className="rounded-md font-mono text-brand underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">{byName}</a> to keep it.</>}
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" className="rounded-lg" disabled={busy} onClick={() => run("Could not revert", revertGateway, "Change reverted")}>Revert now</Button>
-            <Button className="rounded-lg" disabled={busy} onClick={() => run("Could not keep the change", confirmGateway, "Change kept")}>Keep</Button>
-          </div>
-        </Panel>
-      )}
+      {pending && <NetworkPending pending={pending} lost={lost} left={left} byName={byName} />}
 
       {data.warnings.map((w) => (
         <Panel key={w} className="flex items-start gap-2 border border-warning/25 bg-warning/5 text-sm text-warning" role="alert">
@@ -372,6 +362,7 @@ export function NetworkPage() {
 
       {open && (
         <DeviceSheet r={open} locked={locked} onClose={() => setDetail("")}
+          onRename={() => setNaming({ ip: open.ip, name: open.name, mac: open.mac, fixed: open.reserved })}
           onFix={() => setFixing({ ip: open.ip, name: open.name, mac: open.mac })}
           onForget={() => forget(open)} onRemoveRule={() => removeRoute(open)} />
       )}
@@ -397,6 +388,7 @@ export function NetworkPage() {
           listed={(ip) => { const r = rows.find((d) => d.ip === ip); return r && (r.name || "unnamed device") }}
           onAdd={(ip, name, vpn) => routeDevice(ip, name || rows.find((r) => r.ip === ip)?.name || "", vpn)} />
       )}
+      {naming && <RenameDialog device={naming} fixed={naming.fixed} onOpenChange={(v) => !v && setNaming(null)} onSaved={(d) => { setData(d); setNow(Date.now()) }} />}
       {fixing && <FixedIpDialog data={data} device={fixing} onOpenChange={(v) => !v && setFixing(null)} onSaved={(d) => { setData(d); setNow(Date.now()) }} />}
       {dialog === "lan" && <LanDialog data={data} onOpenChange={(v) => !v && setDialog(null)} onSaved={setData} />}
       {editing && <IfaceDialog link={editing} data={data} onOpenChange={(v) => !v && setEditing(null)} onSaved={(d) => { setData(d); setNow(Date.now()) }} />}

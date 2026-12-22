@@ -50,9 +50,9 @@ func TestGatewayRoutes(t *testing.T) {
 		{"the fake NAS", "the DNS servers are asked for", "AdGuard is one", [][3]string{{"GET", "/api/gateway/dns", ""}}, 200, `"name":"adguard","container":true,"address":"172.18.0.53","problem":""`},
 		{"the fake NAS", "a body is not JSON", "400", [][3]string{{"PUT", "/api/gateway/lan", `nope`}}, 400, "invalid body"},
 		{"the fake NAS", "the USB NIC becomes the LAN", "200 with a pending change", [][3]string{{"PUT", "/api/gateway/lan", lanBody}}, 200, `"pending":{"summary":"LAN 10.42.0.1/24 on`},
-		{"a pending change", "a second change comes", "409", [][3]string{{"PUT", "/api/gateway/lan", lanBody}, {"PUT", "/api/gateway/lan", lanBody}}, 409, "waiting for confirmation"},
+		{"a pending change", "a second change comes", "409", [][3]string{{"PUT", "/api/gateway/lan", lanBody}, {"PUT", "/api/gateway/lan", lanBody}}, 409, "still being checked"},
 		{"a pending change", "it is confirmed", "200 and nothing pending", [][3]string{{"PUT", "/api/gateway/lan", lanBody}, {"POST", "/api/gateway/confirm", ""}}, 200, `"pending":null`},
-		{"nothing pending", "revert is asked", "404", [][3]string{{"POST", "/api/gateway/revert", ""}}, 404, "nothing to revert"},
+		{"nothing pending", "it is confirmed", "404", [][3]string{{"POST", "/api/gateway/confirm", ""}}, 404, "nothing to confirm"},
 		{"no LAN", "a VPN rule is saved", "400", [][3]string{{"PUT", "/api/gateway/policies", `{"policies":[{"address":"10.42.0.5","enabled":true}]}`}}, 400, "LAN gateway first"},
 	}
 	for _, c := range cases {

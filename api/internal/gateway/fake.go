@@ -565,8 +565,8 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 			return "Device \"cortex-vpn\" does not exist.", fmt.Errorf("exit status 1")
 		}
 		return `[{"ifname":"cortex-vpn","flags":["POINTOPOINT","NOARP","UP","LOWER_UP"],"stats64":{"rx":{"bytes":48213504},"tx":{"bytes":9120768}}}]`, nil
-	case strings.HasPrefix(cmd, "ip -j neigh show dev "):
-		if argv[5] != lanIf || lanAddr == "" {
+	case strings.HasPrefix(cmd, "ip -j -s neigh show dev "):
+		if argv[6] != lanIf || lanAddr == "" {
 			return "[]", nil
 		}
 		base := strings.Join(strings.Split(strings.Split(lanAddr, "/")[0], ".")[:3], ".")
@@ -583,7 +583,11 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 				continue
 			}
 			mac, state, _ := strings.Cut(neigh[h], " ")
-			rows = append(rows, fmt.Sprintf(`{"dst":%q,"lladdr":%q,"state":[%q]}`, ip, mac, state))
+			state, quiet, timed := strings.Cut(state, " ")
+			if timed {
+				quiet = `,"confirmed":` + quiet
+			}
+			rows = append(rows, fmt.Sprintf(`{"dst":%q,"lladdr":%q,"state":[%q]%s}`, ip, mac, state, quiet))
 		}
 		return "[" + strings.Join(rows, ",") + "]", nil
 	case len(argv) >= 2 && argv[0] == "nft":
@@ -759,7 +763,8 @@ func (f *FakeHost) Run(_ context.Context, argv []string) (string, error) {
 	return "unexpected command", fmt.Errorf("fake host: unexpected %q", cmd)
 }
 
-// neighbors is the LAN's neighbour table: host number -> "mac state".
+// neighbors is the LAN's neighbour table: host number -> "mac state",
+// optionally with the seconds since it last answered ("mac STALE 40").
 func (f *FakeHost) neighbors() map[int]string {
 	if f.Neigh != nil {
 		return f.Neigh

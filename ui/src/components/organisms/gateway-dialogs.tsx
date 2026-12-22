@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
-import { GatewayError, setLan, setReservations } from "@/lib/api"
+import { GatewayError, renameClient, setLan, setReservations } from "@/lib/api"
 import { toast } from "@/lib/toast"
 import { lanCandidates, KIND_LABEL, suggestLanAddress } from "@/lib/gateway"
 import { leaseChoices } from "@/lib/lease"
@@ -27,7 +27,7 @@ const addresses = (s: string) => s.split(/[\s,]+/).filter(Boolean)
 // LanDialog sets up (or changes, or turns off) the LAN gateway: which port,
 // the router address and the DHCP server (fixed addresses are set per device
 // in the LAN devices list). Every save is
-// applied and then reverted unless kept, so a mistake undoes itself.
+// undone by itself when it puts the server out of reach.
 export function LanDialog({
   data,
   onOpenChange,
@@ -263,6 +263,53 @@ export function FixedIpDialog({
           <Button disabled={busy || ip.trim() === ""} onClick={() => void save([...others, { name: name.trim(), mac: device.mac, ip: ip.trim() }])}>
             {busy ? "Saving..." : "Save"}
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// RenameDialog sets the name one LAN device is listed under.
+export function RenameDialog({ device, fixed, onOpenChange, onSaved }: {
+  device: FixedDevice
+  fixed: boolean // it has a fixed IP: the name is also its name on the network
+  onOpenChange: (v: boolean) => void
+  onSaved: (d: GatewayData) => void
+}) {
+  const [name, setName] = useState(device.name)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState("")
+  const save = async () => {
+    setBusy(true)
+    setErr("")
+    try {
+      onSaved(await renameClient(device.mac, name.trim()))
+      onOpenChange(false)
+    } catch (e) {
+      if (e instanceof GatewayError && e.data) onSaved(e.data)
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Rename {device.name || device.ip}</DialogTitle>
+          <DialogDescription>
+            {fixed ? "Shown exactly as typed. Other devices also find it by this name, in lowercase." : "Shown exactly as typed, only in Cortex."}
+          </DialogDescription>
+        </DialogHeader>
+        <form id="rename-device" className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy) void save() }}>
+          <SettingRow label="Name" htmlFor="rename-name" hint="Leave empty to use the name the device gives.">
+            <Input id="rename-name" value={name} maxLength={64} autoComplete="off" onChange={(e) => setName(e.target.value)} className={field} />
+          </SettingRow>
+          {err && <p className="text-xs text-danger" role="alert">{err}</p>}
+        </form>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button type="submit" form="rename-device" disabled={busy}>{busy ? "Saving..." : "Save"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

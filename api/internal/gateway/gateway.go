@@ -42,7 +42,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"cortex/api/internal/modules"
 	"cortex/api/internal/types"
@@ -54,7 +53,7 @@ import (
 var (
 	ErrInvalid  = errors.New("invalid request")
 	ErrNotFound = errors.New("not found")
-	ErrPending  = errors.New("a network change is waiting for confirmation")
+	ErrPending  = errors.New("the last network change is still being checked, try again in a moment")
 	ErrBusy     = errors.New("another network change is running")
 )
 
@@ -113,6 +112,9 @@ type Deps struct {
 	Now       func() time.Time
 	// OnSave runs after the stored config changed (its version grew).
 	OnSave func()
+	// Nudge sends a LAN address one packet, so the kernel checks that it
+	// still answers (seen.go).
+	Nudge func(ip string)
 	// HostOnly: this node manages only its own host network (every node's
 	// baseline): its ports, their DHCP leases, the .local name and the USB
 	// NIC. The router (LAN, DHCP/DNS server, NAT, VPN, policies, auto-heal)
@@ -136,10 +138,13 @@ type stored struct {
 	// LanVpn is the VPN the whole LAN goes through; "": the WAN.
 	LanVpn string `json:"lanVpn,omitempty"`
 	// Policies are the devices with a route of their own.
-	Policies storedPolicies         `json:"policies,omitempty"`
-	Legacy   *legacyVPN             `json:"vpn,omitempty"` // see migrate
-	Ifaces   map[string]storedIface `json:"ifaces,omitempty"`
-	Mdns     *types.MdnsRequest     `json:"mdns,omitempty"`
+	Policies storedPolicies `json:"policies,omitempty"`
+	// Names are the names given to LAN devices without a fixed address, by
+	// MAC; a fixed one's is in its reservation.
+	Names  map[string]string      `json:"names,omitempty"`
+	Legacy *legacyVPN             `json:"vpn,omitempty"` // see migrate
+	Ifaces map[string]storedIface `json:"ifaces,omitempty"`
+	Mdns   *types.MdnsRequest     `json:"mdns,omitempty"`
 	// NoAutoHeal switches the auto-heal loop off (heal.go); on by default.
 	NoAutoHeal bool `json:"noAutoHeal,omitempty"`
 	// Firewall holds the aliases, rules and static routes (firewall.go).
@@ -179,6 +184,9 @@ type Service struct {
 	acctPrev  map[string]acctReading
 	acctAt    time.Time
 	acctRates map[string]acctRate
+
+	// When each LAN device last answered (seen.go), by address and MAC.
+	answered map[string]time.Time
 
 	stampMu sync.Mutex
 	stamp   modules.Stamp // version header of StateFile
@@ -277,6 +285,9 @@ func New(d Deps) *Service {
 	}
 	if d.Now == nil {
 		d.Now = time.Now
+	}
+	if d.Nudge == nil {
+		d.Nudge = nudge
 	}
 	s := &Service{d: d, kick: make(chan struct{}, 1)}
 	if b, err := d.ReadFile(d.StateFile); err == nil {
@@ -765,17 +776,23 @@ func (s *Service) clients(ctx context.Context, lan types.LanConfig) []types.Gate
 		if c.MAC == "" {
 			c.MAC = r.MAC
 		}
-		if c.Hostname == "" {
-			c.Hostname = r.Name
-		}
 	}
-	if out, err := s.d.Run(ctx, []string{"ip", "-j", "neigh", "show", "dev", lan.Iface}); err == nil {
+	if out, err := s.d.Run(ctx, []string{"ip", "-j", "-s", "neigh", "show", "dev", lan.Iface}); err == nil {
 		for _, n := range netcfg.ParseNeighbors(out) {
 			c := get(n.IP)
-			c.Reachable = n.Reachable
 			if c.MAC == "" {
 				c.MAC = n.MAC
 			}
+			s.noteAnswer(n)
+		}
+	}
+	// The name given here wins over the one in the lease: dnsmasq lowercases
+	// that one and only updates it when the device renews.
+	given := s.givenNames(lan)
+	for ip, c := range by {
+		c.Reachable = s.online(ip, c.MAC)
+		if mac, ok := netcfg.NormalizeMAC(c.MAC); ok && given[mac] != "" {
+			c.Hostname = given[mac]
 		}
 	}
 	exit := s.cfg.exits()
@@ -1006,8 +1023,11 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 	s.ensureMdns(ctx)
 	s.Heal(ctx)
 	s.FollowDNS(ctx)
+	s.nudgeClients(ctx)
 	t := time.NewTicker(every)
 	defer t.Stop()
+	look := time.NewTicker(nudgeEvery)
+	defer look.Stop()
 	soon := time.NewTicker(settleEvery)
 	defer soon.Stop()
 	left := 0
@@ -1017,6 +1037,8 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 			return
 		case <-s.kick:
 			left = settleTries
+		case <-look.C:
+			s.nudgeClients(ctx)
 		case <-soon.C:
 			if left == 0 {
 				continue
@@ -1079,7 +1101,8 @@ func (s *Service) SetLan(ctx context.Context, lan *types.LanConfig, mgmt string)
 	})
 }
 
-// Confirm keeps the pending change.
+// Confirm keeps the pending change. The page asks for it by itself: a request
+// that gets here proves the change did not cut the browser off.
 func (s *Service) Confirm(ctx context.Context, mgmt string) (types.GatewayData, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1090,20 +1113,6 @@ func (s *Service) Confirm(ctx context.Context, mgmt string) (types.GatewayData, 
 	s.pending.stop()
 	s.pending = nil
 	return s.dataLocked(ctx, mgmt)
-}
-
-// Revert undoes the pending change now.
-func (s *Service) Revert(ctx context.Context, mgmt string) (types.GatewayData, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.pending == nil {
-		v, _ := s.dataLocked(ctx, mgmt)
-		return v, fmt.Errorf("%w: nothing to revert", ErrNotFound)
-	}
-	s.pending.stop()
-	err := s.revertLocked(ctx)
-	v, _ := s.dataLocked(ctx, mgmt)
-	return v, err
 }
 
 // change validates edit against a copy of the config, applies the rendered
@@ -1657,9 +1666,9 @@ func normalizeLan(in types.LanConfig, v hostView, mgmt, netDir string, vpns []st
 			return in, invalid("reservation %s / %s is listed twice", mac, a)
 		}
 		seenMAC[mac], seenIP[a.String()] = true, true
-		name := strings.TrimSpace(r.Name)
-		if len(name) > 64 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-			return in, invalid("reservation name %q is too long", name)
+		name, err := deviceName(r.Name)
+		if err != nil {
+			return in, err
 		}
 		res = append(res, types.DhcpReservation{Name: name, MAC: mac, IP: a.String()})
 	}
@@ -1698,8 +1707,8 @@ func (x gatewaySync) Export() (modules.Stamp, json.RawMessage, error) {
 }
 
 // Import restores the master's copy through the same change as any edit:
-// applied now, kept only when someone presses Keep on the Network page in
-// time, else reverted. The version then sits above the copy's.
+// applied now, kept once an open Network page confirms it still reaches the
+// server, else reverted. The version then sits above the copy's.
 func (x gatewaySync) Import(ctx context.Context, from modules.Stamp, data json.RawMessage) error {
 	if x.s.d.HostOnly {
 		return ErrRouterOnly

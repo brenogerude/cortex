@@ -13,7 +13,9 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useModuleChange } from "@/hooks/modules-context"
-import { confirmGateway, FirewallError, getFirewall, getGateway, revertGateway, setFirewall } from "@/lib/api"
+import { NetworkPending } from "@/components/molecules/network-pending"
+import { useNetworkChange } from "@/hooks/use-network-change"
+import { FirewallError, getFirewall, getGateway, setFirewall } from "@/lib/api"
 import { aliasError, configOf, isolationOf, moveRule, ruleError, ruleText, splitMembers, withIsolation } from "@/lib/firewall"
 import { secondsLeft } from "@/lib/gateway"
 import { paginate } from "@/lib/health"
@@ -145,8 +147,7 @@ function RouteDialog({ links, onCancel, onSave }: { links: string[]; onCancel: (
 
 // FirewallPage is the router's firewall: aliases, ordered rules with their
 // hit counts, one switch per LAN device to isolate it, and static routes.
-// Every change applies at once and is undone unless kept, like the rest of
-// the Connections page.
+// Every change applies at once, like in the rest of the Connections page.
 export function FirewallPage() {
   const [fw, setFw] = useState<FirewallData | null>(null)
   const [gw, setGw] = useState<GatewayData | null>(null)
@@ -179,6 +180,7 @@ export function FirewallPage() {
   }, [load])
 
   const pending = fw?.pending
+  const lost = useNetworkChange(load)
   const left = pending ? secondsLeft(pending.deadline, now) : 0
   useEffect(() => {
     if (!pending) return
@@ -197,7 +199,7 @@ export function FirewallPage() {
     try {
       setFw(await setFirewall(next))
       setNow(Date.now())
-      toast.success(ok, "Keep it within the countdown, or it is undone.")
+      toast.success(ok)
       return true
     } catch (e) {
       if (e instanceof FirewallError && e.firewall) setFw(e.firewall)
@@ -207,19 +209,6 @@ export function FirewallPage() {
       setBusy(false)
     }
   }
-  async function decide(keep: boolean) {
-    setBusy(true)
-    try {
-      await (keep ? confirmGateway() : revertGateway())
-      toast.success(keep ? "Change kept" : "Change reverted")
-      await load()
-    } catch (e) {
-      toast.error(keep ? "Could not keep the change" : "Could not revert", e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
   if (error && !fw) return <Panel className="text-sm text-danger">Could not load the firewall: {error}</Panel>
   if (!fw) {
     return (
@@ -249,38 +238,27 @@ export function FirewallPage() {
     const r = fw.rules[i]
     setConfirm({
       title: `Remove the rule ${ruleLabel(r)}?`,
-      body: `${ruleText(r)}. What it matched falls through to the rules below it. Applied at once, undone unless you keep it.`,
+      body: `${ruleText(r)}. What it matched falls through to the rules below it.`,
       label: "Remove rule",
       go: () => save({ ...cfg, rules: cfg.rules.filter((_, j) => j !== i) }, "Rule removed"),
     })
   }
   const removeAlias = (name: string) => setConfirm({
     title: `Remove the alias ${name}?`,
-    body: "Rules can no longer name it. Applied at once, undone unless you keep it.",
+    body: "Rules can no longer name it.",
     label: "Remove alias",
     go: () => save({ ...cfg, aliases: cfg.aliases.filter((x) => x.name !== name) }, `Alias ${name} removed`),
   })
   const removeRoute = (dst: string) => setConfirm({
     title: `Remove the route to ${dst}?`,
-    body: `Traffic for ${dst} goes out of the default route again. Applied at once, undone unless you keep it.`,
+    body: `Traffic for ${dst} goes out of the default route again.`,
     label: "Remove route",
     go: () => save({ ...cfg, routes: cfg.routes.filter((x) => x.dst !== dst) }, `Route ${dst} removed`),
   })
 
   return (
     <div className="flex flex-col gap-4">
-      {pending && (
-        <Panel className="flex flex-wrap items-center gap-3 border border-warning/25 bg-warning/5" data-testid="pending-banner" role="status">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-foreground">Applied: {pending.summary}</p>
-            <p className="text-xs text-muted-foreground">Reverting in <span className="num">{left}</span>s unless you keep it.</p>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" className="rounded-lg" disabled={busy} onClick={() => void decide(false)}>Revert now</Button>
-            <Button className="rounded-lg" disabled={busy} onClick={() => void decide(true)}>Keep</Button>
-          </div>
-        </Panel>
-      )}
+      {pending && <NetworkPending pending={pending} lost={lost} left={left} />}
 
       <div className="rounded-lg bg-card px-4 py-3 ring-1 ring-line" data-testid="firewall-summary">
         <FigureStrip>

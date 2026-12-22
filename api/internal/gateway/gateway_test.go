@@ -20,14 +20,16 @@ const mgmt = "192.168.1.100"
 const wgConf = "[Interface]\nPrivateKey = 0NfxBhR0F0XKfDQNJWCpZfAt0QQYe8azBIvoU1u2AEg=\nAddress = 10.64.1.2/32\n[Peer]\nPublicKey = T3wstyALUeWYrwxIXjIevfA7jMMc2lFlAeDhZq0iT0M=\nEndpoint = vpn.example.net:51820\n"
 
 type rig struct {
-	s     *Service
-	host  *FakeHost
-	dir   string
-	fire  func() // fires the pending revert timer
-	state string
-	etc   string // where the dnsmasq files go
-	avahi bool   // avahi-daemon is installed
-	udp   string // stands in for /proc/net/udp
+	s      *Service
+	host   *FakeHost
+	dir    string
+	fire   func() // fires the pending revert timer
+	state  string
+	etc    string        // where the dnsmasq files go
+	avahi  bool          // avahi-daemon is installed
+	nudged []string      // addresses sent a packet (seen.go)
+	ahead  time.Duration // moves the clock
+	udp    string        // stands in for /proc/net/udp
 }
 
 func newRig(t *testing.T, withNIC bool) *rig { return newRigWith(t, withNIC, false) }
@@ -40,7 +42,7 @@ func newRigWith(t *testing.T, withNIC, dnsmasq bool) *rig {
 	r.host = NewFakeHost(r.dir, filepath.Join(dir, "usb"), filepath.Join(dir, "sys"), withNIC)
 	r.host.Fwd = filepath.Join(dir, "ip_forward")
 	_ = os.WriteFile(r.host.Fwd, []byte("1\n"), 0o644)
-	r.s = New(Deps{Run: r.host.Run, LookupDNS: r.host.LookupDNS, ReadFile: r.read, NetDir: r.dir, SysNet: filepath.Join(dir, "sys"), Devfreq: filepath.Join(dir, "devfreq"), SysUSB: filepath.Join(dir, "usb"), StateFile: r.state,
+	r.s = New(Deps{Run: r.host.Run, Nudge: func(ip string) { r.nudged = append(r.nudged, ip) }, LookupDNS: r.host.LookupDNS, ReadFile: r.read, NetDir: r.dir, SysNet: filepath.Join(dir, "sys"), Devfreq: filepath.Join(dir, "devfreq"), SysUSB: filepath.Join(dir, "usb"), StateFile: r.state,
 		DnsmasqConf: filepath.Join(dir, "cortex-dnsmasq.conf"), DnsmasqUnit: filepath.Join(dir, "cortex-dnsmasq.service"),
 		LeaseFile: filepath.Join(dir, "leases"), HasDnsmasq: func() bool { return dnsmasq },
 		SysctlConf: filepath.Join(dir, "90-cortex-forward.conf"), ForwardProc: r.host.Fwd, HostsFile: r.hosts(dir),
@@ -51,7 +53,7 @@ func newRigWith(t *testing.T, withNIC, dnsmasq bool) *rig {
 			r.fire = f
 			return func() bool { r.fire = nil; return true }
 		},
-		Now: func() time.Time { return time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC) }})
+		Now: func() time.Time { return time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC).Add(r.ahead) }})
 	return r
 }
 

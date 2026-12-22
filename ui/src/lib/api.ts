@@ -1,3 +1,4 @@
+import { keepNetwork } from "@/lib/keep-network"
 import { track } from "@/lib/pending"
 import { storeTheme } from "./theme"
 import type {
@@ -24,9 +25,9 @@ import type {
   BackupData, BackupJobRequest, BackupLogLine, BackupRun, BrowseData, RestoreRequest,
   DepsData, DepsDismissRequest, DepsInstallRequest, DepsUninstallRequest,
   DnsServer, DnsServers,
-  AutoSettings, UpdatesData, UpdatesHold, UpdatesPreview, UpdatesRequest,
   KernelCatalog,
   KernelData, KernelDriver, KernelFlagRequest, KernelOptionRequest, KernelTrialRequest,
+  AutoSettings, UpdatesData, UpdatesHold, UpdatesPreview, UpdatesRequest,
   FirewallConfig, FirewallData, GatewayData, IfaceConfig, LanConfig, MdnsRequest, PoliciesRequest, VpnRequest,
 } from "./types"
 
@@ -1106,9 +1107,11 @@ export class GatewayError extends Error {
   }
 }
 async function gatewayCall(method: string, path: string, body?: unknown): Promise<GatewayData> {
+  const node = targetNode ?? ""
   const res = await send(method, path, body)
   const b = (await res.json().catch(() => ({}))) as { gateway?: GatewayData; error?: string }
   if (!res.ok || !b.gateway) throw new GatewayError(b.error ?? `${method} ${path}: ${res.status}`, b.gateway)
+  void keepNetwork(node, b.gateway.pending)
   return b.gateway
 }
 export async function getGateway(): Promise<GatewayData> {
@@ -1135,6 +1138,10 @@ export async function setVpnPolicies(r: PoliciesRequest): Promise<GatewayData> {
 export async function setReservations(reservations: DhcpReservation[]): Promise<GatewayData> {
   return gatewayCall("PUT", "/api/gateway/reservations", { reservations })
 }
+// renameClient sets the name a device is listed under; "" is its own again.
+export async function renameClient(mac: string, name: string): Promise<GatewayData> {
+  return gatewayCall("PUT", "/api/gateway/clients/name", { mac, name })
+}
 export async function forgetClient(ip: string): Promise<GatewayData> {
   return gatewayCall("POST", "/api/gateway/clients/forget", { ip })
 }
@@ -1155,22 +1162,18 @@ function withLists(f: FirewallData): FirewallData {
 }
 
 async function firewallCall(method: string, body?: unknown): Promise<FirewallData> {
+  const node = targetNode ?? ""
   const res = await send(method, "/api/gateway/firewall", body)
   const b = (await res.json().catch(() => ({}))) as { firewall?: FirewallData; error?: string }
   if (!res.ok || !b.firewall) throw new FirewallError(b.error ?? `firewall: ${res.status}`, b.firewall && withLists(b.firewall))
+  void keepNetwork(node, b.firewall.pending)
   return withLists(b.firewall)
 }
 export const getFirewall = () => firewallCall("GET")
 // setFirewall replaces the aliases, rules and routes; like every gateway
-// change it is undone unless kept (confirmGateway).
+// change it is undone when the server gets out of reach (keepNetwork).
 export const setFirewall = (f: FirewallConfig) => firewallCall("PUT", f)
 
-export async function confirmGateway(): Promise<GatewayData> {
-  return gatewayCall("POST", "/api/gateway/confirm")
-}
-export async function revertGateway(): Promise<GatewayData> {
-  return gatewayCall("POST", "/api/gateway/revert")
-}
 export async function switchUsbNic(device: string): Promise<GatewayData> {
   return gatewayCall("POST", "/api/gateway/usb-switch", { device })
 }
@@ -1254,9 +1257,6 @@ export async function previewUpdates(names: string[]): Promise<UpdatesPreview> {
   return b.preview
 }
 
-// --- Security (this instance's web server and sessions) ---
-// Served by the core the browser talks to, never forwarded to another node.
-export type SecurityMode = "auto" | "custom" | "proxy"
 // --- Kernel (driver options and boot flags of one machine) ---
 // KernelError carries the page's fresh state when the server sent it along.
 export class KernelError extends Error {
@@ -1289,6 +1289,9 @@ export async function getKernelDriver(name: string): Promise<KernelDriver> {
   return b.driver
 }
 
+// --- Security (this instance's web server and sessions) ---
+// Served by the core the browser talks to, never forwarded to another node.
+export type SecurityMode = "auto" | "custom" | "proxy"
 export type SecuritySettings = { mode: SecurityMode; trustedProxies: string[] }
 export type SecurityCert = {
   subject: string

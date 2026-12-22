@@ -15,7 +15,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -133,11 +135,12 @@ func ParseDefaultRoute(out string) DefaultRoute {
 	return DefaultRoute{Gateway: raw[0].Gateway, Dev: raw[0].Dev}
 }
 
-// Neighbor is one ARP entry from `ip -j neigh show dev X`.
+// Neighbor is one ARP entry from `ip -j -s neigh show dev X`. Quiet is how long
+// ago the device last answered; negative when unknown.
 type Neighbor struct {
-	IP        string
-	MAC       string
-	Reachable bool
+	IP    string
+	MAC   string
+	Quiet time.Duration
 }
 
 // ParseNeighbors keeps IPv4 entries that have a MAC.
@@ -146,6 +149,8 @@ func ParseNeighbors(out string) []Neighbor {
 		Dst    string   `json:"dst"`
 		LLAddr string   `json:"lladdr"`
 		State  []string `json:"state"`
+		// Confirmed is the seconds since the device last answered.
+		Confirmed *int64 `json:"confirmed"`
 	}
 	if json.Unmarshal([]byte(jsonArray(out)), &raw) != nil {
 		return nil
@@ -156,11 +161,11 @@ func ParseNeighbors(out string) []Neighbor {
 		if err != nil || !ip.Is4() || r.LLAddr == "" {
 			continue
 		}
-		n := Neighbor{IP: r.Dst, MAC: strings.ToLower(r.LLAddr)}
-		for _, s := range r.State {
-			if s == "REACHABLE" || s == "DELAY" || s == "PROBE" {
-				n.Reachable = true
-			}
+		n := Neighbor{IP: r.Dst, MAC: strings.ToLower(r.LLAddr), Quiet: -1}
+		if r.Confirmed != nil && *r.Confirmed >= 0 {
+			n.Quiet = time.Duration(*r.Confirmed) * time.Second
+		} else if slices.Contains(r.State, "REACHABLE") {
+			n.Quiet = 0
 		}
 		ns = append(ns, n)
 	}

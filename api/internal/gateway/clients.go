@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"net/netip"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"cortex/api/internal/types"
 	"cortex/api/lib/netcfg"
@@ -105,9 +107,140 @@ func (s *Service) SetReservations(ctx context.Context, rs []types.DhcpReservatio
 		if err != nil {
 			return "", err
 		}
+		// A device that loses its fixed address keeps its name.
+		fixed := map[string]bool{}
+		for _, r := range n.Reservations {
+			fixed[r.MAC] = true
+			c.setName(r.MAC, "")
+		}
+		for _, r := range c.Lan.Reservations {
+			if !fixed[r.MAC] {
+				c.setName(r.MAC, r.Name)
+			}
+		}
 		c.Lan = &n
 		return fmt.Sprintf("%d fixed LAN address(es)", len(n.Reservations)), nil
 	})
+}
+
+// deviceName checks a name given to a LAN device.
+func deviceName(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if len(s) > 64 {
+		return "", invalid("the name %q is too long", s)
+	}
+	if strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return "", invalid("the name %q has characters that cannot be shown", s)
+	}
+	return s, nil
+}
+
+// setName stores the name of a device without a fixed address; "" drops it.
+func (c *stored) setName(mac, name string) {
+	if name == "" {
+		delete(c.Names, mac)
+		return
+	}
+	if c.Names == nil {
+		c.Names = map[string]string{}
+	}
+	c.Names[mac] = name
+}
+
+// givenNames are the names given to LAN devices, by MAC.
+func (s *Service) givenNames(lan types.LanConfig) map[string]string {
+	out := map[string]string{}
+	for mac, name := range s.cfg.Names {
+		out[mac] = name
+	}
+	for _, r := range lan.Reservations {
+		if r.Name != "" {
+			out[r.MAC] = r.Name
+		}
+	}
+	return out
+}
+
+// RenameClient sets the name a LAN device is listed under. Only the name of a
+// device with a fixed address is also its name on the network (dnsmasq hands
+// it out), so only that one can be a network change, and only when what
+// dnsmasq gets differs: new capitals alone do not restart it.
+func (s *Service) RenameClient(ctx context.Context, mac, name, mgmt string) (types.GatewayData, error) {
+	if s.d.HostOnly {
+		return types.GatewayData{}, ErrRouterOnly
+	}
+	m, ok := netcfg.NormalizeMAC(mac)
+	if !ok {
+		return types.GatewayData{}, invalid("%q is not a MAC address", mac)
+	}
+	name, err := deviceName(name)
+	if err != nil {
+		return types.GatewayData{}, err
+	}
+	edit := func(c *stored) error {
+		if c.Lan == nil {
+			return invalid("set up the LAN gateway first")
+		}
+		for i := range c.Lan.Reservations {
+			if c.Lan.Reservations[i].MAC == m {
+				c.Lan.Reservations[i].Name = name
+				return nil
+			}
+		}
+		if _, known := c.Names[m]; !known && name != "" && len(c.Names) >= 1024 {
+			return invalid("at most 1024 named devices")
+		}
+		c.setName(m, name)
+		return nil
+	}
+	if d, done, err := s.renameOnly(ctx, mgmt, edit); done || err != nil {
+		return d, err
+	}
+	return s.change(ctx, mgmt, func(c *stored, _ hostView) (string, error) {
+		return fmt.Sprintf("name of %s", m), edit(c)
+	})
+}
+
+// renameOnly saves the edit when it leaves the network's files as they are.
+// done is false when it does not: nothing was saved then.
+func (s *Service) renameOnly(ctx context.Context, mgmt string, edit func(*stored) error) (d types.GatewayData, done bool, err error) {
+	if !s.busy.TryLock() {
+		return types.GatewayData{}, false, ErrBusy
+	}
+	defer s.busy.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fail := func(err error) (types.GatewayData, bool, error) {
+		d, _ := s.dataLocked(ctx, mgmt)
+		return d, false, err
+	}
+	if s.pending != nil {
+		return fail(ErrPending)
+	}
+	s.reloadLocked()
+	next := s.cfg.clone()
+	if err := edit(&next); err != nil {
+		return fail(err)
+	}
+	have, err := s.render(s.cfg)
+	if err != nil {
+		return fail(err)
+	}
+	want, err := s.render(next)
+	if err != nil {
+		return fail(invalid("%v", err))
+	}
+	if !maps.Equal(have, want) {
+		return types.GatewayData{}, false, nil
+	}
+	prev := s.cfg
+	s.cfg = next
+	if err := s.save(); err != nil {
+		s.cfg = prev
+		return fail(fmt.Errorf("save the name: %w", err))
+	}
+	d, err = s.dataLocked(ctx, mgmt)
+	return d, true, err
 }
 
 // ForgetClient drops a LAN device from the list: its DHCP lease (dnsmasq

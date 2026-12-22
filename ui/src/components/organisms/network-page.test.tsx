@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { openOptions, pickOption } from "@/lib/pick-option"
@@ -9,8 +9,6 @@ const setLan = vi.fn()
 const getDnsServers = vi.fn()
 const setVpn = vi.fn()
 const setVpnPolicies = vi.fn()
-const confirmGateway = vi.fn()
-const revertGateway = vi.fn()
 const switchUsbNic = vi.fn()
 const setIface = vi.fn()
 const dhcpAction = vi.fn()
@@ -20,10 +18,17 @@ const repairRouting = vi.fn()
 const setAutoHeal = vi.fn()
 const setReservations = vi.fn()
 const forgetClient = vi.fn()
+const renameClient = vi.fn()
 const cleanClients = vi.fn()
+const network = vi.hoisted(() => ({ tell: (_: unknown) => {} }))
+vi.mock("@/lib/keep-network", () => ({ onNetworkChange: (cb: (c: unknown) => void) => {
+  network.tell = cb
+  return () => {}
+} }))
 vi.mock("@/lib/api", () => ({
   setAutoHeal: (...a: unknown[]) => setAutoHeal(...a),
   setReservations: (...a: unknown[]) => setReservations(...a),
+  renameClient: (...a: unknown[]) => renameClient(...a),
   forgetClient: (...a: unknown[]) => forgetClient(...a),
   cleanClients: () => cleanClients(),
   dnsmasqAction: (...a: unknown[]) => dnsmasqAction(...a),
@@ -36,8 +41,6 @@ vi.mock("@/lib/api", () => ({
   getDnsServers: () => getDnsServers(),
   setVpn: (...a: unknown[]) => setVpn(...a),
   setVpnPolicies: (...a: unknown[]) => setVpnPolicies(...a),
-  confirmGateway: () => confirmGateway(),
-  revertGateway: () => revertGateway(),
   switchUsbNic: (...a: unknown[]) => switchUsbNic(...a),
   GatewayError: class extends Error {},
 }))
@@ -103,7 +106,7 @@ async function menuItem(port: string, label: string): Promise<HTMLElement> {
 
 describe("NetworkPage", () => {
   beforeEach(() => {
-    for (const f of [getGateway, setLan, setVpn, setVpnPolicies, confirmGateway, revertGateway, switchUsbNic, setIface, dhcpAction, setMdns, dnsmasqAction, repairRouting, setAutoHeal, setReservations, forgetClient, cleanClients]) f.mockReset()
+    for (const f of [getGateway, setLan, setVpn, setVpnPolicies, switchUsbNic, setIface, dhcpAction, setMdns, dnsmasqAction, repairRouting, setAutoHeal, setReservations, forgetClient, renameClient, cleanClients]) f.mockReset()
   })
 
   const loadCases = [
@@ -125,10 +128,11 @@ describe("NetworkPage", () => {
         expect(rows[0]).toContain("route only")
         expect(rows[1]).toContain("pixel-8")
       } },
-    { given: "a pending change", when: "loaded", then: "the keep banner counts down",
+    { given: "a pending change", when: "loaded", then: "the banner says it is being applied, and nothing asks to keep it",
       data: { ...withLan, pending: { summary: "LAN 10.42.0.1/24 on enx020000000006", deadline: new Date(Date.now() + 60000).toISOString() } },
       check: () => {
-        expect(screen.getByTestId("pending-banner").textContent).toMatch(/Reverting in (59|60)s/)
+        expect(screen.getByTestId("pending-banner").textContent).toContain("Applying: LAN 10.42.0.1/24")
+        expect(screen.queryByRole("button", { name: /keep|revert/i })).toBeNull()
         expect(screen.getAllByText("Change").every((b) => (b as HTMLButtonElement).disabled)).toBe(true)
       } },
     { given: "a node without the network module", when: "loaded", then: "its ports only, a thin basic-features notice instead of the router panels",
@@ -277,13 +281,16 @@ describe("NetworkPage", () => {
     expect(screen.getByTestId("devices-pager").textContent).toContain(label)
   })
 
-  it("GIVEN a pending change: WHEN Keep is pressed -> THEN it is confirmed and the banner goes", async () => {
+  it("GIVEN a change that cuts the page off: WHEN it is undone -> THEN the countdown shows, then the old state and why", async () => {
     getGateway.mockResolvedValue({ ...withLan, pending: { summary: "x", deadline: new Date(Date.now() + 60000).toISOString() } })
-    confirmGateway.mockResolvedValue(withLan)
     render(<NetworkPage />)
-    fireEvent.click(await screen.findByText("Keep"))
+    await screen.findByTestId("pending-banner")
+    const tell = (state: string) => act(() => network.tell({ state, summary: "x" }))
+    tell("lost")
+    expect(screen.getByTestId("pending-banner").textContent).toMatch(/lost the server.*in (59|60)s/)
+    getGateway.mockResolvedValue(withLan)
+    tell("undone")
     await waitFor(() => expect(screen.queryByTestId("pending-banner")).toBeNull())
-    expect(confirmGateway).toHaveBeenCalledOnce()
   })
 
   it("GIVEN no gateway: WHEN the LAN is set up -> THEN the free port and a non-clashing subnet are sent", async () => {
@@ -609,6 +616,14 @@ describe("NetworkPage", () => {
         fireEvent.click(screen.getByRole("button", { name: "Save" }))
       },
       check: () => expect(setReservations).toHaveBeenCalledWith([{ name: "pixel-8", mac: "02:00:00:00:00:07", ip: "10.42.0.20" }]) },
+    { given: "pixel-8 without a fixed IP", when: "it is renamed", then: "the name is sent as typed, by its MAC",
+      act: async () => {
+        fireEvent.click(await screen.findByLabelText("Show details of pixel-8"))
+        fireEvent.click(screen.getByRole("button", { name: "Rename pixel-8" }))
+        fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Breno Phone " } })
+        fireEvent.click(screen.getByRole("button", { name: "Save" }))
+      },
+      check: () => expect(renameClient).toHaveBeenCalledWith("02:00:00:00:00:07", "Breno Phone") },
     { given: "an old entry for living-room-tv", when: "it is removed and confirmed", then: "the router forgets that address",
       act: async () => {
         fireEvent.click(await screen.findByLabelText("Show details of living-room-tv"))
@@ -622,7 +637,7 @@ describe("NetworkPage", () => {
   ]
   it.each(deviceCases)("GIVEN $given: WHEN $when -> THEN $then", async ({ act, check }) => {
     getGateway.mockResolvedValue(withLan)
-    for (const f of [setReservations, forgetClient, cleanClients]) f.mockResolvedValue(withLan)
+    for (const f of [setReservations, forgetClient, renameClient, cleanClients]) f.mockResolvedValue(withLan)
     render(<NetworkPage />)
     await act()
     await waitFor(check)

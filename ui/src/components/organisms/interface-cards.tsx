@@ -294,8 +294,8 @@ export function IfaceDialog({
           {l.management && (
             <p className="rounded-lg border border-warning/25 bg-warning/5 px-3 py-2.5 text-xs text-warning" role="note" data-testid="mgmt-warning">
               You are connected through {l.name}. If its address changes this page stops answering: open{" "}
-              {named ? <span className="font-mono">{byName}</span> : "the new address (your router lists it)"} and press Keep within 90 seconds,
-              or wait and the old settings come back by themselves.
+              {named ? <span className="font-mono">{byName}</span> : "the new address (your router lists it)"} soon and the change
+              stays. If nothing can open it, the old settings come back by themselves.
               {mode === "dhcp" && " Tip: reserve an address for MAC " + l.mac + " on your router so it never moves."}
             </p>
           )}

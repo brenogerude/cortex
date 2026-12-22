@@ -27,10 +27,10 @@ type GatewayService interface {
 	SetVpn(ctx context.Context, r types.VpnRequest, mgmt string) (types.GatewayData, error)
 	SetPolicies(ctx context.Context, r types.PoliciesRequest, mgmt string) (types.GatewayData, error)
 	SetReservations(ctx context.Context, rs []types.DhcpReservation, mgmt string) (types.GatewayData, error)
+	RenameClient(ctx context.Context, mac, name, mgmt string) (types.GatewayData, error)
 	ForgetClient(ctx context.Context, ip, mgmt string) (types.GatewayData, error)
 	CleanClients(ctx context.Context, mgmt string) (types.GatewayData, error)
 	Confirm(ctx context.Context, mgmt string) (types.GatewayData, error)
-	Revert(ctx context.Context, mgmt string) (types.GatewayData, error)
 	SwitchUsb(ctx context.Context, device, mgmt string) (types.GatewayData, error)
 	SetIface(ctx context.Context, iface string, c *types.IfaceConfig, mgmt string) (types.GatewayData, error)
 	DhcpAction(ctx context.Context, iface, action, mgmt string) (types.GatewayData, error)
@@ -125,6 +125,13 @@ func registerGateway(api *gin.RouterGroup, h *handlers) {
 			respondGateway(c, v, err)
 		}
 	})
+	api.PUT("/gateway/clients/name", func(c *gin.Context) {
+		var r types.RenameClientRequest
+		if bind(c, &r) {
+			v, err := g.RenameClient(c.Request.Context(), r.MAC, r.Name, localIP(c))
+			respondGateway(c, v, err)
+		}
+	})
 	api.POST("/gateway/clients/forget", func(c *gin.Context) {
 		var r types.ForgetClientRequest
 		if bind(c, &r) {
@@ -158,15 +165,11 @@ func registerGateway(api *gin.RouterGroup, h *handlers) {
 
 // registerHostNet mounts the host network routes every node serves for
 // itself (capability baseline "net"): the page, its ports, their DHCP
-// leases, the .local name, the USB NIC mode and the confirm/revert of a
+// leases, the .local name, the USB NIC mode and the confirmation of a
 // pending change.
 func registerHostNet(api *gin.RouterGroup, g GatewayService, bind func(*gin.Context, any) bool) {
 	api.POST("/gateway/confirm", func(c *gin.Context) {
 		v, err := g.Confirm(c.Request.Context(), localIP(c))
-		respondGateway(c, v, err)
-	})
-	api.POST("/gateway/revert", func(c *gin.Context) {
-		v, err := g.Revert(c.Request.Context(), localIP(c))
 		respondGateway(c, v, err)
 	})
 	api.POST("/gateway/usb-switch", func(c *gin.Context) {

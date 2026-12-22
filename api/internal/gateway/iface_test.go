@@ -372,9 +372,7 @@ func TestIfupdownHandover(t *testing.T) {
 			}
 			switch tc.then {
 			case "revert":
-				if _, err := r.s.Revert(ctx, mgmt); err != nil {
-					t.Fatal(err)
-				}
+				r.fire()
 			case "remove":
 				if _, err := r.s.Confirm(ctx, mgmt); err != nil {
 					t.Fatal(err)

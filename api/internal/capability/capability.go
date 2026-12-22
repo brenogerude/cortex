@@ -85,7 +85,6 @@ var baselinePrefixes = []struct {
 	{"/api/gateway/mdns", BaselineNet, false},
 	{"/api/gateway/usb-switch", BaselineNet, false},
 	{"/api/gateway/confirm", BaselineNet, false},
-	{"/api/gateway/revert", BaselineNet, false},
 }
 
 // baselineOf names the baseline serving path ("" if none).
